@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.repositories.RepoSlug
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** The repository a rendered document's relative links and references are resolved against.
   *
@@ -35,11 +35,7 @@ object MarkdownContext:
     *   the context, or a [[com.worxbend.codeberg4s.ValidationError]] on the `"markdownContext"` field
     */
   def from(value: String): Either[ValidationError, MarkdownContext] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError("markdownContext", "must not be blank"))
-    else if trimmed.exists(_.isControl) then
-      Left(ValidationError("markdownContext", "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from("markdownContext", value)
 
   extension (context: MarkdownContext)
 

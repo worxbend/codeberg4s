@@ -23,7 +23,9 @@ import scala.concurrent.duration.FiniteDuration
   */
 enum CodebergError:
 
-  /** The request never produced a response. */
+  /** No complete usable response arrived; the server may still have received and applied the request. See
+    * [[TransportCause]].
+    */
   case Transport(ctx: CallContext, cause: TransportCause)
 
   /** The server answered with a non-2xx status. `body` is the parsed Forgejo payload, or [[ApiErrorBody.Empty]].

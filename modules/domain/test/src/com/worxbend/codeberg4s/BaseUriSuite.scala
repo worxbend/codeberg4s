@@ -28,8 +28,23 @@ final class BaseUriSuite extends FunSuite:
   test("rejects a scheme with no host"):
     assertEquals(field(BaseUri.from("https://")), Some("baseUri"))
 
+  test("rejects an empty authority before the path"):
+    assertEquals(BaseUri.from("https:///api/v1"), Left(ValidationError("baseUri", HostMessage)))
+
+  test("rejects a port with no host"):
+    assertEquals(BaseUri.from("http://:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+
   test("rejects an embedded control character"):
     assertEquals(field(BaseUri.from("https://codeberg.org/api\nv1")), Some("baseUri"))
+
+  test("rejects a leading control character rather than trimming it away"):
+    assertEquals(BaseUri.from("\u0001https://codeberg.org/api/v1"), Left(ValidationError("baseUri", ControlMessage)))
+
+  test("rejects a trailing control character rather than trimming it away"):
+    assertEquals(BaseUri.from("https://codeberg.org/api/v1\u0000"), Left(ValidationError("baseUri", ControlMessage)))
+
+  test("still trims a trailing newline as padding"):
+    assertEquals(value(BaseUri.from("https://codeberg.org/api/v1\n")), Some("https://codeberg.org/api/v1"))
 
   test("rejects user information, which would otherwise be reproduced in every error"):
     assertEquals(field(BaseUri.from("https://u:p@h/api/v1")), Some("baseUri"))
@@ -51,6 +66,9 @@ final class BaseUriSuite extends FunSuite:
 
   test("the Codeberg constant points at the public api root"):
     assertEquals(BaseUri.Codeberg.value, "https://codeberg.org/api/v1")
+
+  private val ControlMessage: String = "must not contain a control character"
+  private val HostMessage: String    = "must have a host after the scheme"
 
   private def value(result: Either[ValidationError, BaseUri]): Option[String] =
     result.toOption.map(_.value)

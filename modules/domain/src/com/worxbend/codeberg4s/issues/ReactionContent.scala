@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What a [[Reaction]] says — `+1`, `heart`, or a custom emoji shortcode the instance has been configured with.
   *
@@ -41,10 +41,7 @@ object ReactionContent:
     *   the trimmed reaction, or a [[ValidationError]] on the `"reaction"` field
     */
   def from(value: String): Either[ValidationError, ReactionContent] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError("reaction", "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError("reaction", "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from("reaction", value)
 
   extension (content: ReactionContent)
 

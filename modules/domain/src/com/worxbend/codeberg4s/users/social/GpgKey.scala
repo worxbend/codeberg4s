@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.time.Instant
 
@@ -33,11 +33,7 @@ object OpenPgpKeyId:
     *   the trimmed identifier, or a [[ValidationError]] on the `"openPgpKeyId"` field
     */
   def from(value: String): Either[ValidationError, OpenPgpKeyId] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from(Field, value)
 
   extension (id: OpenPgpKeyId)
 

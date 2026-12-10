@@ -47,7 +47,7 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   *   how long the whole response may take once the request has been sent — status line, headers and body together. The
   *   transport races the exchange against this deadline, so a body that stalls part-way fails with
   *   `TransportCause.Timeout` rather than hanging. The body is additionally bounded by size, through
-  *   [[maxResponseBodyBytes]] and [[maxDownloadBodyBytes]], rather than by time
+  *   [[maxResponseBodyBytes]] and [[maxDownloadBodyBytes]].
   * @param maxResponseBodyBytes
   *   the most bytes a textual response may carry before the call fails with [[TransportCause.ResponseTooLarge]]; see
   *   [[DefaultMaxResponseBodyBytes]]

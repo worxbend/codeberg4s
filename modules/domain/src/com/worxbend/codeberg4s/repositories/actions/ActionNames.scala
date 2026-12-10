@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.{PathSegment, PositiveId, SegmentLiteral, ValidationError}
+import com.worxbend.codeberg4s.{PathSegment, PositiveId, SegmentLiteral, TrimmedText, ValidationError}
 
 /** The identifier of a registered runner, as the runner endpoints take it in a path.
   *
@@ -190,13 +190,10 @@ object RunnerLabel:
     *   the label, or a [[ValidationError]] on the `"runnerLabel"` field
     */
   def from(value: String): Either[ValidationError, RunnerLabel] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError("runnerLabel", "must not be blank"))
-    else if trimmed.contains(',') then Left(ValidationError("runnerLabel", "must not contain a comma"))
-    else if trimmed.exists(_.isControl) then
-      Left(ValidationError("runnerLabel", "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.nonBlank("runnerLabel", value).flatMap { trimmed =>
+      if trimmed.contains(',') then Left(ValidationError("runnerLabel", "must not contain a comma"))
+      else TrimmedText.rejectControl("runnerLabel", trimmed)
+    }
 
   extension (label: RunnerLabel)
 

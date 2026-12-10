@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.access
 
-import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
+import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, TrimmedText, ValidationError}
 
 /** The name that addresses one branch protection rule — the `{name}` of
   * `/repos/{owner}/{repo}/branch_protections/{name}`, and the `rule_name` a rule reports.
@@ -98,11 +98,7 @@ object TagNamePattern:
     *   the trimmed pattern, or a [[ValidationError]] on the `"tagNamePattern"` field
     */
   def from(value: String): Either[ValidationError, TagNamePattern] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from(Field, value)
 
   extension (pattern: TagNamePattern)
 

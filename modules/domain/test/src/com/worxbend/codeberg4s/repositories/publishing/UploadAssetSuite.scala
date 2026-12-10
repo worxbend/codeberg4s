@@ -97,6 +97,13 @@ final class UploadAssetSuite extends FunSuite:
     assertNotEquals(upload, upload.named("release-checksums"))
     assertNotEquals(upload, retyped(upload, "text/plain"))
 
+  test("a file name with a leading control character is refused rather than trimmed, and a newline is still padding"):
+    val error = rejected("\u0000report.txt")
+
+    assertEquals(error.field, "fileName")
+    assertEquals(error.message, "must not contain a control character")
+    assertEquals(accepted("report.txt\n").fileName, "report.txt")
+
   test("an upload is not equal to a value of some other type"):
     // A hand-written equals has to answer this case itself, and answering it
     // wrongly is how a type ends up throwing a ClassCastException out of a

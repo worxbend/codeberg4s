@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.publishing
 
-import com.worxbend.codeberg4s.{ContentType, ValidationError}
+import com.worxbend.codeberg4s.{ContentType, TrimmedText, ValidationError}
 
 import java.util.Arrays
 
@@ -120,10 +120,11 @@ object UploadAsset:
     *   the command, or a [[ValidationError]] on the `"fileName"` field
     */
   def of(fileName: String, content: Array[Byte]): Either[ValidationError, UploadAsset] =
-    val trimmed = fileName.trim
-    if trimmed.isEmpty then Left(ValidationError("fileName", "must not be blank"))
-    else if trimmed.exists(Forbidden.contains) then
-      Left(ValidationError("fileName", "must not contain a quotation mark or a line break"))
-    else if trimmed.exists(_.isControl) then
-      Left(ValidationError("fileName", "must not contain a control character"))
-    else Right(UploadAsset(fileName = trimmed, content = content, mediaType = DefaultMediaType, name = None))
+    TrimmedText
+      .nonBlank("fileName", fileName)
+      .flatMap { trimmed =>
+        if trimmed.exists(Forbidden.contains) then
+          Left(ValidationError("fileName", "must not contain a quotation mark or a line break"))
+        else TrimmedText.rejectControl("fileName", trimmed)
+      }
+      .map(trimmed => UploadAsset(fileName = trimmed, content = content, mediaType = DefaultMediaType, name = None))

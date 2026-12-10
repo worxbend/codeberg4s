@@ -31,7 +31,7 @@ private[codeberg4s] object SearchKeyword:
     *   `Some(trimmed)`, `None` for a blank keyword, or a [[ValidationError]] on `field`
     */
   def normalize(field: String, value: String): Either[ValidationError, Option[String]] =
-    if PathSegment.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
+    if TrimmedText.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
     else
       val trimmed = value.trim
       if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))

@@ -1,13 +1,13 @@
 package com.worxbend.codeberg4s.auth
 
-import com.worxbend.codeberg4s.{PathSegment, SecretHash, ValidationError}
+import com.worxbend.codeberg4s.{SecretHash, TrimmedText, ValidationError}
 
 /** A Codeberg / Forgejo personal access token.
   *
   * The only way to observe the material is [[ApiToken.reveal]], whose single legitimate caller is the transport adapter
   * building the `Authorization: token <value>` header. Every other rendering path — `toString`, string interpolation,
-  * the generated `toString` of any case class or enum case holding one, and therefore [[CodebergError.describe]] — sees
-  * the constant mask `"***"`.
+  * the generated `toString` of any case class or enum case holding one, and therefore
+  * [[com.worxbend.codeberg4s.CodebergError.describe]] — sees the constant mask `"***"`.
   *
   * '''Why this is a final class and not an opaque type.''' An `opaque type ApiToken = String` has `Any` as its visible
   * upper bound, so outside its defining scope `token.toString` and `s"$token"` both dispatch to `String`'s `toString`
@@ -62,9 +62,4 @@ object ApiToken:
     * input.
     */
   def from(value: String): Either[ValidationError, ApiToken] =
-    if PathSegment.hasHardControl(value) then Left(ValidationError("apiToken", "must not contain a control character"))
-    else
-      val trimmed = value.trim
-      if trimmed.isEmpty then Left(ValidationError("apiToken", "must not be blank"))
-      else if trimmed.exists(_.isControl) then Left(ValidationError("apiToken", "must not contain a control character"))
-      else Right(new ApiToken(trimmed))
+    TrimmedText.from("apiToken", value).map(new ApiToken(_))

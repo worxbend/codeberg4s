@@ -29,6 +29,15 @@ final class QuotaModelSuite extends FunSuite:
   test("a quota subject carrying a control character is refused, because it becomes a query parameter"):
     assertEquals(fieldOf(QuotaSubject.from("size:\nall")), "quotaSubject")
 
+  test("a quota subject with a leading control character is refused rather than trimmed"):
+    assertEquals(QuotaSubject.from("\u0001size:all"), Left(ValidationError("quotaSubject", ControlMessage)))
+
+  test("a quota subject with a trailing control character is refused rather than trimmed"):
+    assertEquals(QuotaSubject.from("size:all\u0000"), Left(ValidationError("quotaSubject", ControlMessage)))
+
+  test("a quota subject padded with whitespace, a trailing newline included, is still trimmed"):
+    assertEquals(subject(" size:all\n").value, "size:all")
+
   // --- rules ----------------------------------------------------------------
 
   test("a negative limit is Forgejo's spelling of unlimited, and is kept rather than folded away"):
@@ -86,6 +95,8 @@ final class QuotaModelSuite extends FunSuite:
 
   private def group(rule: QuotaRule): QuotaGroup =
     QuotaGroup(name = Some("default"), rules = Vector(rule))
+
+  private val ControlMessage: String = "must not contain a control character"
 
   private def subject(value: String): QuotaSubject =
     QuotaSubject.from(value) match

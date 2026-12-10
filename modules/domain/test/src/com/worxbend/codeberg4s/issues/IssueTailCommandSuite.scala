@@ -198,6 +198,13 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(fieldOf(UploadAttachment.of("a\rb.log", bytes)), "fileName")
     assertEquals(fieldOf(UploadAttachment.of(s"a${Bell}b.log", bytes)), "fileName")
 
+  test("a file name with a leading control character is refused rather than trimmed, and a newline is still padding"):
+    val hidden = UploadAttachment.of("\u0000report.txt", bytes)
+
+    assertEquals(fieldOf(hidden), "fileName")
+    assertEquals(messageOf(hidden), "must not contain a control character")
+    assertEquals(orFail(UploadAttachment.of("report.txt\n", bytes)).fileName, "report.txt")
+
   test("two uploads built from equal-but-distinct arrays are equal and hash alike"):
     // `bytes` hands over a fresh array on every call, so these two uploads
     // hold no array in common. An array's own equality is identity, so until

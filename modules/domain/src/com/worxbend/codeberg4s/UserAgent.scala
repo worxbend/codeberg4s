@@ -15,16 +15,14 @@ object UserAgent:
 
   /** Parses a user agent.
     *
-    * Trims surrounding whitespace. Rejects an empty or blank value and any value containing a control character.
+    * Trims surrounding whitespace. Rejects an empty or blank value and any value containing a control character,
+    * including one at either end that the trim would otherwise have removed.
     *
     * @return
     *   the trimmed value, or a [[ValidationError]] on the `"userAgent"` field
     */
   def from(value: String): Either[ValidationError, UserAgent] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError("userAgent", "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError("userAgent", "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from("userAgent", value)
 
   extension (agent: UserAgent)
 

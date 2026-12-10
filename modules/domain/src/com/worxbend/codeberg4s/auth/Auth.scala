@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.auth
 
-import com.worxbend.codeberg4s.{PathSegment, ValidationError}
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** How this client authenticates against a Forgejo instance.
   *
@@ -58,12 +58,6 @@ object Auth:
     *   the credentials, or a [[ValidationError]] on the `"username"` field
     */
   def basic(username: String, password: Password): Either[ValidationError, Auth] =
-    if PathSegment.hasHardControl(username) then
-      Left(ValidationError(UsernameField, "must not contain a control character"))
-    else
-      val trimmed = username.trim
-      if trimmed.isEmpty then Left(ValidationError(UsernameField, "must not be blank"))
-      else if trimmed.contains(':') then Left(ValidationError(UsernameField, "must not contain a colon"))
-      else if trimmed.exists(_.isControl) then
-        Left(ValidationError(UsernameField, "must not contain a control character"))
-      else Right(Basic(trimmed, password))
+    TrimmedText.nonBlank(UsernameField, username).flatMap: trimmed =>
+      if trimmed.contains(':') then Left(ValidationError(UsernameField, "must not contain a colon"))
+      else TrimmedText.rejectControl(UsernameField, trimmed).map(Basic(_, password))

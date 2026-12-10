@@ -9,7 +9,8 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   * The policy describes the schedule only; deciding *whether* a particular failure is retryable belongs to the retry
   * engine, and only safe methods are retried without the caller opting in.
   *
-  * The delay before attempt `n` (one-based) is `min(baseDelay * 2^(n - 1), maxDelay)`, then adjusted by [[jitter]].
+  * The delay after the `n`-th failed attempt (one-based), that is before attempt `n + 1`, is
+  * `min(baseDelay * 2^(n - 1), maxDelay)`, then adjusted by [[jitter]].
   *
   * ==Invariants==
   *

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.{PathSegment, ValidationError}
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** Validation shared by every value that Forgejo expects inside a '''comma-separated''' query parameter.
   *
@@ -36,12 +36,10 @@ private[issues] object FilterToken:
     *   the field name to report in a [[ValidationError]]
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    if PathSegment.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
-    else fromTrimmed(field, value.trim)
+    TrimmedText.nonBlank(field, value).flatMap(fromTrimmed(field, _))
 
   private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
-    if trimmed.isEmpty then Left(ValidationError(field, "must not be blank"))
-    else if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
+    if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
     else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
     else if isTraversal(trimmed) then Left(ValidationError(field, "must not be '.' or '..'"))
     else Right(trimmed)

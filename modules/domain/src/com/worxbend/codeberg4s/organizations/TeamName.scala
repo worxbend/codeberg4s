@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** A team's name as a caller '''supplies''' it — creating a team, or renaming one.
   *
@@ -35,11 +35,7 @@ object TeamName:
     *   the trimmed name, or a [[ValidationError]] on the `"teamName"` field
     */
   def from(value: String): Either[ValidationError, TeamName] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from(Field, value)
 
   extension (name: TeamName)
 

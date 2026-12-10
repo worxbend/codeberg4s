@@ -24,5 +24,8 @@ final class SecretHashSuite extends FunSuite:
   test("different material hashes differently, so two secrets do not collide by construction"):
     assertNotEquals(SecretHash.of(Material), SecretHash.of(s"$Material!"))
 
-  test("the hash is stable across calls, because the digest is a function and not a salt"):
-    assertEquals(Vector.fill(3)(SecretHash.of(Material)).distinct.length, 1)
+  test("the hash is the first four bytes of SHA-256, big-endian"):
+    assertEquals(SecretHash.of("abc"), 0xBA7816BF)
+
+  test("the material is digested as UTF-8"):
+    assertEquals(SecretHash.of("é"), 0x4A99557E)

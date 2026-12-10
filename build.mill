@@ -44,8 +44,9 @@ object Versions:
   * the build. `modules.it` is not one, so integration tests cannot leak into a release.
   */
 object Publish:
-  val group      = "com.worxbend"
-  val version    = "0.1.1"
+  val group   = "com.worxbend"
+  val version = "0.1.1"
+
   /** The canonical forge. GitHub hosts the repository, the issue tracker, the release and nightly workflows and the
     * documentation site; a Forgejo mirror only re-runs the gate (`.forgejo/workflows/ci.yml`). Every link that names
     * the project — the issue-template contact links, `CONTRIBUTING.md`, the site — follows this value.
@@ -98,8 +99,8 @@ object Publish:
 
 /** Common settings for every module in the build, published or not.
   *
-  * Warnings are errors here on purpose — see `CONTRIBUTING.md` § "Compiler", and the Scaladoc on `scalacOptions`
-  * below for the one flag that is about the JDK rather than about warnings.
+  * Warnings are errors here on purpose — see `CONTRIBUTING.md` § "Compiler", and the Scaladoc on `scalacOptions` below
+  * for the one flag that is about the JDK rather than about warnings.
   */
 trait Codeberg4sModule extends ScalaModule with ScalafmtModule with ScoverageModule with ScalafixModule:
   def scalaVersion     = Versions.scala

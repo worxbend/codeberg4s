@@ -19,8 +19,19 @@ final class UserAgentSuite extends FunSuite:
   test("rejects a header-splitting control character"):
     assertEquals(field(UserAgent.from("codeberg4s\r\nX-Injected: 1")), Some("userAgent"))
 
+  test("rejects a leading control character rather than trimming it away"):
+    assertEquals(UserAgent.from("\u0000codeberg4s"), Left(ValidationError("userAgent", ControlMessage)))
+
+  test("rejects a trailing control character rather than trimming it away"):
+    assertEquals(UserAgent.from("codeberg4s\u0001"), Left(ValidationError("userAgent", ControlMessage)))
+
+  test("still trims a trailing newline as padding"):
+    assertEquals(UserAgent.from("codeberg4s\n").toOption.map(_.value), Some("codeberg4s"))
+
   test("the default identifies the library"):
     assertEquals(UserAgent.Default.value, "codeberg4s")
+
+  private val ControlMessage: String = "must not contain a control character"
 
   private def field(result: Either[ValidationError, ?]): Option[String] =
     result.swap.toOption.map(_.field)

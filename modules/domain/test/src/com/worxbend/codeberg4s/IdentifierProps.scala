@@ -7,19 +7,26 @@ import com.worxbend.codeberg4s.issues.LabelId
 import com.worxbend.codeberg4s.issues.LabelName
 import com.worxbend.codeberg4s.issues.MilestoneId
 import com.worxbend.codeberg4s.issues.MilestoneTitle
+import com.worxbend.codeberg4s.issues.ReactionContent
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
 import com.worxbend.codeberg4s.notifications.NotificationThreadId
 import com.worxbend.codeberg4s.notifications.UnreadCount
 import com.worxbend.codeberg4s.organizations.OrgName
 import com.worxbend.codeberg4s.organizations.TeamId
+import com.worxbend.codeberg4s.organizations.TeamName
 import com.worxbend.codeberg4s.pulls.PullRequestNumber
 import com.worxbend.codeberg4s.pulls.ReviewId
+import com.worxbend.codeberg4s.quota.QuotaSubject
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.ReleaseId
 import com.worxbend.codeberg4s.repositories.TagName
+import com.worxbend.codeberg4s.repositories.access.TagNamePattern
+import com.worxbend.codeberg4s.repositories.actions.RunnerLabel
 import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.users.social.OpenPgpKeyId
+import com.worxbend.codeberg4s.users.social.RemoteFollowTarget
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -32,8 +39,8 @@ import java.util.Locale
   *
   * The opaque types are all distinct, so nothing can hold a heterogeneous list of them; what the properties below
   * actually need is the `String => Either[ValidationError, String]` each smart constructor induces, plus the promise
-  * the accepted value makes. Erasing to that is what lets twelve types share six properties instead of each growing its
-  * own copy.
+  * the accepted value makes. Erasing to that is what lets twenty types share seven properties instead of each growing
+  * its own copy.
   *
   * @param name
   *   the type's own name, so a counterexample says which constructor broke
@@ -165,6 +172,13 @@ final class IdentifierProps extends PropertyBase:
         promise,
         text => MilestoneTitle.from(text).map(_.value),
       ),
+      StringIdentifier(
+        "RunnerLabel",
+        "runnerLabel",
+        PropertyBase.plainSegment,
+        promise,
+        text => RunnerLabel.from(text).map(_.value),
+      ),
     )
 
   /** Types that carry free text but still must not corrupt the request that carries them. */
@@ -185,6 +199,48 @@ final class IdentifierProps extends PropertyBase:
         PropertyBase.plainSegment,
         promise,
         text => MarkdownContext.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "QuotaSubject",
+        "quotaSubject",
+        PropertyBase.plainSegment,
+        promise,
+        text => QuotaSubject.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "TeamName",
+        "teamName",
+        PropertyBase.plainSegment,
+        promise,
+        text => TeamName.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "TagNamePattern",
+        "tagNamePattern",
+        PropertyBase.plainSegment,
+        promise,
+        text => TagNamePattern.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "OpenPgpKeyId",
+        "openPgpKeyId",
+        PropertyBase.plainSegment,
+        promise,
+        text => OpenPgpKeyId.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "RemoteFollowTarget",
+        "remoteFollowTarget",
+        PropertyBase.plainSegment,
+        promise,
+        text => RemoteFollowTarget.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "ReactionContent",
+        "reaction",
+        PropertyBase.plainSegment,
+        promise,
+        text => ReactionContent.from(text).map(_.value),
       ),
     )
 
@@ -224,6 +280,9 @@ final class IdentifierProps extends PropertyBase:
   )
 
   private val anyStringType: Gen[StringIdentifier] = Gen.oneOf(allStringTypes)
+
+  /** Every type that trims, and so could trim away a hard control: the normalising ones reject one as a non-digit. */
+  private val anyTrimmingType: Gen[StringIdentifier] = Gen.oneOf(singleSegment ++ segmented ++ filterTokens ++ freeText)
 
   private val anyNumericType: Gen[NumericIdentifier] = Gen.oneOf(numericTypes)
 
@@ -273,6 +332,18 @@ final class IdentifierProps extends PropertyBase:
       identifier.parse(text) match
         case Left(error)  => (error.field ?= identifier.field).label(identifier.name)
         case Right(value) => Prop.falsified.label(s"${identifier.name} accepted the blank value '$value'")
+    }
+
+  property("a hard control at either end is rejected, not trimmed away".tag(Property)):
+    forAll(anyTrimmingType, PropertyBase.hardControl, Gen.oneOf(true, false)) { (identifier, control, prepend) =>
+      forAll(identifier.valid) { text =>
+        val raw = if prepend then s"$control$text" else s"$text$control"
+        identifier.parse(raw) match
+          case Left(error) =>
+            ((error.field ?= identifier.field) && (error.message ?= "must not contain a control character"))
+              .label(identifier.name)
+          case Right(v)    => Prop.falsified.label(s"${identifier.name} trimmed a hard control into '$v'")
+      }
     }
 
   property("no input, however hostile, produces a value that breaks the type's promise".tag(Property)):

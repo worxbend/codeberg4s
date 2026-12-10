@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.miscellaneous
 
-import com.worxbend.codeberg4s.{PathSegment, ValidationError}
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** The name of one instance-level template — the `{name}` of `/gitignore/templates/{name}`, `/licenses/{name}` and
   * `/label/templates/{name}`.
@@ -47,14 +47,10 @@ object TemplateName:
     *   the trimmed name, or a [[ValidationError]] on the `"templateName"` field
     */
   def from(value: String): Either[ValidationError, TemplateName] =
-    if PathSegment.hasHardControl(value) then Left(ValidationError(Field, "must not contain a control character"))
-    else fromTrimmed(value.trim)
+    TrimmedText.from(Field, value).flatMap(rejectTraversal)
 
-  private def fromTrimmed(trimmed: String): Either[ValidationError, TemplateName] =
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
-    else if trimmed.split('/').exists(isTraversal) then
-      Left(ValidationError(Field, "must not contain a '.' or '..' part"))
+  private def rejectTraversal(trimmed: String): Either[ValidationError, TemplateName] =
+    if trimmed.split('/').exists(isTraversal) then Left(ValidationError(Field, "must not contain a '.' or '..' part"))
     else Right(trimmed)
 
   private def isTraversal(part: String): Boolean =

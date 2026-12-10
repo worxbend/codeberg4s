@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.{ContentType, ValidationError}
+import com.worxbend.codeberg4s.{ContentType, TrimmedText, ValidationError}
 
 import java.time.Instant
 import java.util.Arrays
@@ -131,14 +131,14 @@ object UploadAttachment:
     *   the command, or a [[ValidationError]] on the `"fileName"` field
     */
   def of(fileName: String, content: Array[Byte]): Either[ValidationError, UploadAttachment] =
-    val trimmed = fileName.trim
-    if trimmed.isEmpty then Left(ValidationError("fileName", "must not be blank"))
-    else if trimmed.exists(Forbidden.contains) then
-      Left(ValidationError("fileName", "must not contain a quotation mark or a line break"))
-    else if trimmed.exists(_.isControl) then
-      Left(ValidationError("fileName", "must not contain a control character"))
-    else
-      Right(
+    TrimmedText
+      .nonBlank("fileName", fileName)
+      .flatMap { trimmed =>
+        if trimmed.exists(Forbidden.contains) then
+          Left(ValidationError("fileName", "must not contain a quotation mark or a line break"))
+        else TrimmedText.rejectControl("fileName", trimmed)
+      }
+      .map { trimmed =>
         UploadAttachment(
           fileName   = trimmed,
           content    = content,
@@ -146,4 +146,4 @@ object UploadAttachment:
           storedName = None,
           updatedAt  = None,
         )
-      )
+      }

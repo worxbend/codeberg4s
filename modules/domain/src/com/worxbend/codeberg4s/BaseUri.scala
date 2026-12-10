@@ -20,9 +20,10 @@ object BaseUri:
   /** Parses a base URI.
     *
     * Accepts an absolute `http://` or `https://` URI with something after the scheme, trims surrounding whitespace and
-    * removes any trailing slashes. Rejects an empty or blank value, a value carrying a control character, a scheme this
-    * library cannot speak, a scheme with no authority, and — because a base URI is prefixed to every rendered URI, and
-    * every rendered URI can reach a log file — user information before the host, a query string and a fragment.
+    * removes any trailing slashes. Rejects an empty or blank value, a value carrying a control character (even at
+    * either end, where the trim would otherwise have removed it), a scheme this library cannot speak, a scheme with no
+    * authority, and — because a base URI is prefixed to every rendered URI, and every rendered URI can reach a log file
+    * — user information before the host, a query string and a fragment.
     *
     * A rejection message never repeats the offending value: user information is a credential, and reporting it would
     * put it exactly where this validation exists to keep it out of.
@@ -31,10 +32,7 @@ object BaseUri:
     *   the normalised URI, or a [[ValidationError]] on the `"baseUri"` field
     */
   def from(value: String): Either[ValidationError, BaseUri] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(invalid("must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(invalid("must not contain a control character"))
-    else
+    TrimmedText.from("baseUri", value).flatMap: trimmed =>
       schemeOf(trimmed) match
         case None         => Left(invalid("must start with http:// or https://"))
         case Some(scheme) =>
@@ -44,6 +42,7 @@ object BaseUri:
             Left(invalid("must not carry user information before the host"))
           else if normalised.indexOf('?') >= 0 then Left(invalid("must not carry a query string"))
           else if normalised.indexOf('#') >= 0 then Left(invalid("must not carry a fragment"))
+          else if hostMissing(normalised, scheme) then Left(invalid("must have a host after the scheme"))
           else Right(normalised)
 
   private def schemeOf(value: String): Option[String] =
@@ -69,6 +68,11 @@ object BaseUri:
     */
   private def hasUserInfo(value: String, scheme: String): Boolean =
     value.substring(scheme.length, authorityEnd(value, scheme)).indexOf('@') >= 0
+
+  /** Whether the authority is empty or starts with a port, as in `https:///api/v1` or `http://:3000/api/v1`. */
+  private def hostMissing(value: String, scheme: String): Boolean =
+    val authority = value.substring(scheme.length, authorityEnd(value, scheme))
+    authority.isEmpty || authority.startsWith(":")
 
   /** The index at which the authority ends: the first `/`, `?` or `#` after the scheme, or the end of the value. */
   private def authorityEnd(value: String, scheme: String): Int =

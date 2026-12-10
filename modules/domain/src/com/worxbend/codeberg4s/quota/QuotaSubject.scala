@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.quota
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What a quota question is about — the required `subject` parameter of `GET /orgs/{org}/quota/check` and
   * `GET /user/quota/check`.
@@ -43,11 +43,7 @@ object QuotaSubject:
     *   the trimmed subject, or a [[ValidationError]] on the `"quotaSubject"` field
     */
   def from(value: String): Either[ValidationError, QuotaSubject] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
-    else Right(trimmed)
+    TrimmedText.from(Field, value)
 
   extension (subject: QuotaSubject)
 

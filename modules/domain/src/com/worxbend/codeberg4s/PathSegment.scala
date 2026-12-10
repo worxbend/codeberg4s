@@ -33,12 +33,10 @@ private[codeberg4s] object PathSegment:
     *   the field name to report in a [[ValidationError]]
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    if hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
-    else fromTrimmed(field, value.trim)
+    TrimmedText.nonBlank(field, value).flatMap(fromTrimmed(field, _))
 
   private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
-    if trimmed.isEmpty then Left(ValidationError(field, "must not be blank"))
-    else if trimmed.contains('/') then Left(ValidationError(field, "must not contain a slash"))
+    if trimmed.contains('/') then Left(ValidationError(field, "must not contain a slash"))
     else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
     else if isTraversal(trimmed) then Left(ValidationError(field, "must not be '.' or '..'"))
     else Right(trimmed)
@@ -53,37 +51,24 @@ private[codeberg4s] object PathSegment:
     *   the field name to report in a [[ValidationError]]
     */
   def segmented(field: String, value: String): Either[ValidationError, String] =
-    if hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
-    else segmentedTrimmed(field, value.trim)
+    if TrimmedText.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
+    else segmentedChecked(field, value.trim)
 
   /** Validates a wire filename without trimming or folding whitespace-only names into absence. */
   def segmentedExact(field: String, value: String): Either[ValidationError, String] =
-    segmentedTrimmed(field, value)
+    segmentedChecked(field, value)
 
-  private def segmentedTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
-    if trimmed.isEmpty then Left(ValidationError(field, "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-    else if trimmed.startsWith("/") || trimmed.endsWith("/") then
+  /** Applies the multi-segment rules to `candidate` as given; the caller decides whether it was trimmed first. */
+  private def segmentedChecked(field: String, candidate: String): Either[ValidationError, String] =
+    if candidate.isEmpty then Left(ValidationError(field, "must not be blank"))
+    else if candidate.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
+    else if candidate.startsWith("/") || candidate.endsWith("/") then
       Left(ValidationError(field, "must not start or end with a slash"))
     else
-      val parts = trimmed.split('/')
+      val parts = candidate.split('/')
       if parts.exists(_.isEmpty) then Left(ValidationError(field, "must not contain an empty segment"))
       else if parts.exists(isTraversal) then Left(ValidationError(field, "must not contain a '.' or '..' segment"))
-      else Right(trimmed)
-
-  /** True if `value` carries a control character that trimming would not remove anyway.
-    *
-    * This runs '''before''' the trim, and it is the reason `from("owner", "U+0001 forgejo")` is a `Left` rather than a
-    * `Right("forgejo")`. Trimming first would have thrown the `U+0001` away and handed back a value the caller never
-    * wrote, while the compile-time rule in [[SegmentLiteral]] refuses the same literal outright — the two halves of one
-    * rule disagreeing about a security check.
-    *
-    * Whitespace controls (`\n`, `\t`, `\r` and friends) are deliberately excluded, so ordinary padding such as a
-    * trailing newline is still trimmed away exactly as before; an '''internal''' `\n` is still caught by the check that
-    * runs after the trim.
-    */
-  private[codeberg4s] def hasHardControl(value: String): Boolean =
-    value.exists(character => character.isControl && !character.isWhitespace)
+      else Right(candidate)
 
   private def isTraversal(segment: String): Boolean =
     segment match

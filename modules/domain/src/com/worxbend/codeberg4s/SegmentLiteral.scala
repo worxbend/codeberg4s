@@ -71,12 +71,7 @@ object SegmentLiteral:
     *   the field name to name in the compile error, matching the one [[PathSegment.from]] reports at run time
     */
   inline def plain[V <: String & Singleton](inline field: String, inline value: V): String =
-    inline constValueOpt[V] match
-      case Some(_) =>
-        inline if constValue[Matches[V, Plain]] then value
-        else error("not a valid " + field + ": " + codeOf(value))
-      case None    =>
-        error("a " + field + " built this way has to be a string literal; use `.from` for a run-time value")
+    checked[V, Plain](field, value)
 
   /** Accepts `value` if every `/`-separated part of it can stand alone as one path segment, and fails the compilation
     * if any part cannot.
@@ -85,9 +80,13 @@ object SegmentLiteral:
     *   the field name to name in the compile error, matching the one [[PathSegment.segmented]] reports at run time
     */
   inline def segmented[V <: String & Singleton](inline field: String, inline value: V): String =
+    checked[V, Segmented](field, value)
+
+  /** The shared body of [[plain]] and [[segmented]]: accepts `value` if it matches the regular expression `R`. */
+  private inline def checked[V <: String & Singleton, R <: String](inline field: String, inline value: V): String =
     inline constValueOpt[V] match
       case Some(_) =>
-        inline if constValue[Matches[V, Segmented]] then value
+        inline if constValue[Matches[V, R]] then value
         else error("not a valid " + field + ": " + codeOf(value))
       case None    =>
         error("a " + field + " built this way has to be a string literal; use `.from` for a run-time value")
