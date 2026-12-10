@@ -44,5 +44,9 @@ final class BranchNameSuite extends FunSuite:
   test("rejects an embedded control character"):
     assertEquals(field(BranchName.from("forge\njo")), Some("branch"))
 
+  test("rejects a colon, which is the delimiter of a cross-repository head"):
+    assertEquals(BranchName.from("feat:x").left.map(_.message), Left("must not contain a colon"))
+    assert(compileErrors("""BranchName("feat:x")""").contains("not a valid branch"))
+
   private def field(result: Either[ValidationError, ?]): Option[String] =
     result.swap.toOption.map(_.field)

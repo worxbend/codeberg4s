@@ -40,7 +40,7 @@ object BaseUri:
         case Some(scheme) =>
           val normalised = trimmed.replaceAll(TrailingSlashes, "")
           if normalised.length <= scheme.length then Left(invalid("must have a host after the scheme"))
-          else if hasUserInfo(normalised, scheme) then
+          else if carriesUserInfo(normalised) then
             Left(invalid("must not carry user information before the host"))
           else if normalised.indexOf('?') >= 0 then Left(invalid("must not carry a query string"))
           else if normalised.indexOf('#') >= 0 then Left(invalid("must not carry a fragment"))
@@ -50,6 +50,17 @@ object BaseUri:
     if value.startsWith(HttpsPrefix) then Some(HttpsPrefix)
     else if value.startsWith(HttpPrefix) then Some(HttpPrefix)
     else None
+
+  /** Whether an `http` or `https` value carries user information in its authority.
+    *
+    * The same check [[com.worxbend.codeberg4s.repositories.hooks.HookConfig]] uses before it stores a webhook URL: a
+    * rendered value can reach a log, and user information is a credential.
+    */
+  private[codeberg4s] def carriesUserInfo(value: String): Boolean =
+    val trimmed = value.trim
+    schemeOf(trimmed) match
+      case Some(scheme) => hasUserInfo(trimmed, scheme)
+      case None         => false
 
   /** Whether the authority carries `user:password@` before the host.
     *

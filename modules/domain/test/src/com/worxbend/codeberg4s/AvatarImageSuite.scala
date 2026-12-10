@@ -37,6 +37,13 @@ final class AvatarImageSuite extends FunSuite:
   test("an already-encoded value rejects text that is not base64, so the mistake is not discovered from a 4xx"):
     assertEquals(AvatarImage.ofBase64("not base64 at all").swap.toOption.map(_.field), Some("avatarImage"))
 
+  test("unpadded standard-alphabet text is rejected, because Forgejo requires the padding character"):
+    assert(AvatarImage.ofBase64("aGk").isLeft, "a short quantum without '=' must be refused")
+    assert(AvatarImage.ofBase64("YQ").isLeft, "a one-byte quantum without '=' must be refused")
+
+  test("a full quantum needs no padding character and is accepted"):
+    assertEquals(AvatarImage.ofBase64("YWJj").toOption.map(_.base64), Some("YWJj"))
+
   test("an already-encoded value rejects MIME-style line wrapping, which the instance would refuse"):
     val wrapped = s"${"QUFB" * 19}\n${"QUFB" * 19}"
 

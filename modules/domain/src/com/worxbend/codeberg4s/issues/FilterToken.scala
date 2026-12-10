@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{PathSegment, ValidationError}
 
 /** Validation shared by every value that Forgejo expects inside a '''comma-separated''' query parameter.
   *
@@ -29,13 +29,17 @@ private[issues] object FilterToken:
     * that way, as one path segment.
     *
     * Rejects an empty or blank value, a value containing `,`, a value containing any control character, and the
-    * traversal segments `.` and `..`.
+    * traversal segments `.` and `..`. A non-whitespace control is rejected before trimming, because `String.trim` would
+    * otherwise delete it and accept a different name.
     *
     * @param field
     *   the field name to report in a [[ValidationError]]
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    val trimmed = value.trim
+    if PathSegment.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
+    else fromTrimmed(field, value.trim)
+
+  private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
     if trimmed.isEmpty then Left(ValidationError(field, "must not be blank"))
     else if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
     else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))

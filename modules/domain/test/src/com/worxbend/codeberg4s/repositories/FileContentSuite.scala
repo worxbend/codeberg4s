@@ -25,6 +25,9 @@ final class FileContentSuite extends FunSuite:
   test("a payload that cannot be base64 answers None instead of throwing"):
     assertEquals(FileContent.Base64("A").decoded, None)
 
+  test("a payload that is not base64 answers None rather than the alphabet characters inside it"):
+    assertEquals(FileContent.Base64("not base64 at all!!").decoded, None)
+
   test("an encoding this library does not implement answers None rather than guessing"):
     assertEquals(FileContent.Opaque(Some("uuencode"), Encoded).decoded, None)
 

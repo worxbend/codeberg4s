@@ -82,9 +82,10 @@ object CreateHook:
   /** Starts a command from the three values Forgejo requires.
     *
     * '''Total rather than validated.''' None of the three can forge a request: the type and the content type render as
-    * their own wire spellings, and the URL travels inside a JSON body where it is escaped. A URL this library refused
-    * would be a hook the caller could not create, and Forgejo validates the destination itself — a malformed one comes
-    * back as a `400` or a `422`, which is where that judgement belongs.
+    * their own wire spellings, and the URL travels inside a JSON body where it is escaped. The one URL this library
+    * does refuse is one that carries user information: [[HookConfig.of]] leaves it out, because the config's generated
+    * `toString` would otherwise print the credential. Forgejo validates every other destination itself — a malformed
+    * one comes back as a `400` or a `422`, which is where that judgement belongs.
     *
     * @param hookType
     *   the delivery format

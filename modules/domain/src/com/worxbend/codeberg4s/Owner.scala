@@ -1,5 +1,8 @@
 package com.worxbend.codeberg4s
 
+import scala.compiletime.ops.string.Matches
+import scala.compiletime.{codeOf, constValue, constValueOpt, error}
+
 /** The user or organisation that owns a repository — the first segment of `owner/name`.
   *
   * Values are validated as URI path segments, so an `Owner` can be interpolated into a request path without further
@@ -11,14 +14,17 @@ object Owner:
 
   /** Parses an owner.
     *
-    * Trims surrounding whitespace. Rejects an empty or blank value, a value containing `/`, a value containing a
-    * control character, and the traversal segments `.` and `..`.
+    * Trims surrounding whitespace. Rejects an empty or blank value, a value containing `/` or `:`, a value containing a
+    * control character, and the traversal segments `.` and `..`. A `:` is rejected because
+    * [[com.worxbend.codeberg4s.pulls.PullRequestHead.crossRepository]] is the only spelling that may contain one.
     *
     * @return
     *   the trimmed owner, or a [[ValidationError]] on the `"owner"` field
     */
   def from(value: String): Either[ValidationError, Owner] =
-    PathSegment.from("owner", value)
+    PathSegment.from("owner", value).flatMap: parsed =>
+      if parsed.contains(':') then Left(ValidationError("owner", "must not contain a colon"))
+      else Right(parsed)
 
   /** Builds an owner from a string literal, checked while the code compiles.
     *
@@ -31,7 +37,11 @@ object Owner:
     * this constructor is itself a compile error.
     */
   inline def apply[V <: String & Singleton](inline value: V): Owner =
-    SegmentLiteral.plain("owner", value)
+    inline constValueOpt[V] match
+      case Some(_) =>
+        inline if constValue[Matches[V, ".*:.*"]] then error("not a valid owner: " + codeOf(value))
+        else SegmentLiteral.plain("owner", value)
+      case None    => SegmentLiteral.plain("owner", value)
 
   extension (owner: Owner)
 

@@ -23,6 +23,9 @@ final class ApiTokenSuite extends FunSuite:
   test("rejects a header-splitting control character"):
     assertEquals(field(ApiToken.from("token\r\nX-Injected: 1")), Some("apiToken"))
 
+  test("a leading hard control is rejected rather than trimmed off the token"):
+    assertEquals(field(ApiToken.from("\u0001" + Secret)), Some("apiToken"))
+
   test("the rejection message never echoes the rejected input"):
     val message = ApiToken.from(s"$Secret\r\n").swap.toOption.map(_.message)
     assert(!message.exists(_.contains(Secret)), message)

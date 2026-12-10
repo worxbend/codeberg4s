@@ -15,7 +15,9 @@ package com.worxbend.codeberg4s
   *
   * '''A control character is rejected.''' A newline or a NUL in a keyword is always a mistake in the calling program —
   * an unstripped line of input, most often — and answering it here costs nothing, where answering it remotely costs a
-  * round trip and comes back as a `400` or `422` with no explanation.
+  * round trip and comes back as a `400` or `422` with no explanation. A non-whitespace control is rejected before
+  * trimming: `String.trim` deletes a leading NUL, and a keyword that then looks blank would become an unfiltered search
+  * of everything the credentials can see.
   */
 private[codeberg4s] object SearchKeyword:
 
@@ -29,8 +31,9 @@ private[codeberg4s] object SearchKeyword:
     *   `Some(trimmed)`, `None` for a blank keyword, or a [[ValidationError]] on `field`
     */
   def normalize(field: String, value: String): Either[ValidationError, Option[String]] =
-    val trimmed = value.trim
-
-    if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-    else if trimmed.isEmpty then Right(None)
-    else Right(Some(trimmed))
+    if PathSegment.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
+    else
+      val trimmed = value.trim
+      if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
+      else if trimmed.isEmpty then Right(None)
+      else Right(Some(trimmed))

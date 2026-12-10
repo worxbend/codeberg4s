@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.miscellaneous
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{PathSegment, ValidationError}
 
 /** The name of one instance-level template — the `{name}` of `/gitignore/templates/{name}`, `/licenses/{name}` and
   * `/label/templates/{name}`.
@@ -39,15 +39,18 @@ object TemplateName:
   /** Parses a template name.
     *
     * Trims surrounding whitespace. Rejects an empty or blank value, a value containing a control character, and a value
-    * with a `.` or `..` part. Spaces and slashes are accepted; see the type's note for what happens to them on the
-    * wire.
+    * with a `.` or `..` part. A non-whitespace control is rejected before trimming, because `String.trim` would
+    * otherwise delete it and accept a different name. Spaces and slashes are accepted; see the type's note for what
+    * happens to them on the wire.
     *
     * @return
     *   the trimmed name, or a [[ValidationError]] on the `"templateName"` field
     */
   def from(value: String): Either[ValidationError, TemplateName] =
-    val trimmed = value.trim
+    if PathSegment.hasHardControl(value) then Left(ValidationError(Field, "must not contain a control character"))
+    else fromTrimmed(value.trim)
 
+  private def fromTrimmed(trimmed: String): Either[ValidationError, TemplateName] =
     if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
     else if trimmed.exists(_.isControl) then Left(ValidationError(Field, "must not contain a control character"))
     else if trimmed.split('/').exists(isTraversal) then

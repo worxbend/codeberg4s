@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
+import com.worxbend.codeberg4s.BaseUri
+
 import java.util.Locale
 
 /** A webhook's configuration: an open map of strings that Forgejo stores and passes through.
@@ -27,6 +29,11 @@ import java.util.Locale
   *
   * See [[HookConfig.RedactedKeys]] for the exact set and [[HookSecret]] for the discipline this mirrors.
   *
+  * A `url` that carries user information is refused the same way. `https://bot:token@hooks.example/...` would otherwise
+  * sit in [[entries]], and the generated `toString` would print the token. [[HookConfig.of]] leaves that URL out,
+  * [[HookConfig.from]] drops it, and [[withEntry]] ignores the replacement. The authority check is
+  * [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]]: an `@` in the path is not user information.
+  *
   * @param entries
   *   the configuration, keyed by the wire (snake_case) key. Never contains a key in [[HookConfig.RedactedKeys]]
   */
@@ -51,10 +58,12 @@ final case class HookConfig private (entries: Map[String, String]):
   /** The same config with `key` set to `value`.
     *
     * A key in [[HookConfig.RedactedKeys]] is '''ignored''', for the reason the class note gives: credentials travel in
-    * a [[HookSecret]] and nowhere else. Any other key replaces whatever was stored under it.
+    * a [[HookSecret]] and nowhere else. A `url` that carries user information is ignored too, and the previous URL
+    * stays. Any other key replaces whatever was stored under it.
     */
   def withEntry(key: String, value: String): HookConfig =
-    if HookConfig.isRedacted(key) then this else HookConfig(entries.updated(key, value))
+    if HookConfig.isRedacted(key) || HookConfig.isUserInfoUrl(key, value) then this
+    else HookConfig(entries.updated(key, value))
 
   /** The keys in wire order for rendering — sorted, so a rendered request body is reproducible.
     *
@@ -86,20 +95,29 @@ object HookConfig:
     */
   val RedactedKeys: Set[String] = Set(SecretKey, AuthorizationHeaderKey)
 
-  /** The configuration Forgejo requires of every hook type: where to post, and in what encoding. */
-  def of(url: String, contentType: HookContentType): HookConfig =
-    HookConfig(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))
-
-  /** Builds a configuration from arbitrary entries, dropping every credential-bearing key.
+  /** The configuration Forgejo requires of every hook type: where to post, and in what encoding.
     *
-    * This is the only constructor, so no `HookConfig` anywhere — decoded from a response or written by a caller — can
-    * carry a value in [[RedactedKeys]].
+    * A URL for which [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]] is true is not stored. The content type still
+    * is, so the refusal does not invent a second constructor, and the credential never reaches [[entries]].
+    */
+  def of(url: String, contentType: HookContentType): HookConfig =
+    if BaseUri.carriesUserInfo(url) then HookConfig(Map(ContentTypeKey -> contentType.wireValue))
+    else HookConfig(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))
+
+  /** Builds a configuration from arbitrary entries, dropping every credential-bearing key and a `url` that carries user
+    * information.
+    *
+    * No [[HookConfig]] built here — decoded from a response or written by a caller — can carry a value in
+    * [[RedactedKeys]].
     */
   def from(entries: Map[String, String]): HookConfig =
-    HookConfig(entries.filterNot((key, _) => isRedacted(key)))
+    HookConfig(entries.filterNot((key, value) => isRedacted(key) || isUserInfoUrl(key, value)))
 
   /** An empty configuration, for an [[EditHook]] that changes something other than the config. */
   val Empty: HookConfig = HookConfig(Map.empty)
 
   private def isRedacted(key: String): Boolean =
     RedactedKeys.contains(key.trim.toLowerCase(Locale.ROOT))
+
+  private def isUserInfoUrl(key: String, value: String): Boolean =
+    key.equals(UrlKey) && BaseUri.carriesUserInfo(value)

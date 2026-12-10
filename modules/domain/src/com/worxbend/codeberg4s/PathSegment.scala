@@ -82,7 +82,7 @@ private[codeberg4s] object PathSegment:
     * trailing newline is still trimmed away exactly as before; an '''internal''' `\n` is still caught by the check that
     * runs after the trim.
     */
-  private def hasHardControl(value: String): Boolean =
+  private[codeberg4s] def hasHardControl(value: String): Boolean =
     value.exists(character => character.isControl && !character.isWhitespace)
 
   private def isTraversal(segment: String): Boolean =

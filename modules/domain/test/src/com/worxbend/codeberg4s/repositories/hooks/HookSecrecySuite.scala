@@ -90,6 +90,37 @@ final class HookSecrecySuite extends FunSuite:
     assert(!config.toString.contains("hunter2"), s"a differently-cased secret survived: $config")
     assertEquals(config.entries, Map.empty[String, String])
 
+  test("a webhook url carrying user information is not stored, so toString cannot print the token"):
+    val config = HookConfig.of(
+      "https://bot:token@hooks.example/services/T/B/secret",
+      HookContentType.Json,
+    )
+
+    assertEquals(config.url, None)
+    assert(!config.toString.contains("token"), config.toString)
+    assert(!config.toString.contains("bot:"), config.toString)
+
+  test("a url carrying user information is dropped on read, the same way a secret key is"):
+    val config = HookConfig.from(
+      Map("url" -> "https://bot:token@hooks.example/hook", "content_type" -> "json")
+    )
+
+    assertEquals(config.url, None)
+    assert(!config.toString.contains("token"), config.toString)
+
+  test("replacing the url with one that carries user information keeps the previous url"):
+    val config = HookConfig
+      .of("https://ci.example", HookContentType.Json)
+      .withEntry("url", "https://bot:token@hooks.example/hook")
+
+    assertEquals(config.url, Some("https://ci.example"))
+    assert(!config.toString.contains("token"), config.toString)
+
+  test("an at sign in the webhook path is not user information"):
+    val url = "https://hooks.example/services/@me"
+
+    assertEquals(HookConfig.of(url, HookContentType.Json).url, Some(url))
+
   test("a caller cannot put a secret into a config either"):
     val config = HookConfig.of("https://ci.example", HookContentType.Json).withEntry("secret", "hunter2")
 

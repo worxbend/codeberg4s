@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.auth
 
-import com.worxbend.codeberg4s.{SecretHash, ValidationError}
+import com.worxbend.codeberg4s.{PathSegment, SecretHash, ValidationError}
 
 /** A Codeberg / Forgejo personal access token.
   *
@@ -55,13 +55,16 @@ object ApiToken:
     *
     * Trims surrounding whitespace, because tokens are usually read from an environment variable or a file that carries
     * a trailing newline. Rejects an empty or blank value and any value containing a control character, since such a
-    * value cannot be put in a header without splitting the request.
+    * value cannot be put in a header without splitting the request. A non-whitespace control is rejected on the raw
+    * value, before trimming, so the constructor never accepts a different token than the one that was passed in.
     *
     * The returned [[ValidationError]] describes the failure on the `"apiToken"` field and never echoes the rejected
     * input.
     */
   def from(value: String): Either[ValidationError, ApiToken] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError("apiToken", "must not be blank"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError("apiToken", "must not contain a control character"))
-    else Right(new ApiToken(trimmed))
+    if PathSegment.hasHardControl(value) then Left(ValidationError("apiToken", "must not contain a control character"))
+    else
+      val trimmed = value.trim
+      if trimmed.isEmpty then Left(ValidationError("apiToken", "must not be blank"))
+      else if trimmed.exists(_.isControl) then Left(ValidationError("apiToken", "must not contain a control character"))
+      else Right(new ApiToken(trimmed))

@@ -35,12 +35,12 @@ enum FileContent:
     * '''Never throws.''' A payload that claims to be base64 and is not answers `None` too. Allocates a fresh array on
     * every call; hold the result if you need it twice.
     *
-    * Line breaks inside the payload are tolerated, since MIME base64 permits them and nothing in Forgejo's contract
-    * promises their absence.
+    * Line breaks inside the payload are tolerated. Nothing in Forgejo's contract promises their absence. Any other
+    * character outside the standard alphabet is not base64, and this answers `None`.
     */
   def decoded: Option[Array[Byte]] =
     this match
-      case Base64(payload) => Try(JavaBase64.getMimeDecoder.decode(payload)).toOption
+      case Base64(payload) => FileContent.decodeBase64(payload)
       case Opaque(_, _)    => None
 
   /** The file's bytes read as UTF-8 text, or `None` when [[decoded]] is `None`.
@@ -50,3 +50,24 @@ enum FileContent:
     */
   def text: Option[String] =
     decoded.map(bytes => String(bytes, StandardCharsets.UTF_8))
+
+object FileContent:
+
+  /** Strict alphabet, then the strict decoder. The MIME decoder ignores every other character, so rubbish such as
+    * `"not base64 at all!!"` would become the bytes of its alphabet characters instead of `None`.
+    */
+  private def decodeBase64(payload: String): Option[Array[Byte]] =
+    if payload.forall(isAllowedBase64) then
+      Try(JavaBase64.getDecoder.decode(payload.filter(!_.isWhitespace))).toOption
+    else None
+
+  private def isAllowedBase64(character: Char): Boolean =
+    character.isWhitespace || character.equals('=') || isStandardAlphabet(character)
+
+  private def isStandardAlphabet(character: Char): Boolean =
+    character match
+      case '+' | '/' => true
+      case _ =>
+        (character >= 'A' && character <= 'Z') ||
+        (character >= 'a' && character <= 'z') ||
+        (character >= '0' && character <= '9')

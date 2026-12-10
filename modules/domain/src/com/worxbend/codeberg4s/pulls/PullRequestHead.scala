@@ -11,9 +11,9 @@ import com.worxbend.codeberg4s.repositories.BranchName
   *
   * There is no `from(value: String)` here, and that is the point. The two spellings are produced by the two
   * constructors below out of values that are '''already''' validated — an [[com.worxbend.codeberg4s.Owner]] cannot
-  * contain a `/` or a control character, and a [[com.worxbend.codeberg4s.repositories.BranchName]] cannot contain a
-  * traversal segment — so this type never has to parse a colon back out of a string and never has to decide what
-  * `a:b:c` meant. Both constructors are total, which is why neither returns an `Either`.
+  * contain a `:`, a `/` or a control character, and a [[com.worxbend.codeberg4s.repositories.BranchName]] cannot
+  * contain a `:` or a traversal segment — so this type never has to parse a colon back out of a string and never has to
+  * decide what `a:b:c` meant. Both constructors are total, which is why neither returns an `Either`.
   */
 opaque type PullRequestHead = String
 

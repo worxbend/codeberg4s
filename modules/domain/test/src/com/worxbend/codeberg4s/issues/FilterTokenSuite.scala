@@ -25,6 +25,9 @@ final class FilterTokenSuite extends FunSuite:
   test("a label name containing a control character is rejected"):
     assertEquals(LabelName.from("bug\nfeature").left.map(_.message), Left("must not contain a control character"))
 
+  test("a leading hard control is rejected rather than trimmed off the label name"):
+    assertEquals(LabelName.from("\u0001bug").left.map(_.message), Left("must not contain a control character"))
+
   test("a label name rejection reports the labelName field"):
     assertEquals(LabelName.from("a,b").left.map(_.field), Left("labelName"))
 

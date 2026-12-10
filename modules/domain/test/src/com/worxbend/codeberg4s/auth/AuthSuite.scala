@@ -43,6 +43,9 @@ final class AuthSuite extends FunSuite:
   test("a basic username must not contain a header-splitting control character"):
     assertEquals(field(Auth.basic("dependabot\r\nX-Injected: 1", password(Secret))), Some("username"))
 
+  test("a leading hard control is rejected rather than trimmed off the username"):
+    assertEquals(field(Auth.basic("\u0001dependabot", password(Secret))), Some("username"))
+
   test("a basic username rejection never echoes the rejected input"):
     val message = Auth.basic("dependabot:leaked", password(Secret)).swap.toOption.map(_.message)
 

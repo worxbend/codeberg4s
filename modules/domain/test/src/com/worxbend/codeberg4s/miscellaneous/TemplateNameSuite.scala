@@ -32,6 +32,11 @@ final class TemplateNameSuite extends FunSuite:
   test("an empty name is rejected"):
     assert(TemplateName.from("").isLeft)
 
+  test("a leading hard control is rejected rather than trimmed off the template name"):
+    TemplateName.from("\u0001MIT") match
+      case Left(error)  => assertEquals(error.message, "must not contain a control character")
+      case Right(value) => fail(s"expected a rejection, got $value")
+
   test("a control character is rejected, because it would corrupt the request line"):
     TemplateName.from("Ada\u0007Script") match
       case Left(error)  => assertEquals(error.message, "must not contain a control character")

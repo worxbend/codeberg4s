@@ -71,10 +71,13 @@ object AvatarImage:
     /** The encoded image, ready to be rendered into the `image` property of the request body. */
     def base64: String = image
 
-  /** Whether `value` reads under the standard base64 decoder.
+  /** Whether `value` is standard base64 with the padding Forgejo's `StdEncoding` requires.
     *
-    * `Try` rather than a regular expression: the decoder is the authority on its own alphabet, padding and length
-    * rules, and a pattern that agreed with it today would be a second implementation to keep in step.
+    * `java.util.Base64.getDecoder` treats `=` as optional, so a length that is not a multiple of four — a final quantum
+    * written without its `=` — is rejected before the decoder runs. A full three-byte group is four alphabet characters
+    * and has no `=`; that form is padding of length zero and is accepted.
     */
   private def isBase64(value: String): Boolean =
-    Try(Base64.getDecoder.decode(value)).isSuccess
+    value.length % 4 match
+      case 0 => Try(Base64.getDecoder.decode(value)).isSuccess
+      case _ => false

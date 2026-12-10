@@ -25,6 +25,15 @@ final class UserSearchQuerySuite extends FunSuite:
       case Left(CodebergError.Validation(field, _)) => assertEquals(field, "text")
       case other                                    => fail(s"expected a validation failure, got $other")
 
+  test("a keyword that is only a newline is still no keyword"):
+    assertEquals(UserSearchQuery.of("\n").map(_.text), Right(None))
+
+  test("a leading hard control is rejected rather than trimmed into the keyword"):
+    assert(UserSearchQuery.of("\u0001earl").isLeft)
+
+  test("a keyword that is only a NUL is rejected, not treated as an unfiltered search"):
+    assert(UserSearchQuery.of("\u0000").isLeft)
+
   test("an id and an ordering are added to the keyword rather than replacing it"):
     val query = UserSearchQuery.Empty.forUserId(12L).sortedBy(UserSearchSort.RecentUpdate)
 

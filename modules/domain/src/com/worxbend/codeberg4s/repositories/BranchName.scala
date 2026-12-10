@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.repositories
 
 import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
 
+import scala.compiletime.ops.string.Matches
+import scala.compiletime.{codeOf, constValue, constValueOpt, error}
+
 /** The name of a branch, as `GET /repos/{owner}/{repo}/branches/{branch}` spells it.
   *
   * Unlike [[com.worxbend.codeberg4s.Owner]] and [[com.worxbend.codeberg4s.RepoName]], a branch name may legitimately
@@ -21,14 +24,18 @@ object BranchName:
 
   /** Parses a branch name.
     *
-    * Trims surrounding whitespace. Rejects a blank name, a control character, a leading or trailing `/`, an empty
-    * segment (`a//b`), and a `.` or `..` segment. Git rejects all of those as ref names too, so nothing valid is lost.
+    * Trims surrounding whitespace. Rejects a blank name, a control character, a `:`, a leading or trailing `/`, an
+    * empty segment (`a//b`), and a `.` or `..` segment. Git rejects all of those as ref names too, so nothing valid is
+    * lost. A `:` is also what [[com.worxbend.codeberg4s.pulls.PullRequestHead.crossRepository]] inserts, so a branch
+    * that carried one would be sent as someone else's head.
     *
     * @return
     *   the trimmed name, or a [[ValidationError]] on the `"branch"` field
     */
   def from(value: String): Either[ValidationError, BranchName] =
-    PathSegment.segmented("branch", value)
+    PathSegment.segmented("branch", value).flatMap: parsed =>
+      if parsed.contains(':') then Left(ValidationError("branch", "must not contain a colon"))
+      else Right(parsed)
 
   /** Builds a branch name from a string literal, checked while the code compiles.
     *
@@ -38,7 +45,11 @@ object BranchName:
     * [[from]] for a value known only at run time.
     */
   inline def apply[V <: String & Singleton](inline value: V): BranchName =
-    SegmentLiteral.segmented("branch", value)
+    inline constValueOpt[V] match
+      case Some(_) =>
+        inline if constValue[Matches[V, ".*:.*"]] then error("not a valid branch: " + codeOf(value))
+        else SegmentLiteral.segmented("branch", value)
+      case None    => SegmentLiteral.segmented("branch", value)
 
   extension (branch: BranchName)
 

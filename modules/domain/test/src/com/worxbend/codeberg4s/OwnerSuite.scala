@@ -25,5 +25,9 @@ final class OwnerSuite extends FunSuite:
   test("rejects an embedded control character"):
     assertEquals(field(Owner.from("forge\njo")), Some("owner"))
 
+  test("rejects a colon, which would make a same-repository head look cross-repository"):
+    assertEquals(Owner.from("a:b").left.map(_.message), Left("must not contain a colon"))
+    assert(compileErrors("""Owner("a:b")""").contains("not a valid owner"))
+
   private def field(result: Either[ValidationError, ?]): Option[String] =
     result.swap.toOption.map(_.field)

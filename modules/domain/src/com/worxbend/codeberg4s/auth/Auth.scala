@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.auth
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{PathSegment, ValidationError}
 
 /** How this client authenticates against a Forgejo instance.
   *
@@ -47,8 +47,9 @@ object Auth:
     * Trims surrounding whitespace from the username, because it is routinely read from an environment variable or a
     * file that carries a trailing newline. Rejects an empty or blank username, one containing `:` — the delimiter of
     * the `user:password` pair inside the header, see [[Auth.Basic]] — and one containing a control character, which
-    * cannot be put in a header without splitting the request. The password has already been validated by
-    * [[Password.from]] and is taken as it is.
+    * cannot be put in a header without splitting the request. A non-whitespace control is rejected on the raw username,
+    * before trimming, so a leading one is not deleted and the account that remains accepted. The password has already
+    * been validated by [[Password.from]] and is taken as it is.
     *
     * The returned [[ValidationError]] describes the failure on the `"username"` field and never echoes the rejected
     * input.
@@ -57,10 +58,12 @@ object Auth:
     *   the credentials, or a [[ValidationError]] on the `"username"` field
     */
   def basic(username: String, password: Password): Either[ValidationError, Auth] =
-    val trimmed = username.trim
-
-    if trimmed.isEmpty then Left(ValidationError(UsernameField, "must not be blank"))
-    else if trimmed.contains(':') then Left(ValidationError(UsernameField, "must not contain a colon"))
-    else if trimmed.exists(_.isControl) then
+    if PathSegment.hasHardControl(username) then
       Left(ValidationError(UsernameField, "must not contain a control character"))
-    else Right(Basic(trimmed, password))
+    else
+      val trimmed = username.trim
+      if trimmed.isEmpty then Left(ValidationError(UsernameField, "must not be blank"))
+      else if trimmed.contains(':') then Left(ValidationError(UsernameField, "must not contain a colon"))
+      else if trimmed.exists(_.isControl) then
+        Left(ValidationError(UsernameField, "must not contain a control character"))
+      else Right(Basic(trimmed, password))
