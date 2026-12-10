@@ -56,11 +56,40 @@ final class ReviewCommandSuite extends FunSuite:
   test("a blank body is rejected on the body field"):
     assertEquals(fieldOf(NewReviewComment.onNewLine("a.go", 1L, "   ")), "body")
 
+  test("a control character at the edge of a body is rejected, while one inside it is kept"):
+    assertEquals(
+      NewReviewComment.onFile("a.go", "\u0000x").left.map(error => (error.field, error.message)),
+      Left(("body", "must not contain a control character")),
+    )
+    assertEquals(NewReviewComment.onFile("a.go", "a\u001bb").map(_.body), Right("a\u001bb"))
+
   test("a blank path is rejected on the path field, and before the body is even looked at"):
     assertEquals(fieldOf(NewReviewComment.onNewLine("", 1L, "")), "path")
 
+  test("a control character at either edge of the path is rejected rather than trimmed away"):
+    assertEquals(
+      NewReviewComment.onFile("\u0001src/a.go", "x").left.map(error => (error.field, error.message)),
+      Left(("path", "must not contain a control character"))
+    )
+    assertEquals(
+      NewReviewComment.onNewLine("src/a.go\u0000", 1L, "x").left.map(error => (error.field, error.message)),
+      Left(("path", "must not contain a control character")),
+    )
+    assertEquals(NewReviewComment.onFile("  src/a.go\n", "x").map(_.path), Right("src/a.go"))
+
   test("line zero is rejected — Forgejo uses it as the sentinel for the other side of the diff"):
     assertEquals(fieldOf(NewReviewComment.onOldLine("a.go", 0L, "x")), "line")
+
+  test("a non-positive line is rejected on either side of the diff"):
+    assertEquals(fieldOf(NewReviewComment.onNewLine("a.go", 0L, "x")), "line")
+    assertEquals(fieldOf(NewReviewComment.onOldLine("a.go", -1L, "x")), "line")
+
+  test("the line is checked before the body, so a bad line is reported even when the body is blank"):
+    assertEquals(fieldOf(NewReviewComment.onNewLine("a.go", 0L, "")), "line")
+
+  test("a remark on the whole file rejects a blank path and a blank body on their own fields"):
+    assertEquals(fieldOf(NewReviewComment.onFile("  ", "x")), "path")
+    assertEquals(fieldOf(NewReviewComment.onFile("a.go", " ")), "body")
 
   test("a span is set only when it is positive; a zero span is what an absent key already means"):
     val remark = orFail(NewReviewComment.onNewLine("a.go", 1L, "x"))
@@ -103,6 +132,14 @@ final class ReviewCommandSuite extends FunSuite:
     assertEquals(review.saying(ReviewState.Approved), review.copy(event = Some(ReviewState.Approved)))
     assertEquals(review.against(Moved), review.copy(commit = Some(Moved)))
     assertEquals(review.commentingAll(Vector.empty), review.copy(comments = Vector.empty))
+
+    val remark = orFail(NewReviewComment.onNewLine("b.go", 7L, "another"))
+    assertEquals(review.commenting(remark), review.copy(comments = review.comments :+ remark))
+
+  test("the submit, diff and dismiss builders set their own field and leave every sibling alone"):
+    assertEquals(SubmitReview.saying(ReviewState.Comment).withBody("b"), SubmitReview(ReviewState.Comment, Some("b")))
+    assertEquals(DiffRequest.of(DiffFormat.Patch).includingBinary, DiffRequest(DiffFormat.Patch, true))
+    assertEquals(DismissReview(Some("m"), false).includingPriors, DismissReview(Some("m"), true))
 
   test("a summary and a verdict are separate statements, because Forgejo answers 422 to a comment review with none"):
     assertEquals(CreateReview.Empty.saying(ReviewState.Comment).body, None)

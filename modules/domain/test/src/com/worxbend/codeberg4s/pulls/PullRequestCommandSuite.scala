@@ -71,6 +71,19 @@ final class PullRequestCommandSuite extends FunSuite:
   test("an empty title is rejected as well as a whitespace one"):
     assertEquals(CreatePullRequest.of("", PullRequestHead.branch(Stable), Main).left.map(_.field), Left("title"))
 
+  test("a control character at either edge of the title is rejected rather than trimmed away"):
+    def titled(title: String) = CreatePullRequest.of(title, PullRequestHead.branch(Stable), Main)
+
+    assertEquals(
+      titled("\u0000title").left.map(error => (error.field, error.message)),
+      Left(("title", "must not contain a control character"))
+    )
+    assertEquals(
+      titled("title\u0001").left.map(error => (error.field, error.message)),
+      Left(("title", "must not contain a control character"))
+    )
+    assertEquals(titled("  title\n").map(_.title), Right("title"))
+
   test("a head and a base that differ only by repository are both kept, and are not conflated"):
     val command = orFail(CreatePullRequest.of("t", PullRequestHead.branch(Main), Stable))
 
@@ -208,6 +221,13 @@ final class PullRequestCommandSuite extends FunSuite:
     assertEquals(merge.deletingSourceBranch, merge.copy(deleteBranchAfterMerge = true))
     assertEquals(merge.forcing, merge.copy(forceMerge = true))
     assertEquals(merge.whenChecksSucceed, merge.copy(mergeWhenChecksSucceed = true))
+
+  test("every merge flag builder turns on its own flag without turning off either of the others"):
+    val allOn = populatedMerge.copy(deleteBranchAfterMerge = true, forceMerge = true, mergeWhenChecksSucceed = true)
+
+    assertEquals(allOn.copy(deleteBranchAfterMerge = false).deletingSourceBranch, allOn)
+    assertEquals(allOn.copy(forceMerge = false).forcing, allOn)
+    assertEquals(allOn.copy(mergeWhenChecksSucceed = false).whenChecksSucceed, allOn)
 
   test("expecting a head is what makes a repeated merge safe, and it is off unless asked for"):
     assertEquals(orFail(MergePullRequest.using(MergeStyle.Merge)).headCommit, None)

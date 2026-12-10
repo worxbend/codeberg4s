@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.time.Instant
 
@@ -26,7 +26,7 @@ final case class EditComment private[codeberg4s] (body: String, updatedAt: Optio
 
 object EditComment:
 
-  /** Builds the command, trimming the body and rejecting a blank one.
+  /** Builds the command, trimming the body and rejecting a blank one or a control character at either edge.
     *
     * Checked here rather than remotely for the reason [[CreateComment.of]] gives: a blank body costs a round trip and
     * comes back as an unhelpful `422`. Clearing a comment is not what this endpoint is for — deleting it is.
@@ -35,6 +35,4 @@ object EditComment:
     *   the command, or a [[ValidationError]] on the `"body"` field
     */
   def of(body: String): Either[ValidationError, EditComment] =
-    val trimmed = body.trim
-    if trimmed.isEmpty then Left(ValidationError("body", "must not be blank"))
-    else Right(EditComment(body = trimmed, updatedAt = None))
+    TrimmedText.nonBlankBody("body", body).map(trimmed => EditComment(body = trimmed, updatedAt = None))

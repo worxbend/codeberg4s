@@ -44,6 +44,11 @@ final class ReviewStateSuite extends FunSuite:
 
     assertEquals(roundTripped, ReviewState.values.toList.map(Some.apply))
 
+  test("every state round-trips from its lower-cased wire value"):
+    val roundTripped = ReviewState.values.toList.map(state => ReviewState.parse(state.wireValue.toLowerCase(Locale.ROOT)))
+
+    assertEquals(roundTripped, ReviewState.values.toList.map(Some.apply))
+
   test("the two states golden/pull/reviews-list.json actually shows parse to the cases they name"):
     assertEquals(ReviewState.parse("REQUEST_REVIEW"), Some(ReviewState.RequestReview))
     assertEquals(ReviewState.parse("APPROVED"), Some(ReviewState.Approved))

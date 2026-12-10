@@ -111,8 +111,8 @@ final case class IssueQuery(
     *
     * The keyword is trimmed, a blank one is treated as no keyword at all — it clears the filter rather than sending
     * `q=` — and a control character is rejected; see [[com.worxbend.codeberg4s.SearchKeyword]] for each of those. This
-    * is the one builder on the type that can fail, which is why it alone returns an `Either`: every other filter is
-    * already a validated type or a closed enum.
+    * is the one builder on the type that can fail, which is why it alone returns an `Either`. The three login filters —
+    * [[authoredBy]], [[assignedTo]] and [[mentioning]] — take a plain `String` that is sent as given, unchecked.
     *
     * @return
     *   the query, or a [[ValidationError]] on the `"text"` field

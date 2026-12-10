@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s
 
+import com.worxbend.codeberg4s.issues.AttachmentId
 import com.worxbend.codeberg4s.issues.CommentId
 import com.worxbend.codeberg4s.issues.IssueNumber
 import com.worxbend.codeberg4s.issues.LabelColor
@@ -8,6 +9,7 @@ import com.worxbend.codeberg4s.issues.LabelName
 import com.worxbend.codeberg4s.issues.MilestoneId
 import com.worxbend.codeberg4s.issues.MilestoneTitle
 import com.worxbend.codeberg4s.issues.ReactionContent
+import com.worxbend.codeberg4s.issues.TrackedTimeId
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
 import com.worxbend.codeberg4s.notifications.NotificationThreadId
 import com.worxbend.codeberg4s.notifications.UnreadCount
@@ -15,6 +17,7 @@ import com.worxbend.codeberg4s.organizations.OrgName
 import com.worxbend.codeberg4s.organizations.TeamId
 import com.worxbend.codeberg4s.organizations.TeamName
 import com.worxbend.codeberg4s.pulls.PullRequestNumber
+import com.worxbend.codeberg4s.pulls.ReviewCommentId
 import com.worxbend.codeberg4s.pulls.ReviewId
 import com.worxbend.codeberg4s.quota.QuotaSubject
 import com.worxbend.codeberg4s.repositories.BranchName
@@ -353,8 +356,11 @@ final class IdentifierProps extends PropertyBase:
     NumericIdentifier("CommentId", 1L, text            => CommentId.from(text).map(_.value)),
     NumericIdentifier("LabelId", 1L, text              => LabelId.from(text).map(_.value)),
     NumericIdentifier("MilestoneId", 1L, text          => MilestoneId.from(text).map(_.value)),
+    NumericIdentifier("AttachmentId", 1L, text         => AttachmentId.from(text).map(_.value)),
+    NumericIdentifier("TrackedTimeId", 1L, text        => TrackedTimeId.from(text).map(_.value)),
     NumericIdentifier("ReleaseId", 1L, text            => ReleaseId.from(text).map(_.value)),
     NumericIdentifier("ReviewId", 1L, text             => ReviewId.from(text).map(_.value)),
+    NumericIdentifier("ReviewCommentId", 1L, text      => ReviewCommentId.from(text).map(_.value)),
     NumericIdentifier("TeamId", 1L, text               => TeamId.from(text).map(_.value)),
     NumericIdentifier("PullRequestNumber", 1L, text    => PullRequestNumber.from(text).map(_.value)),
     NumericIdentifier("NotificationThreadId", 1L, text => NotificationThreadId.from(text).map(_.value)),

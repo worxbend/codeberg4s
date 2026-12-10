@@ -49,10 +49,6 @@ object ReviewState:
     * in the same place. Matching is case-insensitive because nothing guarantees the casing but observation.
     */
   def parse(value: String): Option[ReviewState] =
-    value.trim.toUpperCase(Locale.ROOT) match
-      case "APPROVED"        => Some(Approved)
-      case "REQUEST_CHANGES" => Some(RequestChanges)
-      case "COMMENT"         => Some(Comment)
-      case "REQUEST_REVIEW"  => Some(RequestReview)
-      case "PENDING"         => Some(Pending)
-      case _                 => None
+    val normalized = value.trim.toUpperCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))

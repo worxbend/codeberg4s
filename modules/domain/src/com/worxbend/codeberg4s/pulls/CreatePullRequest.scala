@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.pulls
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.issues.{LabelId, MilestoneId}
 import com.worxbend.codeberg4s.repositories.BranchName
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.time.Instant
 
@@ -65,26 +65,25 @@ object CreatePullRequest:
 
   /** Starts a command from the three things a pull request cannot be opened without.
     *
-    * Trims the title and rejects a blank one. That check is here rather than left to the instance because a blank title
-    * costs a round trip to learn about and comes back as a `422` whose `message` is a raw Go string (`docs/HAZARDS.md`
-    * §4). The two branches need no checking: both arrive as types that have already validated themselves.
+    * Trims the title and rejects a blank one; a non-whitespace control character is rejected (`"must not contain a
+    * control character"`) rather than trimmed away. That check is here rather than left to the instance because a blank
+    * title costs a round trip to learn about and comes back as a `422` whose `message` is a raw Go string
+    * (`docs/HAZARDS.md` §4). The two branches need no checking: both arrive as types that have already validated
+    * themselves.
     *
     * @return
     *   the command, or a [[ValidationError]] on the `"title"` field
     */
   def of(title: String, head: PullRequestHead, base: BranchName): Either[ValidationError, CreatePullRequest] =
-    val trimmed = title.trim
-    if trimmed.isEmpty then Left(ValidationError("title", "must not be blank"))
-    else
-      Right(
-        CreatePullRequest(
-          title     = trimmed,
-          head      = head,
-          base      = base,
-          body      = None,
-          assignees = Vector.empty,
-          labels    = Vector.empty,
-          milestone = None,
-          dueDate   = None,
-        )
+    TrimmedText.nonBlank("title", title).map(trimmed =>
+      CreatePullRequest(
+        title     = trimmed,
+        head      = head,
+        base      = base,
+        body      = None,
+        assignees = Vector.empty,
+        labels    = Vector.empty,
+        milestone = None,
+        dueDate   = None,
       )
+    )

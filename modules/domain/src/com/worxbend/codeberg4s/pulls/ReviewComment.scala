@@ -17,7 +17,7 @@ import java.time.Instant
   *
   * `golden/MANIFEST.md` records no review-comment fixture — the anonymous harvest could reach `/pulls/{n}/reviews` but
   * every review of the harvested pull requests carried `comments_count: 0`, so there was nothing to capture. The
-  * fifteen fields below are the fifteen properties of the pinned spec's `PullReviewComment` definition, and
+  * sixteen fields below are the sixteen properties of the pinned spec's `PullReviewComment` definition, and
   * `docs/HAZARDS.md` §1 is why every one of them is treated as absent-able. Should a capture ever contradict this
   * model, the capture wins.
   *

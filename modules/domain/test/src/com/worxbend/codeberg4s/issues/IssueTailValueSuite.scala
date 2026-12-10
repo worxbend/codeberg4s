@@ -4,14 +4,12 @@ import com.worxbend.codeberg4s.ValidationError
 
 import munit.FunSuite
 
-import scala.concurrent.duration.DurationInt
-
 import java.nio.charset.StandardCharsets
 
 /** The validated values the rest of the issue surface introduces.
   *
-  * Everything here is a smart constructor or a total mapping, so the suite is about what is '''refused''' and about the
-  * one boundary the domain owns outright: a duration the wire cannot carry.
+  * Everything here is a smart constructor or a total mapping, so the suite is about what is '''refused'''. The upload
+  * and tracked-time rejections, field and message included, live in [[IssueTailCommandSuite]].
   */
 final class IssueTailValueSuite extends FunSuite:
 
@@ -86,26 +84,8 @@ final class IssueTailValueSuite extends FunSuite:
     assertEquals(upload.mediaType, UploadAttachment.DefaultMediaType)
     assertEquals(upload.size, 3)
 
-  test("a file name that could inject a Content-Disposition header is refused at construction"):
-    assert(UploadAttachment.of("a\"b.log", bytes).isLeft)
-    assert(UploadAttachment.of("a\r\nb.log", bytes).isLeft)
-    assert(UploadAttachment.of("   ", bytes).isLeft)
-
   test("a slash is allowed, because a file name is a quoted header parameter and not a path segment"):
     assertEquals(UploadAttachment.of("linux/amd64.tar.gz", bytes).map(_.fileName), Right("linux/amd64.tar.gz"))
-
-  // --- tracked time ---------------------------------------------------------
-
-  test("a whole number of seconds is accepted"):
-    assertEquals(AddTrackedTime.of(2.hours).map(_.spent), Right(2.hours))
-    assertEquals(AddTrackedTime.of(1.second).map(_.spent), Right(1.second))
-
-  test("a duration finer than a second is refused rather than silently truncated"):
-    assert(AddTrackedTime.of(1500.millis).isLeft)
-
-  test("a zero or negative duration is refused, because it records no work"):
-    assert(AddTrackedTime.of(0.seconds).isLeft)
-    assert(AddTrackedTime.of(-1.hour).isLeft)
 
   // --- label references -----------------------------------------------------
 
@@ -118,13 +98,15 @@ final class IssueTailValueSuite extends FunSuite:
     assertEquals(LabelName.from("..").map(name => LabelRef.ByName(name).pathSegment).isLeft, true)
 
   test("the three ways of building a label update all reach the same shape"):
-    val byId   = LabelUpdate.byId(Vector(orFail(LabelId.from(102L))))
-    val byName = LabelUpdate.byName(Vector(orFail(LabelName.from("bug"))))
+    val id     = orFail(LabelId.from(102L))
+    val name   = orFail(LabelName.from("bug"))
+    val byId   = LabelUpdate.byId(Vector(id))
+    val byName = LabelUpdate.byName(Vector(name))
     val mixed  = LabelUpdate.of(byId.labels ++ byName.labels)
 
-    assertEquals(byId.labels.size, 1)
-    assertEquals(byName.labels.size, 1)
-    assertEquals(mixed.labels.size, 2)
+    assertEquals(byId.labels, Vector(LabelRef.ById(id)))
+    assertEquals(byName.labels, Vector(LabelRef.ByName(name)))
+    assertEquals(mixed.labels, Vector(LabelRef.ById(id), LabelRef.ByName(name)))
     assertEquals(LabelUpdate.Empty.labels, Vector.empty[LabelRef])
 
   test("neither label command backdates itself unless asked"):

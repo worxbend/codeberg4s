@@ -100,6 +100,13 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(fieldOf(CreateMilestone.of("   ")), "title")
     assertEquals(messageOf(CreateMilestone.of("   ")), "must not be blank")
 
+  test("a control character at either edge of a milestone title is rejected rather than trimmed away"):
+    assertEquals(fieldOf(CreateMilestone.of("\u0000title")), "title")
+    assertEquals(messageOf(CreateMilestone.of("\u0000title")), "must not contain a control character")
+    assertEquals(fieldOf(CreateMilestone.of("title\u0001")), "title")
+    assertEquals(messageOf(CreateMilestone.of("title\u0001")), "must not contain a control character")
+    assertEquals(CreateMilestone.of("  title\n").map(_.title), Right("title"))
+
   // --- EditComment ----------------------------------------------------------
 
   test("backdating a comment edit leaves the replacement body alone"):
@@ -113,6 +120,16 @@ final class IssueTailCommandSuite extends FunSuite:
 
   test("a blank comment body is refused on the body field, since clearing a comment is not what a PATCH is for"):
     assertEquals(fieldOf(EditComment.of("  \n\t ")), "body")
+
+  test("a control character at either edge of a comment edit is rejected rather than trimmed away"):
+    Vector("\u0000LGTM", "LGTM\u0007", " \u0001 LGTM").foreach: body =>
+      assertEquals(fieldOf(EditComment.of(body)), "body")
+      assertEquals(messageOf(EditComment.of(body)), "must not contain a control character")
+    assertEquals(EditComment.of("  LGTM\n").map(_.body), Right("LGTM"))
+
+  test("a control character inside a comment edit is the caller's Markdown and is kept"):
+    assertEquals(EditComment.of("a\u001bb").map(_.body), Right("a\u001bb"))
+    assertEquals(EditComment.of("line one\nline two").map(_.body), Right("line one\nline two"))
 
   // --- EditAttachment -------------------------------------------------------
 
@@ -191,11 +208,13 @@ final class IssueTailCommandSuite extends FunSuite:
   test("a header-injecting file name and an ordinary control character are refused for different stated reasons"):
     assertEquals(messageOf(UploadAttachment.of("a\"b.log", bytes)), HeaderInjection)
     assertEquals(messageOf(UploadAttachment.of("a\nb.log", bytes)), HeaderInjection)
+    assertEquals(messageOf(UploadAttachment.of("a\r\nb.log", bytes)), HeaderInjection)
     assertEquals(messageOf(UploadAttachment.of(s"a${Bell}b.log", bytes)), "must not contain a control character")
 
   test("every file-name rejection names the fileName field, whichever check caught it"):
     assertEquals(fieldOf(UploadAttachment.of("   ", bytes)), "fileName")
     assertEquals(fieldOf(UploadAttachment.of("a\rb.log", bytes)), "fileName")
+    assertEquals(fieldOf(UploadAttachment.of("a\r\nb.log", bytes)), "fileName")
     assertEquals(fieldOf(UploadAttachment.of(s"a${Bell}b.log", bytes)), "fileName")
 
   test("a file name with a leading control character is refused rather than trimmed, and a newline is still padding"):
@@ -236,12 +255,14 @@ final class IssueTailCommandSuite extends FunSuite:
   test("a duration one nanosecond off a whole second is refused, which a truncating check would accept"):
     assertEquals(fieldOf(AddTrackedTime.of(1.second + 1.nano)), "spent")
     assertEquals(fieldOf(AddTrackedTime.of(999999999.nanos)), "spent")
+    assertEquals(fieldOf(AddTrackedTime.of(1500.millis)), "spent")
     assertEquals(
       messageOf(AddTrackedTime.of(1.second + 1.nano)),
       "must be a whole number of seconds, which is all Forgejo records",
     )
 
   test("a whole number of seconds survives whatever unit it was written in, to the second"):
+    assertEquals(AddTrackedTime.of(1.second).map(_.spent.toSeconds), Right(1L))
     assertEquals(AddTrackedTime.of(2000.millis).map(_.spent.toSeconds), Right(2L))
     assertEquals(AddTrackedTime.of(90.seconds).map(_.spent.toSeconds), Right(90L))
     assertEquals(AddTrackedTime.of(2.hours).map(_.spent.toSeconds), Right(7200L))

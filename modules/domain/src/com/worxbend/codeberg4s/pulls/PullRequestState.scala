@@ -1,15 +1,15 @@
 package com.worxbend.codeberg4s.pulls
 
 import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.issues.LifecycleState
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.users.User
 
 import java.time.Instant
-import java.util.Locale
 
 /** Where a [[PullRequest]] is in its lifecycle, with the evidence of a merge attached to the one state that has any.
   *
-  * A pull request is open, closed without being merged, or merged. Forgejo spreads that across '''five''' independent
+  * A pull request is open, closed without being merged, or merged. Forgejo spreads that across '''six''' independent
   * fields — `state`, `closed_at`, `merged`, `merged_at`, `merge_commit_sha` and `merged_by` — which is exactly the
   * shape `SCALA_CODE_STYLE.md` forbids a domain model to keep: as six optional fields a caller can build a pull request
   * that is open and merged, or merged with no merge commit and closed at a time it was never closed, and every reader
@@ -79,10 +79,10 @@ enum PullRequestState:
 object PullRequestState:
 
   /** The value Forgejo's `StateType` uses for an open pull request. */
-  val OpenWire: String = "open"
+  val OpenWire: String = LifecycleState.OpenWire
 
   /** The value Forgejo's `StateType` uses for a pull request that is no longer open — merged ones included. */
-  val ClosedWire: String = "closed"
+  val ClosedWire: String = LifecycleState.ClosedWire
 
   /** Reassembles the state from the fields the wire splits it into.
     *
@@ -120,7 +120,6 @@ object PullRequestState:
   ): Either[ValidationError, PullRequestState] =
     if merged || mergedAt.isDefined then Right(Merged(mergedAt, mergedBy, mergeCommit))
     else
-      state.trim.toLowerCase(Locale.ROOT) match
-        case OpenWire   => Right(Open)
-        case ClosedWire => Right(Closed(closedAt))
-        case other      => Left(ValidationError("state", s"must be '$OpenWire' or '$ClosedWire', not '$other'"))
+      LifecycleState.from(state, closedAt).map:
+        case LifecycleState.Open       => Open
+        case LifecycleState.Closed(at) => Closed(at)

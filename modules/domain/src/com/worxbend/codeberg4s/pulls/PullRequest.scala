@@ -12,7 +12,7 @@ import java.time.Instant
   * [[com.worxbend.codeberg4s.users.User]] are the issue and user waves' models, embedded unchanged: Forgejo returns the
   * identical objects inside a `PullRequest` as inside an `Issue`, so forking them would be a review-blocking defect.
   *
-  * ==The lifecycle is a state, not five fields==
+  * ==The lifecycle is a state, not six fields==
   *
   * `state`, `closed_at`, `merged`, `merged_at`, `merge_commit_sha` and `merged_by` collapse into [[state]]. That is the
   * single most important thing about this model, and [[PullRequestState]] explains why — including the trap that a

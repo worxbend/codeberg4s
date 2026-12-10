@@ -33,6 +33,17 @@ final class IssueCommandSuite extends FunSuite:
   test("a blank title is rejected here rather than costing a round trip"):
     assertEquals(CreateIssue.of("   ").left.map(_.field), Left("title"))
 
+  test("a control character at either edge of the title is rejected rather than trimmed away"):
+    assertEquals(
+      CreateIssue.of("\u0000title").left.map(error => (error.field, error.message)),
+      Left(("title", "must not contain a control character"))
+    )
+    assertEquals(
+      CreateIssue.of("title\u0001").left.map(error => (error.field, error.message)),
+      Left(("title", "must not contain a control character"))
+    )
+    assertEquals(CreateIssue.of("  title\n").map(_.title), Right("title"))
+
   test("create builders each set one field and compose"):
     val command = orFail(CreateIssue.of("t")).withBody("b").labelled(Vector(Bug)).inMilestone(Release).dueBy(Friday)
 
@@ -116,6 +127,18 @@ final class IssueCommandSuite extends FunSuite:
   test("a comment command trims its body and rejects a blank one"):
     assertEquals(CreateComment.of("  looks right to me  ").map(_.body), Right("looks right to me"))
     assertEquals(CreateComment.of("\n\t ").left.map(_.field), Left("body"))
+
+  test("a control character at either edge of a comment body is rejected rather than trimmed away"):
+    Vector("\u0000LGTM", "LGTM\u0007", " \u0001 LGTM").foreach: body =>
+      assertEquals(
+        CreateComment.of(body).left.map(error => (error.field, error.message)),
+        Left(("body", "must not contain a control character")),
+      )
+    assertEquals(CreateComment.of("  LGTM\n").map(_.body), Right("LGTM"))
+
+  test("a control character inside a comment body is the caller's Markdown and is kept"):
+    assertEquals(CreateComment.of("a\u001bb").map(_.body), Right("a\u001bb"))
+    assertEquals(CreateComment.of("line one\nline two").map(_.body), Right("line one\nline two"))
 
   test("a label command needs no further validation, because both required fields are already validated types"):
     val command = CreateLabel.of(orFail(LabelName.from("bug")), orFail(LabelColor.from("#ee0701")))

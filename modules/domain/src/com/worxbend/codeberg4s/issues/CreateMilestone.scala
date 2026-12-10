@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.time.Instant
 
@@ -46,12 +46,13 @@ object CreateMilestone:
 
   /** Starts a command from the title.
     *
-    * Trims the title and rejects a blank one; see the type note for why that is stricter than the spec.
+    * Trims the title and rejects a blank one; a non-whitespace control character is rejected (`"must not contain a
+    * control character"`) rather than trimmed away. See the type note for why that is stricter than the spec.
     *
     * @return
     *   the command, or a [[ValidationError]] on the `"title"` field
     */
   def of(title: String): Either[ValidationError, CreateMilestone] =
-    val trimmed = title.trim
-    if trimmed.isEmpty then Left(ValidationError("title", "must not be blank"))
-    else Right(CreateMilestone(title = trimmed, description = None, dueOn = None, state = None))
+    TrimmedText.nonBlank("title", title).map(trimmed =>
+      CreateMilestone(title = trimmed, description = None, dueOn = None, state = None)
+    )

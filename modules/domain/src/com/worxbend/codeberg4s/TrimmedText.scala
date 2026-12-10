@@ -22,10 +22,20 @@ private[codeberg4s] object TrimmedText:
     */
   def nonBlank(field: String, value: String): Either[ValidationError, String] =
     if hasHardControl(value) then Left(ValidationError(field, ControlMessage))
-    else
-      val trimmed = value.trim
-      if trimmed.isEmpty then Left(ValidationError(field, BlankMessage))
-      else Right(trimmed)
+    else trimNonBlank(field, value)
+
+  /** Trims `value` and rejects a blank result, refusing a non-whitespace control character only where the trim would
+    * delete it.
+    *
+    * For Markdown bodies: an interior control (an `ESC` in pasted terminal output, say) is the caller's content and is
+    * kept, but one at either edge would be silently dropped by `String.trim`, so it is rejected like everywhere else.
+    *
+    * @param field
+    *   the field name to report in a [[ValidationError]]
+    */
+  def nonBlankBody(field: String, value: String): Either[ValidationError, String] =
+    if trimmedAway(value).exists(isHardControl) then Left(ValidationError(field, ControlMessage))
+    else trimNonBlank(field, value)
 
   /** Rejects an already-trimmed value that still carries any control character, whitespace controls included. */
   def rejectControl(field: String, trimmed: String): Either[ValidationError, String] =
@@ -48,4 +58,16 @@ private[codeberg4s] object TrimmedText:
     * runs after the trim.
     */
   def hasHardControl(value: String): Boolean =
-    value.exists(character => character.isControl && !character.isWhitespace)
+    value.exists(isHardControl)
+
+  private def isHardControl(character: Char): Boolean =
+    character.isControl && !character.isWhitespace
+
+  /** The characters `String.trim` deletes: every leading and every trailing one up to `U+0020`. */
+  private def trimmedAway(value: String): Iterator[Char] =
+    value.iterator.takeWhile(_ <= ' ') ++ value.reverseIterator.takeWhile(_ <= ' ')
+
+  private def trimNonBlank(field: String, value: String): Either[ValidationError, String] =
+    val trimmed = value.trim
+    if trimmed.isEmpty then Left(ValidationError(field, BlankMessage))
+    else Right(trimmed)

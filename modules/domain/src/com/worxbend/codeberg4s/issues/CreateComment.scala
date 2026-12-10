@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What `POST /repos/{owner}/{repo}/issues/{index}/comments` is told.
   *
@@ -16,7 +16,7 @@ final case class CreateComment private[codeberg4s] (body: String)
 
 object CreateComment:
 
-  /** Builds the command, trimming the body and rejecting a blank one.
+  /** Builds the command, trimming the body and rejecting a blank one or a control character at either edge.
     *
     * Checked here rather than remotely for the same reason as [[CreateIssue.of]]: a blank body costs a round trip and
     * comes back as an unhelpful `422`.
@@ -25,6 +25,4 @@ object CreateComment:
     *   the command, or a [[ValidationError]] on the `"body"` field
     */
   def of(body: String): Either[ValidationError, CreateComment] =
-    val trimmed = body.trim
-    if trimmed.isEmpty then Left(ValidationError("body", "must not be blank"))
-    else Right(CreateComment(trimmed))
+    TrimmedText.nonBlankBody("body", body).map(CreateComment(_))
