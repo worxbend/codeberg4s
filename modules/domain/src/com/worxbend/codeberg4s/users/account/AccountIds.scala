@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.{PositiveId, ValidationError}
+import com.worxbend.codeberg4s.{PositiveId, TrimmedText, ValidationError}
 
 /** The instance-wide identifier of one OAuth2 application — the `{id}` of `/user/applications/oauth2/{id}`.
   *
@@ -49,23 +49,27 @@ object EmailAddress:
   /** The separator between the local part and the domain. */
   val At: Char = '@'
 
+  private val Field: String = "emailAddress"
+
   /** Parses an email address.
     *
-    * Trims surrounding whitespace. Rejects an empty or blank value, a value containing whitespace or a control
-    * character, and a value that is not `local@domain` with both halves non-empty and exactly one `@`. Everything else
-    * — length limits, quoting, internationalised domains, whether the address exists — is left to the instance.
+    * Trims surrounding whitespace, a trailing newline included. Rejects an empty or blank value, a value containing
+    * whitespace or a control character (a control character at either edge is rejected, not trimmed away), and a value
+    * that is not `local@domain` with both halves non-empty and exactly one `@`. Everything else — length limits,
+    * quoting, internationalised domains, whether the address exists — is left to the instance.
     *
     * @return
     *   the address, or a [[ValidationError]] on the `"emailAddress"` field
     */
   def from(value: String): Either[ValidationError, EmailAddress] =
-    val trimmed = value.trim
+    val whitespaceOrControl = "must not contain whitespace or a control character"
+    val trimmed             = value.trim
 
-    if trimmed.isEmpty then Left(ValidationError("emailAddress", "must not be blank"))
+    if TrimmedText.hasHardControl(value) then Left(ValidationError(Field, whitespaceOrControl))
+    else if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
     else if trimmed.exists(character => character.isWhitespace || character.isControl) then
-      Left(ValidationError("emailAddress", "must not contain whitespace or a control character"))
-    else if !isAddressShaped(trimmed) then
-      Left(ValidationError("emailAddress", s"must be of the form local${At}domain"))
+      Left(ValidationError(Field, whitespaceOrControl))
+    else if !isAddressShaped(trimmed) then Left(ValidationError(Field, s"must be of the form local${At}domain"))
     else Right(trimmed)
 
   extension (address: EmailAddress)

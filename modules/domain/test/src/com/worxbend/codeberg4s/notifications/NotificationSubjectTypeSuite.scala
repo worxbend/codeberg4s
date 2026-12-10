@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.notifications
 
 import munit.FunSuite
 
+import java.util.Locale
+
 /** [[NotificationSubjectType]]: the discriminator no machine-readable part of the spec enumerates.
   *
   * The behaviour worth pinning is the leniency. `NotifySubjectType` is declared as a bare string, the four known values
@@ -19,6 +21,13 @@ final class NotificationSubjectTypeSuite extends FunSuite:
   test("matching ignores case, because the filter spells the same concepts in lowercase"):
     assertEquals(NotificationSubjectType.from("issue"), NotificationSubjectType.Issue)
     assertEquals(NotificationSubjectType.from("PULL"), NotificationSubjectType.Pull)
+
+  test("every known case parses back from its own wireValue, in either case"):
+    import NotificationSubjectType.*
+
+    Vector(Issue, Pull, Commit, Repository).foreach: subject =>
+      assertEquals(NotificationSubjectType.from(subject.wireValue), subject)
+      assertEquals(NotificationSubjectType.from(subject.wireValue.toLowerCase(Locale.ROOT)), subject)
 
   test("surrounding whitespace does not change what a value means"):
     assertEquals(NotificationSubjectType.from("  Commit  "), NotificationSubjectType.Commit)

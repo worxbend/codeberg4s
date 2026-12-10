@@ -25,6 +25,13 @@ final class AccountCommandSuite extends FunSuite:
 
   test("an application definition trims its name"):
     assertEquals(definitionNamed("  deploy-bot  ").name, "deploy-bot")
+    assertEquals(definitionNamed(" deploy-bot\n").name, "deploy-bot")
+
+  test("an application definition rejects a control character at either edge rather than trimming it away"):
+    val control = Left(ValidationError("oauth2ApplicationName", "must not contain a control character"))
+
+    assertEquals(OAuth2ApplicationDefinition.named("\u0001deploy-bot"), control)
+    assertEquals(OAuth2ApplicationDefinition.named("deploy-bot\u0000"), control)
 
   test("an application definition rejects a blank name"):
     assertEquals(

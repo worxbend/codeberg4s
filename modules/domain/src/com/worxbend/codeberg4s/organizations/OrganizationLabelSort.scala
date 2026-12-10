@@ -6,14 +6,15 @@ import java.util.Locale
   *
   * ==This one the spec does enumerate==
   *
-  * Unlike [[QuotaSubject]], the `sort` parameter carries an explicit `enum` in `spec/swagger.v1.json`: `mostissues`,
-  * `leastissues`, `reversealphabetically`. Those three are the three cases below, verbatim, so this is a closed set the
-  * spec states rather than one this library inferred.
+  * Unlike [[com.worxbend.codeberg4s.quota.QuotaSubject]], the `sort` parameter carries an explicit `enum` in
+  * `spec/swagger.v1.json`: `mostissues`, `leastissues`, `reversealphabetically`. Those three are the three cases below,
+  * verbatim, so this is a closed set the spec states rather than one this library inferred.
   *
   * '''There is no case for the default.''' The parameter is optional, and omitting it is not the same request as
   * sending any value — Forgejo then orders labels its own way, which the spec does not describe. That is why
-  * [[OrganizationLabelApi.list]] takes an `Option` and sends nothing when it is `None`, rather than this enum carrying
-  * an `Alphabetically` case that would have to guess the wire spelling of a value the spec does not list.
+  * [[OrganizationLabelQuery.sort]] is an `Option` and [[OrganizationLabelApi.list]] sends no `sort` when it is `None`,
+  * rather than this enum carrying an `Alphabetically` case that would have to guess the wire spelling of a value the
+  * spec does not list.
   *
   * ==Why it lives in this package==
   *
@@ -43,11 +44,9 @@ object OrganizationLabelSort:
     * here. Matching trims and is case-insensitive because the spec declares the spelling and no capture proves it.
     */
   def parse(value: String): Option[OrganizationLabelSort] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "mostissues"            => Some(MostIssues)
-      case "leastissues"           => Some(LeastIssues)
-      case "reversealphabetically" => Some(ReverseAlphabetically)
-      case _                       => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (sort: OrganizationLabelSort)
 

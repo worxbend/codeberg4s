@@ -34,7 +34,7 @@ enum TokenCategory:
   /** The account itself — its profile, emails, keys and tokens. */
   case User
 
-  /** The `snake_case` spelling Forgejo uses after the colon. */
+  /** The lowercase spelling Forgejo uses after the colon. */
   def wireValue: String =
     this match
       case ActivityPub  => "activitypub"
@@ -53,16 +53,11 @@ object TokenCategory:
     * Matching trims and is case-insensitive, because nothing but the spec's example guarantees the casing.
     */
   def parse(value: String): Option[TokenCategory] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "activitypub"  => Some(ActivityPub)
-      case "issue"        => Some(Issue)
-      case "misc"         => Some(Misc)
-      case "notification" => Some(Notification)
-      case "organization" => Some(Organization)
-      case "package"      => Some(Package)
-      case "repository"   => Some(Repository)
-      case "user"         => Some(User)
-      case _              => None
+    fromWire(value.trim.toLowerCase(Locale.ROOT))
+
+  /** Matches an already trimmed, lower-cased category against [[TokenCategory.wireValue]] exactly. */
+  private[social] def fromWire(normalized: String): Option[TokenCategory] =
+    values.find(_.wireValue.contentEquals(normalized))
 
 /** One permission an access token carries.
   *
@@ -106,8 +101,8 @@ enum TokenScope:
   def wireValue: String =
     this match
       case All             => TokenScope.AllValue
-      case Read(category)  => s"read:${category.wireValue}"
-      case Write(category) => s"write:${category.wireValue}"
+      case Read(category)  => TokenScope.ReadPrefix + category.wireValue
+      case Write(category) => TokenScope.WritePrefix + category.wireValue
       case Other(raw)      => raw
 
 object TokenScope:
@@ -137,7 +132,7 @@ object TokenScope:
 
     if lower.equals(AllValue) then All
     else if lower.startsWith(ReadPrefix) then
-      TokenCategory.parse(lower.drop(ReadPrefix.length)).map(Read.apply).getOrElse(Other(trimmed))
+      TokenCategory.fromWire(lower.drop(ReadPrefix.length)).map(Read.apply).getOrElse(Other(trimmed))
     else if lower.startsWith(WritePrefix) then
-      TokenCategory.parse(lower.drop(WritePrefix.length)).map(Write.apply).getOrElse(Other(trimmed))
+      TokenCategory.fromWire(lower.drop(WritePrefix.length)).map(Write.apply).getOrElse(Other(trimmed))
     else Other(trimmed)

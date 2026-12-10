@@ -51,8 +51,13 @@ import com.worxbend.codeberg4s.repositories.hooks.WikiPageName
 import com.worxbend.codeberg4s.repositories.publishing.AssetId
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.users.social.AccessTokenId
+import com.worxbend.codeberg4s.users.social.AccessTokenName
+import com.worxbend.codeberg4s.users.social.BlockId
+import com.worxbend.codeberg4s.users.social.GpgKeyId
 import com.worxbend.codeberg4s.users.social.OpenPgpKeyId
 import com.worxbend.codeberg4s.users.social.RemoteFollowTarget
+import com.worxbend.codeberg4s.users.social.SshKeyId
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -163,25 +168,32 @@ final class IdentifierProps extends PropertyBase:
         text                                                                      => OrgName.from(text).map(_.value),
       ),
       StringIdentifier(
+        "AccessTokenName",
+        "accessTokenName",
+        PropertyBase.plainSegment,
+        promise,
+        text => AccessTokenName.from(text).map(_.value),
+      ),
+      StringIdentifier(
         "TeamSlug",
         "teamSlug",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => TeamSlug.from(text).map(_.value)
+        text => TeamSlug.from(text).map(_.value)
       ),
       StringIdentifier(
         "MirrorName",
         "mirrorName",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => MirrorName.from(text).map(_.value)
+        text => MirrorName.from(text).map(_.value)
       ),
       StringIdentifier(
         "GitHookName",
         "gitHookName",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => GitHookName.from(text).map(_.value)
+        text => GitHookName.from(text).map(_.value)
       ),
       StringIdentifier(
         "RepositoryFlag",
@@ -377,6 +389,10 @@ final class IdentifierProps extends PropertyBase:
     NumericIdentifier("TopicId", 1L, text              => TopicId.from(text).map(_.value)),
     NumericIdentifier("ActivityId", 1L, text           => ActivityId.from(text).map(_.value)),
     NumericIdentifier("HookId", 1L, text               => HookId.from(text).map(_.value)),
+    NumericIdentifier("SshKeyId", 1L, text             => SshKeyId.from(text).map(_.value)),
+    NumericIdentifier("GpgKeyId", 1L, text             => GpgKeyId.from(text).map(_.value)),
+    NumericIdentifier("AccessTokenId", 1L, text        => AccessTokenId.from(text).map(_.value)),
+    NumericIdentifier("BlockId", 1L, text              => BlockId.from(text).map(_.value)),
   )
 
   private val anyStringType: Gen[StringIdentifier] = Gen.oneOf(allStringTypes)

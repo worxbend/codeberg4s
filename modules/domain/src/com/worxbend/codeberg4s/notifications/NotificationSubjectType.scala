@@ -58,12 +58,7 @@ enum NotificationSubjectType:
 object NotificationSubjectType:
 
   private val ByLowercaseName: Map[String, NotificationSubjectType] =
-    Map(
-      "issue"      -> Issue,
-      "pull"       -> Pull,
-      "commit"     -> Commit,
-      "repository" -> Repository,
-    )
+    Vector(Issue, Pull, Commit, Repository).map(subject => subject.wireValue.toLowerCase(Locale.ROOT) -> subject).toMap
 
   /** Reads a `subject.type` value.
     *

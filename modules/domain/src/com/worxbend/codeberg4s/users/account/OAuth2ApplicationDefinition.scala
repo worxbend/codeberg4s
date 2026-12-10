@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What both `POST /user/applications/oauth2` and `PATCH /user/applications/oauth2/{id}` are told.
   *
@@ -25,7 +25,8 @@ import com.worxbend.codeberg4s.ValidationError
   *
   * @param name
   *   the label shown on the authorisation screen. Required by Forgejo in practice even though the model declares no
-  *   `required` list, which is why [[OAuth2ApplicationDefinition.named]] is the only way to build one
+  *   `required` list, which is why [[OAuth2ApplicationDefinition.named]] is the validated way to build one; the
+  *   case-class constructor and `copy` stay public and do not check the name
   * @param redirectUris
   *   the destinations an authorisation may come back to. Empty registers an application with none, which Forgejo
   *   accepts and which no authorisation flow can then use — it is a legitimate thing to ask for and is sent as written
@@ -60,17 +61,16 @@ object OAuth2ApplicationDefinition:
   /** Starts a definition from the one value that has to be there.
     *
     * Trims the name and rejects a blank one: an application with no name is indistinguishable from every other on the
-    * authorisation screen, and finding that out after a round trip is strictly worse than finding it out here.
+    * authorisation screen, and finding that out after a round trip is strictly worse than finding it out here. A
+    * non-whitespace control character anywhere in the name is rejected rather than trimmed away.
     *
     * @return
     *   the definition, or a [[ValidationError]] on the `"oauth2ApplicationName"` field
     */
   def named(name: String): Either[ValidationError, OAuth2ApplicationDefinition] =
-    val trimmed = name.trim
-
-    if trimmed.isEmpty then Left(ValidationError("oauth2ApplicationName", "must not be blank"))
-    else
-      Right(
+    TrimmedText
+      .nonBlank("oauth2ApplicationName", name)
+      .map(trimmed =>
         OAuth2ApplicationDefinition(
           name                 = trimmed,
           redirectUris         = Vector.empty,

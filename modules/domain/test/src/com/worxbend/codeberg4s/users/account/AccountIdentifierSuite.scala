@@ -39,6 +39,13 @@ final class AccountIdentifierSuite extends FunSuite:
   test("an email address rejects a control character"):
     assert(EmailAddress.from("maintainer@exa\nmple.org").isLeft, "a control character must be refused")
 
+  test("an email address rejects a control character at either edge instead of trimming it away"):
+    List("\u0001maintainer@example.org", "maintainer@example.org\u0000", "maintainer@example.org\u0007").foreach: raw =>
+      assertEquals(EmailAddress.from(raw).swap.toOption.map(_.field), Some("emailAddress"), raw)
+
+  test("an email address still trims whitespace padding, a trailing newline included"):
+    assertEquals(address("  maintainer@example.org\n").value, "maintainer@example.org")
+
   test("an email address rejects a value with no separator"):
     assert(EmailAddress.from("maintainer.example.org").isLeft, "a value with no separator must be refused")
 

@@ -51,3 +51,26 @@ final class NotificationQuerySuite extends FunSuite:
     assertEquals(NotificationQuery.Empty.updatedSince(Since).before, None)
     assertEquals(NotificationQuery.Empty.updatedBefore(Since).before, Some(Since))
     assertEquals(NotificationQuery.Empty.updatedBefore(Since).since, None)
+
+  test("on a fully populated query, each builder replaces only its own filter"):
+    val populated = NotificationQuery(
+      includeRead = true,
+      statuses    = Vector(NotificationStatus.Pinned),
+      subjects    = Vector(NotificationSubjectFilter.Pull),
+      since       = Some(Since),
+      before      = Some(Since),
+    )
+    val later     = Since.plusSeconds(60L)
+
+    assertEquals(
+      populated.withStatuses(Vector(NotificationStatus.Read)),
+      populated.copy(statuses = Vector(NotificationStatus.Read))
+    )
+    assertEquals(
+      populated.withSubjects(Vector(NotificationSubjectFilter.Issue)),
+      populated.copy(subjects = Vector(NotificationSubjectFilter.Issue)),
+    )
+    assertEquals(populated.updatedSince(later), populated.copy(since = Some(later)))
+    assertEquals(populated.updatedBefore(later), populated.copy(before = Some(later)))
+    assertEquals(populated.unreadOnly, populated.copy(includeRead = false))
+    assertEquals(populated.unreadOnly.includingRead, populated)

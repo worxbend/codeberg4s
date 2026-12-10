@@ -58,6 +58,10 @@ final class SocialDomainSuite extends FunSuite:
     assert(GpgKeyToken.from("  ").isLeft, "a blank token was accepted")
     assertEquals(fieldOf(GpgKeyToken.from("")), "gpgKeyToken")
 
+  test("a verification token with an edge control character is rejected, not trimmed into a different challenge"):
+    assertEquals(fieldOf(GpgKeyToken.from("\u0001d3adb33f")), "gpgKeyToken")
+    assertEquals(fieldOf(GpgKeyToken.from("d3adb33f\u0000")), "gpgKeyToken")
+
   test("a verification request can only be built from a token, which is what puts the handshake in order"):
     val token   = orFail(GpgKeyToken.from("d3adb33f"))
     val keyId   = orFail(OpenPgpKeyId.from("3AA5C34371567BD2"))
@@ -83,6 +87,12 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(command.isReadOnly, false)
     assertEquals(fieldOf(CreateSshKey.of("  ", SocialDomainSuite.KeyMaterial)), "title")
     assertEquals(fieldOf(CreateSshKey.of("laptop", "")), "key")
+
+  test("an SSH key request rejects a control character instead of trimming it away, title first"):
+    assertEquals(fieldOf(CreateSshKey.of("\u0001laptop", SocialDomainSuite.KeyMaterial)), "title")
+    assertEquals(fieldOf(CreateSshKey.of("laptop", s"${SocialDomainSuite.KeyMaterial}\u0000")), "key")
+    assertEquals(fieldOf(CreateSshKey.of("\u0001laptop", s"${SocialDomainSuite.KeyMaterial}\u0000")), "title")
+    assertEquals(orFail(CreateSshKey.of("laptop\n", SocialDomainSuite.KeyMaterial)).title, "laptop")
 
   test("an SSH key request states its push permission both ways"):
     val command = orFail(CreateSshKey.of("laptop", SocialDomainSuite.KeyMaterial))
@@ -149,6 +159,17 @@ final class SocialDomainSuite extends FunSuite:
   test("scope parsing tolerates casing, which nothing but the spec's example pins"):
     assertEquals(TokenScope.parse("ALL"), TokenScope.All)
     assertEquals(TokenScope.parse("Read:Repository"), TokenScope.Read(TokenCategory.Repository))
+    assertEquals(TokenScope.parse("READ:Repository"), TokenScope.Read(TokenCategory.Repository))
+
+  test("a known category behind inner whitespace or a control character is carried verbatim, not normalized"):
+    assertEquals(TokenScope.parse("read: repository"), TokenScope.Other("read: repository"))
+    assertEquals(TokenScope.parse("write:\u0001user"), TokenScope.Other("write:\u0001user"))
+    assertEquals(TokenScope.parse("  Read:Admin  "), TokenScope.Other("Read:Admin"))
+
+  test("a category parses from its own wire spelling, trimmed and case-insensitively"):
+    TokenCategory.values.foreach(category => assertEquals(TokenCategory.parse(category.wireValue), Some(category)))
+    assertEquals(TokenCategory.parse("  Repository "), Some(TokenCategory.Repository))
+    assertEquals(TokenCategory.parse("repositories"), None)
 
   // --- token creation -------------------------------------------------------
 
@@ -185,8 +206,11 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(created.token.reveal, "gto_realcredential")
 
   test("the listing model has nowhere to put a credential at all"):
+    assertEquals(
+      details.productElementNames.toVector,
+      Vector("id", "name", "scopes", "lastEight", "repositories", "createdAt"),
+    )
     assertEquals(details.lastEight, Some("edential"))
-    assertEquals(details.scopes, Vector(TokenScope.Read(TokenCategory.Repository)))
 
   // --- filters --------------------------------------------------------------
 
@@ -202,6 +226,24 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(TrackedTimeWindow.Empty.since, None)
     assertEquals(TrackedTimeWindow.Empty.updatedSince(moment).since, Some(moment))
     assertEquals(TrackedTimeWindow.Empty.updatedBefore(moment).before, Some(moment))
+
+  test("on a populated activity-feed filter, each builder keeps the other field"):
+    val day       = LocalDate.of(2026, 8, 1)
+    val other     = LocalDate.of(2026, 8, 2)
+    val populated = ActivityFeedQuery(onlyPerformedBy = Some(true), date = Some(day))
+
+    assertEquals(populated.on(other), populated.copy(date = Some(other)))
+    assertEquals(populated.performedByAnyone, populated.copy(onlyPerformedBy = Some(false)))
+    assertEquals(populated.performedByAnyone.performedByTheAccount, populated)
+
+  test("on a closed tracked-time window, each builder moves only its own end"):
+    val since     = Instant.parse("2026-08-01T00:00:00Z")
+    val before    = Instant.parse("2026-08-31T00:00:00Z")
+    val moment    = Instant.parse("2026-08-15T00:00:00Z")
+    val populated = TrackedTimeWindow(since = Some(since), before = Some(before))
+
+    assertEquals(populated.updatedSince(moment), populated.copy(since = Some(moment)))
+    assertEquals(populated.updatedBefore(moment), populated.copy(before = Some(moment)))
 
   test("a remote follow target is trimmed and refuses what cannot travel"):
     assertEquals(

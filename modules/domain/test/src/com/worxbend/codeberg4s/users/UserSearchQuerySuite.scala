@@ -35,9 +35,10 @@ final class UserSearchQuerySuite extends FunSuite:
     assert(UserSearchQuery.of("\u0000").isLeft)
 
   test("an id and an ordering are added to the keyword rather than replacing it"):
-    val query = UserSearchQuery.Empty.forUserId(12L).sortedBy(UserSearchSort.RecentUpdate)
+    val start = UserSearchQuery.of("earl").fold(error => fail(s"expected a query, got $error"), identity)
+    val query = start.forUserId(12L).sortedBy(UserSearchSort.RecentUpdate)
 
-    assertEquals((query.userId, query.sort), (Some(12L), Some(UserSearchSort.RecentUpdate)))
+    assertEquals(query, start.copy(userId = Some(12L), sort = Some(UserSearchSort.RecentUpdate)))
 
   test("every sort value spells itself exactly as the spec enumerates it"):
     assertEquals(

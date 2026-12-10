@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What `POST /user/keys` needs to register an SSH key.
   *
@@ -12,10 +12,10 @@ import com.worxbend.codeberg4s.ValidationError
   *
   * ==`read_only` is about pushing, not about reading this object==
   *
-  * A read-only key may fetch but not push. It is sent only when the caller asked for it: omitting the key leaves the
-  * decision to Forgejo's default, which is a read/write key, and sending `read_only: false` explicitly says the same
-  * thing. The two spellings are indistinguishable to the instance, so this model carries a plain `Boolean` and always
-  * emits it — the alternative, an `Option[Boolean]` with two spellings for one meaning, buys nothing.
+  * A read-only key may fetch but not push. Omitting the key gets Forgejo's default, a read/write key, and
+  * `read_only: false` says the same thing. The two spellings are indistinguishable to the instance, so this model
+  * carries a plain `Boolean` and always emits it — the alternative, an `Option[Boolean]` with two spellings for one
+  * meaning, buys nothing.
   *
   * @param title
   *   the label the key is listed under, which the account holder chooses
@@ -37,8 +37,9 @@ object CreateSshKey:
   /** Describes a key to register.
     *
     * Both arguments are trimmed and both must be non-blank: an empty title lists the key under nothing, and empty
-    * material registers nothing. Nothing else is checked — whether the material parses as an SSH key, and whether the
-    * instance already holds it, are the instance's judgements and it reports them as `422`.
+    * material registers nothing. A non-whitespace control character in either is rejected (`"must not contain a control
+    * character"`) rather than trimmed away; the title is checked before the key. Whether the material parses as an SSH
+    * key, and whether the instance already holds it, are the instance's judgements and it reports them as `422`.
     *
     * @param title
     *   the label to list the key under, reported as the `"title"` field when rejected
@@ -49,13 +50,9 @@ object CreateSshKey:
     */
   def of(title: String, key: String): Either[ValidationError, CreateSshKey] =
     for
-      label    <- required("title", title)
-      material <- required("key", key)
+      label    <- TrimmedText.nonBlank("title", title)
+      material <- TrimmedText.nonBlank("key", key)
     yield CreateSshKey(label, material, isReadOnly = false)
-
-  private def required(field: String, value: String): Either[ValidationError, String] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError(field, "must not be blank")) else Right(trimmed)
 
 /** What `POST /user/gpg_keys` needs to register a GPG key.
   *

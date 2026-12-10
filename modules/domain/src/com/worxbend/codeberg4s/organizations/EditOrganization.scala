@@ -15,9 +15,9 @@ import com.worxbend.codeberg4s.users.UserVisibility
   * ==Absent means "leave it alone"==
   *
   * A field left `None` contributes no JSON key, so the instance does not touch that property. That is why
-  * [[repoAdminChangeTeamAccess]] is an `Option[Boolean]` and not a `Boolean`: on a create, `false` can mean "leave the
-  * default"; on an edit it has to be able to mean "turn this off", and a plain `Boolean` cannot say both.
-  * [[EditOrganization.Empty]] is a well-formed request that changes nothing.
+  * [[repoAdminChangeTeamAccess]] is an `Option[Boolean]` and not a `Boolean`: `None` leaves the setting alone and
+  * `Some(false)` turns it off, and a plain `Boolean` cannot say both. [[EditOrganization.Empty]] is a well-formed
+  * request that changes nothing.
   *
   * ==The handle is not editable here==
   *

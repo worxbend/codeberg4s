@@ -10,8 +10,9 @@ import java.time.Instant
   * it is what [[VerifyGpgKey]] names when it claims a signature. It is '''not''' [[GpgKeyId]], which is a database row
   * number local to one instance and is what `/user/gpg_keys/{id}` addresses.
   *
-  * Values are validated as URI path segments even though no endpoint currently interpolates one, because the value
-  * travels in a request body that Forgejo matches against stored keys and a control character in it has no meaning.
+  * Validated as free text that travels in a request body: trimmed, non-blank and free of control characters, because
+  * Forgejo matches the value against stored keys and a control character in it has no meaning. It is not validated as a
+  * path segment — `/` and dot segments are accepted — because no endpoint interpolates one.
   */
 opaque type OpenPgpKeyId = String
 

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** An ASCII-armored OpenPGP signature, as `gpg --armor --detach-sign` prints one.
   *
@@ -74,23 +74,21 @@ object GpgKeyToken:
     *
     * Trims surrounding whitespace, because the endpoint answers `text/plain` and a body that arrived with a trailing
     * newline is the same token as one that did not. Rejects an empty or blank value: a blank challenge cannot be
-    * signed, so decoding one is a failure worth reporting rather than a token worth carrying.
+    * signed, so decoding one is a failure worth reporting rather than a token worth carrying. A non-whitespace control
+    * character is rejected rather than trimmed.
     *
     * @return
     *   the trimmed token, or a [[ValidationError]] on the `"gpgKeyToken"` field
     */
   def from(value: String): Either[ValidationError, GpgKeyToken] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else Right(trimmed)
+    TrimmedText.nonBlank(Field, value)
 
   extension (token: GpgKeyToken)
 
     /** The challenge text, which is exactly what has to be signed.
       *
-      * Sign these bytes and nothing else — not a trimmed copy, not a re-encoded one. Forgejo compares the signature
-      * against the token it issued.
+      * Sign exactly this string — the response body with surrounding whitespace removed, as [[GpgKeyToken.from]]
+      * documents — and do not alter it further. Forgejo compares the signature against the token it issued.
       */
     def value: String = token
 
