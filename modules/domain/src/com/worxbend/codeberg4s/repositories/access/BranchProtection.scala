@@ -28,9 +28,10 @@ import java.time.Instant
   * the instance ignores, and the resulting rule has an empty approvals whitelist while the caller believes otherwise.
   *
   * @param ruleName
-  *   the glob the rule matches branches with. A plain `String`, not a [[BranchRuleName]]: a rule name containing `/`
-  *   cannot be addressed by the by-name endpoints, and dropping such a rule from a listing would cost the caller the
-  *   information they asked for. [[BranchRuleName.from]] is how a caller asks whether a given rule is addressable
+  *   the glob the rule matches branches with. A plain `String`, not a [[BranchRuleName]], so a rule that
+  *   [[BranchRuleName.from]] would reject — a `..` segment or a control character, say — is not dropped from a listing,
+  *   which would cost the caller the information they asked for. [[BranchRuleName.from]] converts it, and is how a
+  *   caller asks whether a given rule is addressable by the by-name endpoints
   * @param legacyBranchName
   *   the `branch_name` property, which the spec marks deprecated in favour of `rule_name`. Present on older instances
   *   and carried so nothing is lost; when a payload carries only this one, [[ruleName]] is taken from it

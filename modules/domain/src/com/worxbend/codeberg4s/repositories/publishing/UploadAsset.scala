@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.publishing
 
-import com.worxbend.codeberg4s.{ContentType, TrimmedText, ValidationError}
+import com.worxbend.codeberg4s.{ContentType, MultipartFileName, ValidationError}
 
 import java.util.Arrays
 
@@ -101,15 +101,6 @@ object UploadAsset:
     */
   val DefaultMediaType: String = "application/octet-stream"
 
-  /** Characters a file name may not contain, because it is written into a `Content-Disposition` header.
-    *
-    * A quotation mark closes the `filename="…"` parameter and a carriage return or newline ends the header line
-    * outright, so either would let a caller-supplied file name inject a header of its own into the multipart body. That
-    * is a request-smuggling boundary, which is why the check is here — in a smart constructor a caller cannot bypass —
-    * rather than at the transport.
-    */
-  private val Forbidden: String = "\"\r\n"
-
   /** Starts an upload from a file name and its bytes.
     *
     * Trims the file name. Rejects a blank one, one containing a quotation mark, a carriage return or a newline, and one
@@ -120,11 +111,6 @@ object UploadAsset:
     *   the command, or a [[ValidationError]] on the `"fileName"` field
     */
   def of(fileName: String, content: Array[Byte]): Either[ValidationError, UploadAsset] =
-    TrimmedText
-      .nonBlank("fileName", fileName)
-      .flatMap { trimmed =>
-        if trimmed.exists(Forbidden.contains) then
-          Left(ValidationError("fileName", "must not contain a quotation mark or a line break"))
-        else TrimmedText.rejectControl("fileName", trimmed)
-      }
+    MultipartFileName
+      .from(fileName)
       .map(trimmed => UploadAsset(fileName = trimmed, content = content, mediaType = DefaultMediaType, name = None))

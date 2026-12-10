@@ -12,9 +12,26 @@ import munit.FunSuite
 final class RepositorySearchQuerySuite extends FunSuite:
 
   test("Empty carries no keyword and no filter"):
-    assertEquals(RepositorySearchQuery.Empty.text, None)
-    assertEquals(RepositorySearchQuery.Empty.topicOnly, false)
-    assertEquals(RepositorySearchQuery.Empty.includePrivate, None)
+    assertEquals(
+      RepositorySearchQuery.Empty,
+      RepositorySearchQuery(
+        text               = None,
+        topicOnly          = false,
+        includeDescription = false,
+        ownerId            = None,
+        priorityOwnerId    = None,
+        teamId             = None,
+        starredById        = None,
+        includePrivate     = None,
+        onlyPrivate        = None,
+        onlyTemplate       = None,
+        onlyArchived       = None,
+        mode               = None,
+        exclusive          = false,
+        sort               = None,
+        order              = None,
+      ),
+    )
 
   test("of trims the keyword, because one is routinely pasted"):
     assertEquals(RepositorySearchQuery.of("  forgejo  ").map(_.text), Right(Some("forgejo")))

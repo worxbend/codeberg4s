@@ -17,8 +17,9 @@ import java.util.Base64 as JavaBase64
   * back the same type, so a page can be read, edited and written without ever changing representation.
   *
   * The encoder is the '''basic''' one, which emits no line breaks. MIME base64 with line breaks decodes fine on the way
-  * back — [[com.worxbend.codeberg4s.repositories.FileContent.decoded]] uses a MIME decoder — but a payload without them
-  * is what Forgejo's own clients send, and unbroken output keeps a rendered request body reproducible in a test.
+  * back — line breaks are tolerated because [[com.worxbend.codeberg4s.repositories.FileContent.decoded]] strips
+  * whitespace before strict decoding — but a payload without them is what Forgejo's own clients send, and unbroken
+  * output keeps a rendered request body reproducible in a test.
   */
 object WikiContent:
 

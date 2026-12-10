@@ -51,6 +51,9 @@ final class ActionEnumSuite extends FunSuite:
   test("a runner status outside the set is absent rather than a failure"):
     assertEquals(RunnerStatus.parse("draining"), None)
 
+  test("a runner status is matched case-insensitively and trimmed"):
+    assertEquals(RunnerStatus.parse(" IDLE "), Some(RunnerStatus.Idle))
+
   test("a connected runner is anything but offline"):
     assertEquals(RunnerStatus.Idle.isConnected, true)
     assertEquals(RunnerStatus.Active.isConnected, true)

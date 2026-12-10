@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.util.Locale
 
@@ -30,18 +30,21 @@ object CommitSha:
     *
     * Trims surrounding whitespace and normalises to lowercase, so two spellings of the same commit compare equal.
     * Rejects anything shorter than [[MinLength]] or longer than [[MaxLength]] characters, and anything containing a
-    * character that is not a hexadecimal digit — which is also what makes the value safe as a path segment.
+    * character that is not a hexadecimal digit — which is also what makes the value safe as a path segment. A
+    * non-whitespace control character is rejected rather than trimmed, even at either end.
     *
     * @return
     *   the normalised id, or a [[ValidationError]] on the `"commitSha"` field
     */
   def from(value: String): Either[ValidationError, CommitSha] =
-    val trimmed = value.trim
-    if trimmed.length < MinLength || trimmed.length > MaxLength then
-      Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
-    else if !trimmed.forall(HexDigits.contains) then
-      Left(ValidationError("commitSha", "must be hexadecimal"))
-    else Right(trimmed.toLowerCase(Locale.ROOT))
+    if TrimmedText.hasHardControl(value) then Left(ValidationError("commitSha", "must not contain a control character"))
+    else
+      val trimmed = value.trim
+      if trimmed.length < MinLength || trimmed.length > MaxLength then
+        Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
+      else if !trimmed.forall(HexDigits.contains) then
+        Left(ValidationError("commitSha", "must be hexadecimal"))
+      else Right(trimmed.toLowerCase(Locale.ROOT))
 
   extension (sha: CommitSha)
 

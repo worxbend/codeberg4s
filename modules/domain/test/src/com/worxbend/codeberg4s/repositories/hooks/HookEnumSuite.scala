@@ -112,8 +112,15 @@ final class HookEnumSuite extends FunSuite:
     assertEquals(HookContentType.parse(" "), HookContentType.Other(""))
 
   test("every documented issue form field type parses and renders back unchanged"):
-    Vector("markdown", "textarea", "input", "dropdown", "checkboxes").foreach: spelling =>
-      assertEquals(IssueFormFieldType.parse(spelling).wireValue, spelling)
+    Vector(
+      "markdown"   -> IssueFormFieldType.Markdown,
+      "textarea"   -> IssueFormFieldType.Textarea,
+      "input"      -> IssueFormFieldType.Input,
+      "dropdown"   -> IssueFormFieldType.Dropdown,
+      "checkboxes" -> IssueFormFieldType.Checkboxes,
+    ).foreach: (spelling, expected) =>
+      assertEquals(IssueFormFieldType.parse(spelling), expected)
+      assertEquals(expected.wireValue, spelling)
 
   test("an unknown issue form field type survives as Other"):
     assertEquals(IssueFormFieldType.parse("slider"), IssueFormFieldType.Other("slider"))

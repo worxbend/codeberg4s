@@ -34,8 +34,8 @@ object ApprovalCount:
   * ==Absent means "do not send", never "off"==
   *
   * Every field is an `Option`, and only the ones a caller set are rendered into a request body. On a `POST` that means
-  * Forgejo applies its own defaults to the rest; on the `PATCH` behind [[RepositoryAccessApi.editBranchProtection]] it
-  * means the rest are left exactly as they are. Modelling an unset field as `false` instead would turn every partial
+  * Forgejo applies its own defaults to the rest; on the `PATCH` behind `RepositoryProtectionApi.editBranchProtection`
+  * it means the rest are left exactly as they are. Modelling an unset field as `false` instead would turn every partial
   * edit into a silent reset of every switch the caller did not mention — a rule that still exists and no longer
   * protects anything, which is the single worst outcome this group can produce. [[BranchProtectionSettings.Unchanged]]
   * is the empty bag, and it renders to `{}`.

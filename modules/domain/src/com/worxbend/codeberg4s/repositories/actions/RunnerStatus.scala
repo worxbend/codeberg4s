@@ -33,11 +33,9 @@ object RunnerStatus:
     * caller the whole runner. Matching is case-insensitive and trims.
     */
   def parse(value: String): Option[RunnerStatus] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "offline" => Some(Offline)
-      case "idle"    => Some(Idle)
-      case "active"  => Some(Active)
-      case _         => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (status: RunnerStatus)
 

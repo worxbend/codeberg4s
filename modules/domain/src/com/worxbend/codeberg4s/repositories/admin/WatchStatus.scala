@@ -15,7 +15,7 @@ import java.time.Instant
   * Forgejo answers `404` when the account does not watch the repository — the spec says so in as many words: "User is
   * not watching this repo or repo do not exist". That means [[com.worxbend.codeberg4s.repositories.admin.WatchStatus]]
   * is what a watcher gets, and a non-watcher gets a failure with the same status a missing repository produces. The two
-  * are indistinguishable from the response alone, which is why `RepositoryAdminApi.subscription` documents it rather
+  * are indistinguishable from the response alone, which is why `RepositoryWatcherApi.subscription` documents it rather
   * than pretending the endpoint answers a Boolean.
   *
   * @param subscribed

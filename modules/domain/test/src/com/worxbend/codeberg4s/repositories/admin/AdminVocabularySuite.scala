@@ -6,8 +6,8 @@ import munit.FunSuite
   * spelling, and anything outside the set is `None` rather than a failure. The merge and update styles a repository
   * edit carries are `pulls.MergeStyle` and `pulls.UpdateStyle`, tested beside the merge command.
   *
-  * The round trip is asserted over `values` rather than case by case, so a case added later without a
-  * [[ActivityOperation.parse]] arm fails this suite instead of silently decoding as absent.
+  * The round trip is asserted over `values` rather than case by case, so a case added later whose `wireValue`
+  * [[ActivityOperation.parse]] cannot read back fails this suite instead of silently decoding as absent.
   */
 final class AdminVocabularySuite extends FunSuite:
 
@@ -31,6 +31,9 @@ final class AdminVocabularySuite extends FunSuite:
 
   test("parsing is case-insensitive, because only the spec promises the casing"):
     assertEquals(ObjectFormat.parse("  SHA256 "), Some(ObjectFormat.Sha256))
+    assertEquals(TrustModel.parse(" CollaboratorCommitter "), Some(TrustModel.CollaboratorCommitter))
+    assertEquals(MigrationService.parse(" GitHub "), Some(MigrationService.GitHub))
+    assertEquals(ActivityOperation.parse(" Create_Repo "), Some(ActivityOperation.CreateRepo))
 
   test("parsing trims, because a value read from configuration often has not been"):
     assertEquals(MigrationService.parse("  gitlab \n"), Some(MigrationService.GitLab))

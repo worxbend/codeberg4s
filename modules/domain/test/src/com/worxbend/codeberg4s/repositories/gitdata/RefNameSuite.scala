@@ -71,6 +71,19 @@ final class RefNameSuite extends FunSuite:
   test("a parsed range still rejects a traversal segment"):
     assertEquals(field(CompareRange.from("v1.../../admin")), Some("basehead"))
 
+  test("a value with an empty head is not a comparison"):
+    assertEquals(field(CompareRange.from("main...")), Some("basehead"))
+
+  test("a value with an empty base is not a comparison"):
+    assertEquals(field(CompareRange.from("...main")), Some("basehead"))
+
+  test("a bare separator is not a comparison"):
+    assertEquals(field(CompareRange.from("...")), Some("basehead"))
+
+  test("parsing accepts every range that between builds"):
+    List(range("main", "renovate/deps"), range("v1.0", "v2.0")).foreach: built =>
+      assertEquals(CompareRange.from(built.value), Right(built))
+
   private def range(base: String, head: String): CompareRange =
     CompareRange.between(orFail(RefName.from(base)), orFail(RefName.from(head)))
 

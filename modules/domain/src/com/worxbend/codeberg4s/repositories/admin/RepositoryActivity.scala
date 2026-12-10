@@ -109,35 +109,9 @@ object ActivityOperation:
     * the spec guarantees the casing.
     */
   def parse(value: String): Option[ActivityOperation] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "create_repo"                   => Some(CreateRepo)
-      case "rename_repo"                   => Some(RenameRepo)
-      case "star_repo"                     => Some(StarRepo)
-      case "watch_repo"                    => Some(WatchRepo)
-      case "commit_repo"                   => Some(CommitRepo)
-      case "create_issue"                  => Some(CreateIssue)
-      case "create_pull_request"           => Some(CreatePullRequest)
-      case "transfer_repo"                 => Some(TransferRepo)
-      case "push_tag"                      => Some(PushTag)
-      case "comment_issue"                 => Some(CommentIssue)
-      case "merge_pull_request"            => Some(MergePullRequest)
-      case "close_issue"                   => Some(CloseIssue)
-      case "reopen_issue"                  => Some(ReopenIssue)
-      case "close_pull_request"            => Some(ClosePullRequest)
-      case "reopen_pull_request"           => Some(ReopenPullRequest)
-      case "delete_tag"                    => Some(DeleteTag)
-      case "delete_branch"                 => Some(DeleteBranch)
-      case "mirror_sync_push"              => Some(MirrorSyncPush)
-      case "mirror_sync_create"            => Some(MirrorSyncCreate)
-      case "mirror_sync_delete"            => Some(MirrorSyncDelete)
-      case "approve_pull_request"          => Some(ApprovePullRequest)
-      case "reject_pull_request"           => Some(RejectPullRequest)
-      case "comment_pull"                  => Some(CommentPull)
-      case "publish_release"               => Some(PublishRelease)
-      case "pull_review_dismissed"         => Some(PullReviewDismissed)
-      case "pull_request_ready_for_review" => Some(PullRequestReadyForReview)
-      case "auto_merge_pull_request"       => Some(AutoMergePullRequest)
-      case _                               => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (operation: ActivityOperation)
 

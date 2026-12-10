@@ -62,9 +62,7 @@ final case class EditRelease(
   def archiveLinksHidden(flag: Boolean): EditRelease = copy(hidesArchiveLinks = Some(flag))
 
   /** Whether this command would send an empty object, and therefore change nothing. */
-  def isEmpty: Boolean =
-    tagName.isEmpty && target.isEmpty && name.isEmpty && body.isEmpty && isDraft.isEmpty && isPrerelease.isEmpty
-    && hidesArchiveLinks.isEmpty
+  def isEmpty: Boolean = this.equals(EditRelease.Empty)
 
 object EditRelease:
 

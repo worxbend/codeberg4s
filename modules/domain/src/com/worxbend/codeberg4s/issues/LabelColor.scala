@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import java.util.Locale
 
@@ -22,7 +22,7 @@ object LabelColor:
   /** Parses a label colour.
     *
     * Trims surrounding whitespace, drops a leading `#`, and lowercases the digits. Rejects anything that is not three
-    * or six hexadecimal digits.
+    * or six hexadecimal digits. A non-whitespace control character is rejected rather than trimmed, even at either end.
     *
     * Checked by counting the digits and then scanning them, rather than by a regular expression. Every label Forgejo
     * returns carries a colour, so this runs once per label on every issue and label listing; a `Pattern` match
@@ -33,11 +33,13 @@ object LabelColor:
     *   the normalised colour, or a [[ValidationError]] on the `"labelColor"` field
     */
   def from(value: String): Either[ValidationError, LabelColor] =
-    val trimmed = value.trim
-    val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
-    if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
-      Right(digits.toLowerCase(Locale.ROOT))
-    else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
+    if TrimmedText.hasHardControl(value) then Left(ValidationError("labelColor", "must not contain a control character"))
+    else
+      val trimmed = value.trim
+      val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
+      if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
+        Right(digits.toLowerCase(Locale.ROOT))
+      else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
 
   /** Whether `length` is one of the two digit counts Forgejo takes: three-digit shorthand or a six-digit triplet. */
   private def isTripletLength(length: Int): Boolean =

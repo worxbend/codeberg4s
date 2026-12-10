@@ -21,9 +21,32 @@ import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.ReleaseId
+import com.worxbend.codeberg4s.repositories.RepositoryId
 import com.worxbend.codeberg4s.repositories.TagName
+import com.worxbend.codeberg4s.repositories.access.BranchRuleName
+import com.worxbend.codeberg4s.repositories.access.DeployKeyId
 import com.worxbend.codeberg4s.repositories.access.TagNamePattern
+import com.worxbend.codeberg4s.repositories.access.TagProtectionId
+import com.worxbend.codeberg4s.repositories.access.TeamSlug
+import com.worxbend.codeberg4s.repositories.actions.ArtifactId
+import com.worxbend.codeberg4s.repositories.actions.JobAttempt
+import com.worxbend.codeberg4s.repositories.actions.JobId
+import com.worxbend.codeberg4s.repositories.actions.RunId
 import com.worxbend.codeberg4s.repositories.actions.RunnerLabel
+import com.worxbend.codeberg4s.repositories.actions.SecretName
+import com.worxbend.codeberg4s.repositories.actions.TaskId
+import com.worxbend.codeberg4s.repositories.actions.VariableName
+import com.worxbend.codeberg4s.repositories.actions.WorkflowFileName
+import com.worxbend.codeberg4s.repositories.admin.ActivityId
+import com.worxbend.codeberg4s.repositories.admin.MirrorName
+import com.worxbend.codeberg4s.repositories.admin.TopicId
+import com.worxbend.codeberg4s.repositories.gitdata.RefName
+import com.worxbend.codeberg4s.repositories.hooks.GitHookName
+import com.worxbend.codeberg4s.repositories.hooks.HookId
+import com.worxbend.codeberg4s.repositories.hooks.RepositoryFlag
+import com.worxbend.codeberg4s.repositories.hooks.WikiPageName
+import com.worxbend.codeberg4s.repositories.publishing.AssetId
+import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.users.Username
 import com.worxbend.codeberg4s.users.social.OpenPgpKeyId
 import com.worxbend.codeberg4s.users.social.RemoteFollowTarget
@@ -136,6 +159,56 @@ final class IdentifierProps extends PropertyBase:
         promise,
         text                                                                      => OrgName.from(text).map(_.value),
       ),
+      StringIdentifier(
+        "TeamSlug",
+        "teamSlug",
+        PropertyBase.plainSegment,
+        promise,
+        text                                                                      => TeamSlug.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "MirrorName",
+        "mirrorName",
+        PropertyBase.plainSegment,
+        promise,
+        text                                                                      => MirrorName.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "GitHookName",
+        "gitHookName",
+        PropertyBase.plainSegment,
+        promise,
+        text                                                                      => GitHookName.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "RepositoryFlag",
+        "repositoryFlag",
+        PropertyBase.plainSegment,
+        promise,
+        text => RepositoryFlag.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "SecretName",
+        "secretName",
+        PropertyBase.plainSegment,
+        promise,
+        text => SecretName.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "VariableName",
+        "variableName",
+        PropertyBase.plainSegment,
+        promise,
+        text => VariableName.from(text).map(_.value)
+      ),
+      StringIdentifier(
+        "WorkflowFileName",
+        "workflowFileName",
+        PropertyBase.plainSegment,
+        promise,
+        text => WorkflowFileName.from(text).map(_.value)
+      ),
+      StringIdentifier("Topic", "topic", PropertyBase.plainSegment, promise, text => Topic.from(text).map(_.value)),
     )
 
   /** Types that legitimately span several segments, and therefore have to reject traversal themselves. */
@@ -151,6 +224,15 @@ final class IdentifierProps extends PropertyBase:
       StringIdentifier("BranchName", "branch", segmentedText, promise, text    => BranchName.from(text).map(_.value)),
       StringIdentifier("TagName", "tag", segmentedText, promise, text          => TagName.from(text).map(_.value)),
       StringIdentifier("ContentPath", "filepath", segmentedText, promise, text => ContentPath.from(text).map(_.value)),
+      StringIdentifier("RefName", "ref", segmentedText, promise, text          => RefName.from(text).map(_.value)),
+      StringIdentifier("WikiPageName", "pageName", segmentedText, promise, text => WikiPageName.from(text).map(_.value)),
+      StringIdentifier(
+        "BranchRuleName",
+        "branchRuleName",
+        segmentedText,
+        promise,
+        text => BranchRuleName.from(text).map(_.value)
+      ),
     )
 
   /** Types joined into a comma-separated query parameter, where a comma would silently become a second filter. */
@@ -277,12 +359,24 @@ final class IdentifierProps extends PropertyBase:
     NumericIdentifier("PullRequestNumber", 1L, text    => PullRequestNumber.from(text).map(_.value)),
     NumericIdentifier("NotificationThreadId", 1L, text => NotificationThreadId.from(text).map(_.value)),
     NumericIdentifier("UnreadCount", 0L, text          => UnreadCount.from(text).map(_.value)),
+    NumericIdentifier("RepositoryId", 1L, text         => RepositoryId.from(text).map(_.value)),
+    NumericIdentifier("RunId", 1L, text                => RunId.from(text).map(_.value)),
+    NumericIdentifier("JobId", 1L, text                => JobId.from(text).map(_.value)),
+    NumericIdentifier("ArtifactId", 1L, text           => ArtifactId.from(text).map(_.value)),
+    NumericIdentifier("TaskId", 1L, text               => TaskId.from(text).map(_.value)),
+    NumericIdentifier("JobAttempt", 1L, text           => JobAttempt.from(text).map(_.value)),
+    NumericIdentifier("TagProtectionId", 1L, text      => TagProtectionId.from(text).map(_.value)),
+    NumericIdentifier("DeployKeyId", 1L, text          => DeployKeyId.from(text).map(_.value)),
+    NumericIdentifier("AssetId", 1L, text              => AssetId.from(text).map(_.value)),
+    NumericIdentifier("TopicId", 1L, text              => TopicId.from(text).map(_.value)),
+    NumericIdentifier("ActivityId", 1L, text           => ActivityId.from(text).map(_.value)),
+    NumericIdentifier("HookId", 1L, text               => HookId.from(text).map(_.value)),
   )
 
   private val anyStringType: Gen[StringIdentifier] = Gen.oneOf(allStringTypes)
 
-  /** Every type that trims, and so could trim away a hard control: the normalising ones reject one as a non-digit. */
-  private val anyTrimmingType: Gen[StringIdentifier] = Gen.oneOf(singleSegment ++ segmented ++ filterTokens ++ freeText)
+  /** Every string type trims, so every one must reject an edge hard control rather than trim it away. */
+  private val anyTrimmingType: Gen[StringIdentifier] = anyStringType
 
   private val anyNumericType: Gen[NumericIdentifier] = Gen.oneOf(numericTypes)
 

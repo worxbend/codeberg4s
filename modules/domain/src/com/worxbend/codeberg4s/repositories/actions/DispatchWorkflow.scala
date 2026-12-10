@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What `POST /repos/{owner}/{repo}/actions/workflows/{workflowfilename}/dispatches` is told.
   *
@@ -44,7 +44,8 @@ object DispatchWorkflow:
 
   /** Starts a command from the one field Forgejo requires.
     *
-    * Trims the reference and rejects a blank one. It is not otherwise validated: the value travels in a JSON body
+    * Trims the reference and rejects a blank one. A non-whitespace control character is rejected (`"must not contain a
+    * control character"`) rather than trimmed away. It is not otherwise validated: the value travels in a JSON body
     * rather than in a path, so it cannot forge a request, and a reference this library refused would be a workflow the
     * caller could not run.
     *
@@ -52,7 +53,4 @@ object DispatchWorkflow:
     *   the command, or a [[ValidationError]] on the `"ref"` field
     */
   def on(ref: String): Either[ValidationError, DispatchWorkflow] =
-    val trimmed = ref.trim
-
-    if trimmed.isEmpty then Left(ValidationError("ref", "must not be blank"))
-    else Right(DispatchWorkflow(ref = trimmed, inputs = Vector.empty, returnRunInfo = false))
+    TrimmedText.nonBlank("ref", ref).map(r => DispatchWorkflow(ref = r, inputs = Vector.empty, returnRunInfo = false))

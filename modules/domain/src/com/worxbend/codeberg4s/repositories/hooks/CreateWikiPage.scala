@@ -44,10 +44,11 @@ object CreateWikiPage:
 
   /** The command that creates `title` with already-encoded content.
     *
-    * '''Rejects content that is not base64.''' A [[com.worxbend.codeberg4s.repositories.FileContent.Opaque]] is content
-    * whose encoding this library does not know, and sending it under a key named `content_base64` would store rubbish
-    * in the caller's wiki under a name that claims otherwise. Failing here is the only honest option; re-encode the
-    * bytes with [[WikiContent.ofBytes]] if you have them.
+    * '''Rejects content that is not base64''': a [[com.worxbend.codeberg4s.repositories.FileContent.Base64]] whose
+    * payload does not decode, and every [[com.worxbend.codeberg4s.repositories.FileContent.Opaque]]. An `Opaque` is
+    * content whose encoding this library does not know, and sending it under a key named `content_base64` would store
+    * rubbish in the caller's wiki under a name that claims otherwise. Failing here is the only honest option; re-encode
+    * the bytes with [[WikiContent.ofBytes]] if you have them.
     *
     * @return
     *   the command, or a [[ValidationError]] on the `"content"` field
@@ -108,6 +109,7 @@ private object WikiPageContent:
   /** Accepts content only if it is base64, so nothing is ever sent under `content_base64` that is not. */
   def base64(content: FileContent): Either[ValidationError, FileContent] =
     content match
-      case FileContent.Base64(_)    => Right(content)
+      case FileContent.Base64(_) if content.decoded.isDefined => Right(content)
+      case FileContent.Base64(_)    => Left(ValidationError("content", "must be valid base64"))
       case FileContent.Opaque(_, _) =>
         Left(ValidationError("content", "must be base64 encoded — build it with WikiContent"))

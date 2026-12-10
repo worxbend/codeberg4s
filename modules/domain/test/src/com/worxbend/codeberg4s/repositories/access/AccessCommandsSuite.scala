@@ -160,6 +160,16 @@ final class AccessCommandsSuite extends FunSuite:
 
     assertEquals(command.key, "ssh-ed25519  AAAA  deploy@ci")
 
+  test("a deploy key command rejects an edge control character in either property, title first"):
+    val titleRejected = Left(ValidationError("deployKeyTitle", "must not contain a control character"))
+    val keyRejected   = Left(ValidationError("deployKey", "must not contain a control character"))
+
+    assertEquals(CreateDeployKey.of("\u0001ci", "ssh-ed25519 AAAA x"), titleRejected)
+    assertEquals(CreateDeployKey.of("ci\u0000", "ssh-ed25519 AAAA x"), titleRejected)
+    assertEquals(CreateDeployKey.of("\u0001ci", "\u0001ssh-ed25519 AAAA x"), titleRejected)
+    assertEquals(CreateDeployKey.of("ci", "\u0001ssh-ed25519 AAAA x"), keyRejected)
+    assertEquals(CreateDeployKey.of("ci", "ssh-ed25519 AAAA x\u0000"), keyRejected)
+
   test("an empty deploy key query states no filter at all"):
     assertEquals(DeployKeyQuery.Empty.keyId, None)
     assertEquals(DeployKeyQuery.Empty.fingerprint, None)

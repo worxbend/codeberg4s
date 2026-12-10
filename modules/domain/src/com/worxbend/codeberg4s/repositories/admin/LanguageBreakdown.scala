@@ -27,7 +27,7 @@ final case class LanguageBreakdown private[codeberg4s] (bytes: Map[String, Long]
     * Ties are broken by name, so the answer is stable across calls rather than depending on map iteration order.
     */
   def dominant: Option[String] =
-    bytes.toVector.sortBy((name, count) => (-count, name)).headOption.map((name, _) => name)
+    bytes.minByOption((name, count) => (-count, name)).map((name, _) => name)
 
   /** Whether the instance counted nothing — an empty repository, or one whose analysis has not run. */
   def isEmpty: Boolean = bytes.isEmpty

@@ -6,8 +6,9 @@ package com.worxbend.codeberg4s.repositories.actions
   *
   * `UpdateVariableOption` carries an optional `name`, and setting it moves the variable to a different name. That turns
   * an otherwise idempotent `PUT` into one that is not: repeating it addresses a name that no longer exists.
-  * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.updateVariable]] reads [[renamedTo]] to decide
-  * whether the call may be retried at all, which is why the rename lives in the command rather than in a second method.
+  * `com.worxbend.codeberg4s.repositories.actions.RepositoryActionConfigApi.updateVariable` reads [[renamedTo]] to
+  * decide whether the call may be retried at all, which is why the rename lives in the command rather than in a second
+  * method.
   *
   * @param value
   *   the variable's new content, sent verbatim and always sent — the spec marks it required, so a `PUT` that meant to

@@ -19,6 +19,10 @@ final class ActionCommandSuite extends FunSuite:
   test("a runner name is trimmed"):
     assertEquals(orFail(RegisterRunner.named("  build-box-3 ")).name, "build-box-3")
 
+  test("a runner name with an edge control character is rejected, not trimmed"):
+    assertEquals(RegisterRunner.named("\u0001box"), Left(ValidationError("runnerName", ControlMessage)))
+    assertEquals(RegisterRunner.named("box\u0000"), Left(ValidationError("runnerName", ControlMessage)))
+
   test("a fresh registration command sets nothing the instance has a default for"):
     val command = orFail(RegisterRunner.named("build-box-3"))
 
@@ -36,6 +40,10 @@ final class ActionCommandSuite extends FunSuite:
 
   test("a dispatch ref is trimmed and otherwise left alone, because it travels in a body"):
     assertEquals(orFail(DispatchWorkflow.on("  refs/heads/main ")).ref, "refs/heads/main")
+
+  test("a dispatch ref with an edge control character is rejected, not trimmed"):
+    assertEquals(DispatchWorkflow.on("\u0001main"), Left(ValidationError("ref", ControlMessage)))
+    assertEquals(DispatchWorkflow.on("main\u0000"), Left(ValidationError("ref", ControlMessage)))
 
   test("dispatch inputs keep the order the caller built them in"):
     val command = orFail(DispatchWorkflow.on("main")).withInput("environment", "staging").withInput("dry_run", "true")
@@ -107,6 +115,8 @@ final class ActionCommandSuite extends FunSuite:
 
   test("an artifact query matches one name exactly"):
     assertEquals(ArtifactQuery.Empty.named("coverage").name, Some("coverage"))
+
+  private val ControlMessage: String = "must not contain a control character"
 
   private def orFail[A](result: Either[ValidationError, A]): A =
     result match

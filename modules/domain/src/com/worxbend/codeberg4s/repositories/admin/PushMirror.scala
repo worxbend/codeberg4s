@@ -80,7 +80,8 @@ final case class PushMirror private[codeberg4s] (
   * library that guesses will eventually be wrong about a combination that works.
   *
   * @param remoteAddress
-  *   where to push. Required in practice; see the type note
+  *   where to push. Required in practice; see the type note. Printed verbatim by `toString`, so do not embed a
+  *   credential (`https://user:token@host/...`); use [[remoteUsername]] and [[remoteCredential]]
   * @param remoteUsername
   *   the account on the remote, when authenticating with a credential
   * @param remoteCredential

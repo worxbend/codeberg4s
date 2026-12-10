@@ -33,7 +33,7 @@ object CompareRange:
     *
     * Trims surrounding whitespace. Rejects anything [[RefName]] rejects — a blank value, a control character, a leading
     * or trailing `/`, an empty segment, a `.` or `..` segment — and additionally rejects a value with no `...` in it,
-    * because a comparison of one ref with nothing is not a comparison.
+    * or with nothing before or after its first `...`, because a comparison of one ref with nothing is not a comparison.
     *
     * @return
     *   the trimmed range, or a [[ValidationError]] on the `"basehead"` field
@@ -41,7 +41,12 @@ object CompareRange:
   def from(value: String): Either[ValidationError, CompareRange] =
     PathSegment
       .segmented("basehead", value)
-      .filterOrElse(_.contains(Separator), ValidationError("basehead", s"must join two refs with '$Separator'"))
+      .filterOrElse(joinsTwoRefs, ValidationError("basehead", s"must join two refs with '$Separator'"))
+
+  /** True when `value` has a non-empty base before its first [[Separator]] and a non-empty head after it. */
+  private def joinsTwoRefs(value: String): Boolean =
+    val at = value.indexOf(Separator)
+    at > 0 && at + Separator.length < value.length
 
   extension (range: CompareRange)
 

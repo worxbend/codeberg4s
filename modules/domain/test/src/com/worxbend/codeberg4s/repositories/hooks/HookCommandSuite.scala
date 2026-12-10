@@ -100,6 +100,18 @@ final class HookCommandSuite extends FunSuite:
   test("an edit-page command refuses content whose encoding this library does not know"):
     assertEquals(EditWikiPage.of(FileContent.Opaque(None, "??")).swap.toOption.map(_.field), Some("content"))
 
+  test("both wiki commands refuse a Base64 case whose payload does not decode"):
+    for payload <- List("not base64 at all!!", "A") do
+      val content = FileContent.Base64(payload)
+      assertEquals(CreateWikiPage.of(page, content).swap.toOption.map(_.field), Some("content"), payload)
+      assertEquals(EditWikiPage.of(content).swap.toOption.map(_.field), Some("content"), payload)
+
+  test("both wiki commands accept encoded text, a line-wrapped payload and the empty payload"):
+    val wrapped = java.util.Base64.getMimeEncoder.encodeToString("x".repeat(100).getBytes(StandardCharsets.UTF_8))
+    for content <- List(WikiContent.ofText("hello"), FileContent.Base64(wrapped), FileContent.Base64("")) do
+      assert(CreateWikiPage.of(page, content).isRight, content)
+      assert(EditWikiPage.of(content).isRight, content)
+
   private def create: CreateHook =
     CreateHook.to(HookType.Forgejo, "https://ci.example/hook", HookContentType.Json)
 

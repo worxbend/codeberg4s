@@ -13,8 +13,10 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * [[auth]] holds a [[RemoteCredential]] and it is the reason this type exists rather than a bag of strings: the value
   * is a GitHub token or a GitLab password, it travels in a request body, and it must never appear in a log line, a
   * [[com.worxbend.codeberg4s.CallContext]] or a [[com.worxbend.codeberg4s.CodebergError]]. `RemoteCredential`'s own
-  * `toString` is the mask, so the `toString` this case class generates — through [[RemoteAuth]]'s — is masked too, and
-  * a command may be logged whole without leaking.
+  * `toString` is the mask, so the `toString` this case class generates — through [[RemoteAuth]]'s — masks the [[auth]]
+  * field. That covers [[auth]] only: an address carrying user information (`https://user:token@host/...`) in
+  * [[cloneAddress]] or [[lfsEndpoint]] is a plain string and `toString` prints it verbatim. Authenticate with the
+  * `authenticatedAs` and `authenticatedWith` builders instead of embedding a credential in a URL.
   *
   * The credential is one field of one [[RemoteAuth]], not a password field beside a token field. Two fields let
   * `authenticatedAs(user, password).authenticatedWith(token)` send `auth_password` and `auth_token` in the same body
@@ -34,7 +36,8 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * a bare Git remote — there is nothing but commits to fetch, and the flags are ignored.
   *
   * @param cloneAddress
-  *   the URL to fetch from. Required by Forgejo
+  *   the URL to fetch from. Required by Forgejo. Printed verbatim by `toString`, so do not embed a credential
+  *   (`https://user:token@host/...`); use `authenticatedAs` or `authenticatedWith`
   * @param repoName
   *   what the new repository will be called. Required by Forgejo
   * @param repoOwner

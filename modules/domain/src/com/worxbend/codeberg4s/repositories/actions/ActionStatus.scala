@@ -66,16 +66,9 @@ object ActionStatus:
     * Matching is case-insensitive and trims, because nothing but the spec guarantees the casing.
     */
   def parse(value: String): Option[ActionStatus] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "unknown"   => Some(Unknown)
-      case "waiting"   => Some(Waiting)
-      case "running"   => Some(Running)
-      case "success"   => Some(Success)
-      case "failure"   => Some(Failure)
-      case "cancelled" => Some(Cancelled)
-      case "skipped"   => Some(Skipped)
-      case "blocked"   => Some(Blocked)
-      case _           => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (status: ActionStatus)
 

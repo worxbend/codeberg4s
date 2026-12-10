@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.access
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What `POST /repos/{owner}/{repo}/keys` is told.
   *
@@ -49,7 +49,8 @@ object CreateDeployKey:
     * Trims the title and rejects a blank one. The key is trimmed of surrounding whitespace only — its interior is left
     * exactly as given, because an SSH key is whitespace-delimited and rewriting it would register something other than
     * what the caller holds — and a blank one is rejected. Both would be a `422` after a round trip, and finding that
-    * out here is strictly better.
+    * out here is strictly better. A non-whitespace control character in either is rejected (`"must not contain a
+    * control character"`) rather than trimmed away; the title is checked before the key.
     *
     * The grant defaults to read-write, matching the API's own default; [[CreateDeployKey.readOnly]] narrows it.
     *
@@ -57,12 +58,10 @@ object CreateDeployKey:
     *   the command, or a [[ValidationError]] on the `"deployKeyTitle"` or `"deployKey"` field
     */
   def of(title: String, key: String): Either[ValidationError, CreateDeployKey] =
-    val trimmedTitle = title.trim
-    val trimmedKey   = key.trim
-
-    if trimmedTitle.isEmpty then Left(ValidationError("deployKeyTitle", "must not be blank"))
-    else if trimmedKey.isEmpty then Left(ValidationError("deployKey", "must not be blank"))
-    else Right(CreateDeployKey(title = trimmedTitle, key = trimmedKey, isReadOnly = false))
+    for
+      trimmedTitle <- TrimmedText.nonBlank("deployKeyTitle", title)
+      trimmedKey   <- TrimmedText.nonBlank("deployKey", key)
+    yield CreateDeployKey(title = trimmedTitle, key = trimmedKey, isReadOnly = false)
 
 /** The filters `GET /repos/{owner}/{repo}/keys` takes.
   *

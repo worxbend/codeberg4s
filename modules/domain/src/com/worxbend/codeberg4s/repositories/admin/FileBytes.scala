@@ -72,11 +72,12 @@ object FileBytes:
     * themselves knows the encoding they used, and streaming a large blob through a decoder here to catch a mistake
     * Forgejo reports anyway would double the cost of every write. Only a blank value is rejected — that one is always a
     * bug, since an empty '''file''' is `ofText("")`, whose Base64 is also the empty string but arrives with the caller
-    * having said so.
+    * having said so. Trims surrounding whitespace.
     *
     * @return
     *   the payload, or a [[ValidationError]] on the `"fileContent"` field
     */
   def ofBase64(value: String): Either[ValidationError, FileBytes] =
-    if value.trim.isEmpty then Left(ValidationError("fileContent", "must not be blank"))
-    else Right(FileBytes(value.trim))
+    val trimmed = value.trim
+    if trimmed.isEmpty then Left(ValidationError("fileContent", "must not be blank"))
+    else Right(FileBytes(trimmed))

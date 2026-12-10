@@ -154,7 +154,7 @@ object CreateFile:
   * would be the single most dangerous convenience this group could offer: without it, a caller who read a file, thought
   * about it, and wrote it back would silently discard whatever landed in between.
   *
-  * It is also what makes the retry decision defensible. `RepositoryAdminApi.updateFile` is
+  * It is also what makes the retry decision defensible. `RepositoryContentApi.updateFile` is
   * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]: after a lost success the file's sha has already changed, so
   * a repeat cannot overwrite anything — it fails with a `409`. That is the right failure, but it is still a failure a
   * caller would be told about for a call that in fact succeeded, which is exactly the case the retry rules say not to
@@ -288,7 +288,8 @@ enum FileOperation:
   * a file another one then edits.
   *
   * @param operations
-  *   what to do, in order. An empty batch is rejected by Forgejo, so [[ChangeFiles.of]] demands the first one
+  *   what to do, in order. Forgejo rejects an empty batch with a `422`; [[ChangeFiles.of]] never starts one, but the
+  *   constructor and `copy` still can
   * @param commit
   *   the branch, message, authorship and dates of the single commit this writes
   */
@@ -304,8 +305,9 @@ object ChangeFiles:
 
   /** Starts a batch with the operation Forgejo will not do without.
     *
-    * Taking the first operation as an argument is what makes an empty batch unrepresentable, rather than a `422` a
-    * caller discovers at runtime.
+    * Taking the first operation as an argument means a batch built here never starts empty. The case-class constructor
+    * and `copy` can still build one — `ChangeFiles(Vector.empty, ...)` or `copy(operations = Vector.empty)` — and
+    * Forgejo answers that with a `422`.
     */
   def of(first: FileOperation): ChangeFiles =
     ChangeFiles(operations = Vector(first), commit = CommitOptions.Default)

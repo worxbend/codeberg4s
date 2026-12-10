@@ -16,6 +16,8 @@ final class HookSecrecySuite extends FunSuite:
 
   private val Material: String = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"
 
+  private val UserInfoUrl: String = "https://bot:token@hooks.example/x"
+
   test("a hook secret keeps its material verbatim, newlines included"):
     assertEquals(secret(Material).reveal, Material)
 
@@ -115,6 +117,33 @@ final class HookSecrecySuite extends FunSuite:
 
     assertEquals(config.url, Some("https://ci.example"))
     assert(!config.toString.contains("token"), config.toString)
+
+  test("a url carrying user information is dropped under a differently-cased or padded key"):
+    val read    = HookConfig.from(Map("URL" -> UserInfoUrl))
+    val written = HookConfig.Empty.withEntry(" Url ", UserInfoUrl)
+
+    assertEquals(read.entries, Map.empty[String, String])
+    assertEquals(written.entries, Map.empty[String, String])
+    assert(!read.toString.contains("token"), read.toString)
+    assert(!written.toString.contains("token"), written.toString)
+
+  test("a url with an upper-case scheme carrying user information is not stored either"):
+    val config = HookConfig.of("HTTPS://bot:token@hooks.example/x", HookContentType.Json)
+
+    assertEquals(config.url, None)
+    assert(!config.toString.contains("token"), config.toString)
+
+  test("a url with an upper-case scheme and no user information is stored verbatim"):
+    val url = "HTTPS://hooks.example/x"
+
+    assertEquals(HookConfig.of(url, HookContentType.Json).url, Some(url))
+
+  test("a padded or differently-cased secret key is dropped on write and on read"):
+    val written = HookConfig.Empty.withEntry("Secret", "hunter2")
+    val read    = HookConfig.from(Map(" secret " -> "hunter2"))
+
+    assertEquals(written.entries, Map.empty[String, String])
+    assertEquals(read.entries, Map.empty[String, String])
 
   test("an at sign in the webhook path is not user information"):
     val url = "https://hooks.example/services/@me"

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 /** What `POST /repos/{owner}/{repo}/actions/runners` is told.
   *
@@ -32,13 +32,11 @@ object RegisterRunner:
   /** Starts a command from the one field Forgejo requires.
     *
     * Trims the name and rejects a blank one: the instance would answer `400`, and finding that out after a round trip
-    * is strictly worse than finding it out here.
+    * is strictly worse than finding it out here. A non-whitespace control character is rejected (`"must not contain a
+    * control character"`) rather than trimmed away.
     *
     * @return
     *   the command, or a [[ValidationError]] on the `"runnerName"` field
     */
   def named(name: String): Either[ValidationError, RegisterRunner] =
-    val trimmed = name.trim
-
-    if trimmed.isEmpty then Left(ValidationError("runnerName", "must not be blank"))
-    else Right(RegisterRunner(name = trimmed, description = None, isEphemeral = false))
+    TrimmedText.nonBlank("runnerName", name).map(n => RegisterRunner(name = n, description = None, isEphemeral = false))

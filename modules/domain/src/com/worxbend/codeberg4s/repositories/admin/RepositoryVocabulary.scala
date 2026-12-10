@@ -23,10 +23,9 @@ object ObjectFormat:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[ObjectFormat] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "sha1"   => Some(Sha1)
-      case "sha256" => Some(Sha256)
-      case _        => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (format: ObjectFormat)
 
@@ -59,12 +58,9 @@ object TrustModel:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[TrustModel] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "default"               => Some(Default)
-      case "collaborator"          => Some(Collaborator)
-      case "committer"             => Some(Committer)
-      case "collaboratorcommitter" => Some(CollaboratorCommitter)
-      case _                       => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (model: TrustModel)
 
@@ -120,18 +116,9 @@ object MigrationService:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[MigrationService] =
-    value.trim.toLowerCase(Locale.ROOT) match
-      case "git"       => Some(Git)
-      case "github"    => Some(GitHub)
-      case "gitea"     => Some(Gitea)
-      case "gitlab"    => Some(GitLab)
-      case "gogs"      => Some(Gogs)
-      case "onedev"    => Some(OneDev)
-      case "gitbucket" => Some(GitBucket)
-      case "codebase"  => Some(Codebase)
-      case "forgejo"   => Some(Forgejo)
-      case "pagure"    => Some(Pagure)
-      case _           => None
+    val normalized = value.trim.toLowerCase(Locale.ROOT)
+
+    values.find(_.wireValue.contentEquals(normalized))
 
   extension (service: MigrationService)
 

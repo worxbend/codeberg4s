@@ -32,7 +32,9 @@ import java.util.Locale
   * A `url` that carries user information is refused the same way. `https://bot:token@hooks.example/...` would otherwise
   * sit in [[entries]], and the generated `toString` would print the token. [[HookConfig.of]] leaves that URL out,
   * [[HookConfig.from]] drops it, and [[withEntry]] ignores the replacement. The authority check is
-  * [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]]: an `@` in the path is not user information.
+  * [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]]: an `@` in the path is not user information. The `url` key is
+  * matched the way [[HookConfig.RedactedKeys]] are, and the scheme case-insensitively, so `" URL "` and `HTTPS://` are
+  * refused too.
   *
   * @param entries
   *   the configuration, keyed by the wire (snake_case) key. Never contains a key in [[HookConfig.RedactedKeys]]
@@ -89,9 +91,10 @@ object HookConfig:
 
   /** The keys this type refuses to hold, in either direction, because their values are credentials.
     *
-    * Compared case-insensitively, since a key is dropped on suspicion here and an instance spelling `Secret` must not
-    * slip past a case-sensitive comparison. That is stricter than [[HookConfig.valueOf]], which is exact — the
-    * asymmetry is deliberate: reading a key is a lookup, dropping one is a safety net.
+    * Compared after trimming surrounding whitespace and ignoring case, since a key is dropped on suspicion here and an
+    * instance spelling `Secret` must not slip past a case-sensitive comparison. That is stricter than
+    * [[HookConfig.valueOf]], which is exact — the asymmetry is deliberate: reading a key is a lookup, dropping one is a
+    * safety net.
     */
   val RedactedKeys: Set[String] = Set(SecretKey, AuthorizationHeaderKey)
 
@@ -101,8 +104,7 @@ object HookConfig:
     * is, so the refusal does not invent a second constructor, and the credential never reaches [[entries]].
     */
   def of(url: String, contentType: HookContentType): HookConfig =
-    if BaseUri.carriesUserInfo(url) then HookConfig(Map(ContentTypeKey -> contentType.wireValue))
-    else HookConfig(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))
+    from(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))
 
   /** Builds a configuration from arbitrary entries, dropping every credential-bearing key and a `url` that carries user
     * information.
@@ -117,7 +119,11 @@ object HookConfig:
   val Empty: HookConfig = HookConfig(Map.empty)
 
   private def isRedacted(key: String): Boolean =
-    RedactedKeys.contains(key.trim.toLowerCase(Locale.ROOT))
+    RedactedKeys.contains(normalizedKey(key))
 
+  /** Lower-casing only feeds the check, so an upper-case scheme is caught; the stored value keeps its case. */
   private def isUserInfoUrl(key: String, value: String): Boolean =
-    key.equals(UrlKey) && BaseUri.carriesUserInfo(value)
+    normalizedKey(key).equals(UrlKey) && BaseUri.carriesUserInfo(value.toLowerCase(Locale.ROOT))
+
+  private def normalizedKey(key: String): String =
+    key.trim.toLowerCase(Locale.ROOT)

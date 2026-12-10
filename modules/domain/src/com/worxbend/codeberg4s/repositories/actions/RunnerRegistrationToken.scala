@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.{SecretHash, ValidationError}
+import com.worxbend.codeberg4s.{SecretHash, TrimmedText, ValidationError}
 
 /** A one-shot credential that lets a runner register itself against a repository.
   *
@@ -47,13 +47,11 @@ object RunnerRegistrationToken:
     *
     * Trims surrounding whitespace, because the value is usually copied into a shell command. Rejects an empty or blank
     * value — a blank token registers nothing, so decoding one is a failure worth reporting rather than a credential
-    * worth carrying.
+    * worth carrying. A non-whitespace control character is rejected (`"must not contain a control character"`) rather
+    * than trimmed away, so `"\u0000tok"` never becomes the credential `"tok"`.
     *
     * The returned [[ValidationError]] describes the failure on the `"runnerRegistrationToken"` field and never echoes
     * the rejected input.
     */
   def from(value: String): Either[ValidationError, RunnerRegistrationToken] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError("runnerRegistrationToken", "must not be blank"))
-    else Right(new RunnerRegistrationToken(trimmed))
+    TrimmedText.nonBlank("runnerRegistrationToken", value).map(new RunnerRegistrationToken(_))

@@ -74,6 +74,12 @@ final class ActionSecrecySuite extends FunSuite:
       Some("runnerRegistrationToken"),
     )
 
+  test("a registration token with an edge control character is rejected, not trimmed into a credential"):
+    val rejected = Left(ValidationError("runnerRegistrationToken", "must not contain a control character"))
+
+    assertEquals(RunnerRegistrationToken.from("\u0001QWERTY123"), rejected)
+    assertEquals(RunnerRegistrationToken.from("QWERTY123\u0000"), rejected)
+
   test("a registration token renders the mask in every rendering path"):
     assertEquals(token("QWERTY123").toString, RunnerRegistrationToken.Redacted)
     assertEquals(s"${token("QWERTY123")}", RunnerRegistrationToken.Redacted)
