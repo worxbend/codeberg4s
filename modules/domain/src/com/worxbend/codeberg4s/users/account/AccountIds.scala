@@ -67,7 +67,7 @@ object EmailAddress:
 
     if TrimmedText.hasHardControl(value) then Left(ValidationError(Field, whitespaceOrControl))
     else if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(character => character.isWhitespace || character.isControl) then
+    else if trimmed.exists(_.isWhitespace) then
       Left(ValidationError(Field, whitespaceOrControl))
     else if !isAddressShaped(trimmed) then Left(ValidationError(Field, s"must be of the form local${At}domain"))
     else Right(trimmed)

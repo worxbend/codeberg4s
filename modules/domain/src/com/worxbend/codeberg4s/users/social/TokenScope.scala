@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** What an access-token scope is a scope '''over''' — the part after the colon in `read:repository`.
   *
@@ -50,10 +50,11 @@ object TokenCategory:
 
   /** Parses the part after the colon, or `None` for a category this release does not know.
     *
-    * Matching trims and is case-insensitive, because nothing but the spec's example guarantees the casing.
+    * Matching trims and ignores ASCII case only, because nothing but the spec's example guarantees the casing; a
+    * non-ASCII lookalike such as the Kelvin sign is never folded onto a category.
     */
   def parse(value: String): Option[TokenCategory] =
-    fromWire(value.trim.toLowerCase(Locale.ROOT))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   /** Matches an already trimmed, lower-cased category against [[TokenCategory.wireValue]] exactly. */
   private[social] def fromWire(normalized: String): Option[TokenCategory] =
@@ -123,12 +124,12 @@ object TokenScope:
     * whether a token's scopes were all understood matches on the result; a caller who only wants to send them back gets
     * a value that round-trips through [[TokenScope.wireValue]] unchanged.
     *
-    * Matching is case-insensitive on the prefix and on the category, because nothing but the spec's example guarantees
-    * the casing.
+    * Matching ignores ASCII case only, on the prefix and on the category, because nothing but the spec's example
+    * guarantees the casing; a non-ASCII lookalike such as the Kelvin sign in `read:pac\u212Aage` stays [[Other]].
     */
   def parse(value: String): TokenScope =
     val trimmed = value.trim
-    val lower   = trimmed.toLowerCase(Locale.ROOT)
+    val lower   = WireVocabulary.asciiLowerCase(trimmed)
 
     if lower.equals(AllValue) then All
     else if lower.startsWith(ReadPrefix) then

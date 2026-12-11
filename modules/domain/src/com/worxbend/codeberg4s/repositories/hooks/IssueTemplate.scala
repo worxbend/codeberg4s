@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** One issue template a repository offers, as `GET /repos/{owner}/{repo}/issue_templates` lists them.
   *
@@ -124,7 +124,7 @@ object IssueFormFieldType:
   def parse(value: String): IssueFormFieldType =
     val trimmed = value.trim
 
-    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
+    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
 
   extension (fieldType: IssueFormFieldType)
 

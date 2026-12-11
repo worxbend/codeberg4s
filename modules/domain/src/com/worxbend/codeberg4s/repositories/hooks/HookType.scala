@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** Which delivery format a webhook speaks — the `type` of the `Hook` model and of `CreateHookOption`.
   *
@@ -72,7 +72,7 @@ object HookType:
   def parse(value: String): HookType =
     val trimmed = value.trim
 
-    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
+    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
 
   extension (hookType: HookType)
 
@@ -124,7 +124,7 @@ object HookContentType:
   def parse(value: String): HookContentType =
     val trimmed = value.trim
 
-    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
+    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
 
   extension (contentType: HookContentType)
 

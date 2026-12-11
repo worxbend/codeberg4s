@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.{SecretHash, ValidationError}
+import com.worxbend.codeberg4s.{SecretHash, TrimmedText, ValidationError}
 
 /** The secret half of an OAuth2 application's credentials, readable exactly once.
   *
@@ -13,7 +13,8 @@ import com.worxbend.codeberg4s.{SecretHash, ValidationError}
   * re-issues, which is why [[com.worxbend.codeberg4s.users.account.UserApplicationApi.update]] is never retried.
   *
   * That is why [[OAuth2Application.clientSecret]] is an `Option` rather than a field that is always present: absence
-  * there is not "the instance forgot to send it", it is "this response is a read, and a read never carries it".
+  * there means "this response carried no usable secret". That is always so on a read, and possibly so on a creation or
+  * an update.
   *
   * ==Redaction discipline==
   *
@@ -31,11 +32,11 @@ import com.worxbend.codeberg4s.{SecretHash, ValidationError}
   * '''The raw body is closed off too, and that is the pipeline's doing rather than this type's.'''
   * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] ordinarily carries a bounded snippet of the raw response
   * body, taken before any conversion — so a `201` whose payload carries a `client_secret` and fails to convert for some
-  * other reason would report the credential in the clear, mask or no mask. The decoder the creation and the update pass
-  * to the pipeline is therefore marked `Decode.sensitive`, and the pipeline substitutes a fixed placeholder naming the
-  * size of the withheld body. The consequence for an application: a `DecodingFailed` from any call in this group is
-  * safe to log, and so is every successful result. `UserApplicationApiSuite` asserts both, and asserts that a
-  * '''read''' keeps its snippet — a read carries no secret to withhold.
+  * other reason would report the credential in the clear, mask or no mask. Every decoder in this group, reads included,
+  * is therefore marked `Decode.sensitive`, because an untrusted read may carry `client_secret` too, and the pipeline
+  * substitutes a fixed placeholder naming the size of the withheld body. The consequence for an application: a
+  * `DecodingFailed` from any call in this group is safe to log, and so is every successful result.
+  * `UserApplicationApiSuite` asserts that the snippet is withheld for a creation and for a read.
   *
   * Instances compare structurally on the underlying material, so a value stays comparable in a test. The comparison is
   * not constant-time; this type guards against accidental disclosure, not against a timing oracle.
@@ -73,16 +74,15 @@ object ClientSecret:
     *
     * Trims surrounding whitespace, because the value is routinely copied into a configuration file or a shell command
     * and a stray newline would produce an authentication failure nobody can see. Rejects an empty or blank value: a
-    * blank secret authenticates nothing, so a payload carrying one is better reported than carried.
+    * blank secret authenticates nothing, so a payload carrying one is better reported than carried. Rejects a control
+    * character at either edge rather than trimming it: trimming it away would hand back a different credential from the
+    * one Forgejo issued. An interior character is kept as sent.
     *
     * '''There is no constructor for a caller.''' Nothing in this library sends a client secret, so this is the only way
-    * a `ClientSecret` comes into being and every one of them was decoded from a creation response.
+    * a `ClientSecret` comes into being and every one of them was decoded from a creation or update response.
     *
     * The returned [[ValidationError]] describes the failure on the `"clientSecret"` field and never echoes the rejected
     * input.
     */
   def from(value: String): Either[ValidationError, ClientSecret] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError("clientSecret", "must not be blank"))
-    else Right(new ClientSecret(trimmed))
+    TrimmedText.nonBlankBody("clientSecret", value).map(new ClientSecret(_))

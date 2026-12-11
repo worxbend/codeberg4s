@@ -27,8 +27,8 @@ import java.time.Instant
   *     `null` for fields declared as arrays);
   *   - so everything except [[id]] is optional here, and a value the instance omits is simply absent rather than a
   *     failure;
-  *   - [[id]] is required because a thread that cannot address itself cannot be read or marked read, which is what the
-  *     other five operations in this group do.
+  *   - [[id]] is required because a thread that cannot address itself cannot be read or marked read, which is what
+  *     `getThread` and `markThreadRead` do.
   *
   * If a live capture ever contradicts this model, the capture wins. That is the standing rule for every disagreement
   * between `golden/` and the spec, and it applies with more force here than anywhere else in the library.

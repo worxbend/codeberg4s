@@ -56,6 +56,9 @@ final class AccountDtoSuite extends FunSuite:
   test("a blank client secret is absence rather than a failure, because a read may echo an empty key"):
     assertEquals(application("""{"id":7,"client_secret":"   "}""").carriesSecret, false)
 
+  test("a client secret with a control character at an edge is absence, not a trimmed different credential"):
+    assertEquals(application("{\"id\":7,\"client_secret\":\"\\u0001gto_abc\"}").carriesSecret, false)
+
   test("an application without an id cannot be converted, because nothing else addresses it"):
     assertEquals(applicationFailure("""{"name":"nameless"}"""), Some("$.id"))
 

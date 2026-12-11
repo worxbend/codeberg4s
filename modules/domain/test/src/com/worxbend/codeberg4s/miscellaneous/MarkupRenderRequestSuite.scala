@@ -35,6 +35,16 @@ final class MarkupRenderRequestSuite extends FunSuite:
     assertEquals(request.branchPath, Some("main"))
     assertEquals(request.page, MarkdownPageKind.Wiki)
 
+  test("applied to a request that already says everything, each builder replaces only its own field"):
+    val first     = orFail(MarkdownContext.from("worxbend/codeberg4s"))
+    val second    = orFail(MarkdownContext.from("forgejo/forgejo"))
+    val populated = MarkupRenderRequest.of("x", MarkupMode.Comment).inContext(first).asFile("a.md").onBranch("dev")
+
+    assertEquals(populated.asFile("b.md"), populated.copy(filePath = Some("b.md")))
+    assertEquals(populated.onBranch("main"), populated.copy(branchPath = Some("main")))
+    assertEquals(populated.inContext(second), populated.copy(context = Some(second)))
+    assertEquals(populated.asWikiPage, populated.copy(page = MarkdownPageKind.Wiki))
+
   test("a repository context is what makes a relative reference resolvable, and it sets nothing else"):
     val context = orFail(MarkdownContext.from("worxbend/codeberg4s"))
     val request = MarkupRenderRequest.of("see #1", MarkupMode.Gfm).inContext(context)

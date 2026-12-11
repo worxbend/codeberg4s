@@ -24,7 +24,7 @@ final class SocialDomainSuite extends FunSuite:
   test("every numeric identifier in this group rejects zero and anything below it"):
     assert(SshKeyId.from(0L).isLeft, "an SSH key id of 0 was accepted")
     assert(GpgKeyId.from(0L).isLeft, "a GPG key id of 0 was accepted")
-    assert(AccessTokenId.from(-1L).isLeft, "a negative access token id was accepted")
+    assertEquals(rejection(AccessTokenId.from(-1L)), Some(("accessTokenId", "must be at least 1")))
     assert(BlockId.from(0L).isLeft, "a block id of 0 was accepted")
 
   test("a positive identifier survives as the number a path segment is rendered from"):
@@ -45,8 +45,11 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(orFail(OpenPgpKeyId.from("  3AA5C34371567BD2  ")).value, "3AA5C34371567BD2")
 
   test("an OpenPGP key id refuses what cannot travel, and nothing else"):
-    assert(OpenPgpKeyId.from("   ").isLeft, "a blank key id was accepted")
-    assert(OpenPgpKeyId.from("ABC\nDEF").isLeft, "a control character was accepted")
+    assertEquals(rejection(OpenPgpKeyId.from("   ")), Some(("openPgpKeyId", "must not be blank")))
+    assertEquals(
+      rejection(OpenPgpKeyId.from("ABC\nDEF")),
+      Some(("openPgpKeyId", "must not contain a control character")),
+    )
     assert(OpenPgpKeyId.from("not-hexadecimal-at-all").isRight, "a non-hex spelling was rejected by the client")
 
   // --- the GPG verification handshake ---------------------------------------
@@ -118,13 +121,16 @@ final class SocialDomainSuite extends FunSuite:
   test("a token name is a path segment, so a slash is refused before a request exists"):
     assertEquals(orFail(AccessTokenName.from("  ci  ")).value, "ci")
     assertEquals(fieldOf(AccessTokenName.from("../admin")), "accessTokenName")
-    assert(AccessTokenName.from("ci/deploy").isLeft, "a slash was accepted into a path segment")
-    assert(AccessTokenName.from("ci\tdeploy").isLeft, "a control character was accepted")
-    assert(AccessTokenName.from(" ").isLeft, "a blank name was accepted")
+    assertEquals(rejection(AccessTokenName.from("ci/deploy")), Some(("accessTokenName", "must not contain a slash")))
+    assertEquals(
+      rejection(AccessTokenName.from("ci\tdeploy")),
+      Some(("accessTokenName", "must not contain a control character")),
+    )
+    assertEquals(rejection(AccessTokenName.from(" ")), Some(("accessTokenName", "must not be blank")))
 
   test("a bare dot segment is refused, since no slash rule would ever see it"):
-    assert(AccessTokenName.from(".").isLeft, "'.' was accepted into a path segment")
-    assert(AccessTokenName.from("..").isLeft, "'..' was accepted into a path segment")
+    assertEquals(rejection(AccessTokenName.from(".")), Some(("accessTokenName", "must not be '.' or '..'")))
+    assertEquals(rejection(AccessTokenName.from("..")), Some(("accessTokenName", "must not be '.' or '..'")))
     assertEquals(fieldOf(AccessTokenName.from("..")), "accessTokenName")
     assertEquals(orFail(AccessTokenName.from(".ci")).value, ".ci")
 
@@ -171,6 +177,10 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(TokenCategory.parse("  Repository "), Some(TokenCategory.Repository))
     assertEquals(TokenCategory.parse("repositories"), None)
 
+  test("a non-ASCII lookalike of a known category is carried verbatim, not folded onto it"):
+    assertEquals(TokenScope.parse("read:pac\u212Aage"), TokenScope.Other("read:pac\u212Aage"))
+    assertEquals(TokenCategory.parse("pac\u212Aage"), None)
+
   // --- token creation -------------------------------------------------------
 
   test("a token request grants nothing and is confined to nothing until it is told otherwise"):
@@ -194,6 +204,27 @@ final class SocialDomainSuite extends FunSuite:
     val confined = orFail(CreateAccessToken.named("ci")).limitedTo(slug, slug)
 
     assertEquals(confined.repositories, Vector(slug))
+
+  test("a scope already granted under another spelling of the same wire string is sent once, first form kept"):
+    val read = TokenScope.Read(TokenCategory.Repository)
+    val ci   = orFail(CreateAccessToken.named("ci"))
+
+    assertEquals(ci.granting(read).granting(TokenScope.Other("read:repository")).scopes, Vector(read))
+    assertEquals(ci.granting(TokenScope.All, TokenScope.Other("all")).scopes, Vector(TokenScope.All))
+
+  test("confinement accumulates across calls and survives granting, so a token never widens back to unconfined"):
+    val read    = TokenScope.Read(TokenCategory.Repository)
+    val request = orFail(CreateAccessToken.named("ci")).limitedTo(slug).granting(read).limitedTo(otherSlug, slug)
+
+    assertEquals(request.repositories, Vector(slug, otherSlug))
+    assertEquals(request.scopes, Vector(read))
+
+  test("granting and confining each leave the other field alone"):
+    val read = TokenScope.Read(TokenCategory.Repository)
+    val ci   = orFail(CreateAccessToken.named("ci"))
+
+    assertEquals(ci.granting(read).limitedTo(slug).scopes, Vector(read))
+    assertEquals(ci.limitedTo(slug).granting(read).repositories, Vector(slug))
 
   // --- the credential -------------------------------------------------------
 
@@ -250,13 +281,19 @@ final class SocialDomainSuite extends FunSuite:
       orFail(RemoteFollowTarget.from(" https://social.example/users/x ")).value,
       "https://social.example/users/x",
     )
-    assert(RemoteFollowTarget.from("").isLeft, "a blank target was accepted")
-    assert(RemoteFollowTarget.from("https://x\ny").isLeft, "a control character was accepted")
+    assertEquals(rejection(RemoteFollowTarget.from("")), Some(("remoteFollowTarget", "must not be blank")))
+    assertEquals(
+      rejection(RemoteFollowTarget.from("https://x\ny")),
+      Some(("remoteFollowTarget", "must not contain a control character")),
+    )
 
   // --- fixtures -------------------------------------------------------------
 
   private def slug: RepoSlug =
     RepoSlug(orFail(Owner.from("forgejo")), orFail(RepoName.from("forgejo")))
+
+  private def otherSlug: RepoSlug =
+    RepoSlug(orFail(Owner.from("worxbend")), orFail(RepoName.from("codeberg4s")))
 
   private def details: AccessToken =
     AccessToken(
@@ -272,6 +309,9 @@ final class SocialDomainSuite extends FunSuite:
     result match
       case Left(error) => error.field
       case Right(_)    => fail("expected the value to be rejected")
+
+  private def rejection(result: Either[ValidationError, ?]): Option[(String, String)] =
+    result.swap.toOption.map(error => (error.field, error.message))
 
   private def orFail[A](result: Either[ValidationError, A]): A =
     result match

@@ -42,6 +42,10 @@ final class WireVocabularySuite extends FunSuite:
   test("matching is case-insensitive, because only observation fixes Forgejo's casing"):
     assertEquals(WireVocabulary.parse(CommitStatusState.values, "FAILURE"), Some(CommitStatusState.Failure))
 
+  test("case folding touches ASCII letters only, so a Kelvin sign cannot pass for a k"):
+    assertEquals(ContentKind.parse("symlin\u212A"), None)
+    assertEquals(ContentKind.parse("SYMLINK"), Some(ContentKind.Symlink))
+
   test("every value round-trips through its own wire name"):
     vocabularies.foreach: (name, values) =>
       val lost = values.toList.filterNot(value => WireVocabulary.parse(values, value.wireName).contains(value))

@@ -21,9 +21,10 @@ import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, O
   * `clientSecret` field and conversion. The same discipline
   * [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]] applies to a registration token.
   *
-  * '''The key is absent on every read.''' Only the `201` of `POST /user/applications/oauth2` carries `client_secret`;
-  * the single-application read and the listing do not, because Forgejo stores it hashed. That is why the field is
-  * optional in the domain model too — see [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]].
+  * '''The key is absent on every read.''' The `201` of `POST /user/applications/oauth2` carries `client_secret`, and so
+  * does an update response if the instance re-issues one; the single-application read and the listing do not, because
+  * Forgejo stores it hashed. That is why the field is optional in the domain model too — see
+  * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]].
   */
 final case class OAuth2ApplicationDto(
     id: Option[Long],
@@ -46,12 +47,13 @@ final case class OAuth2ApplicationDto(
     * application with a hole in it. Everything else is absence-tolerant, per rule 2 of
     * [[com.worxbend.codeberg4s.codec.WireConventions]].
     *
-    * '''A blank `client_secret` becomes absence, not a failure.''' The value goes through
-    * [[com.worxbend.codeberg4s.users.account.ClientSecret.from]], which refuses a blank one — and a refusal here must
-    * not cost the caller the application, because an instance that echoes `"client_secret": ""` on a read is saying
-    * "there is no secret in this response", which is exactly what `None` means. A creation that genuinely produced no
-    * usable secret is therefore reported as an application without one;
-    * [[com.worxbend.codeberg4s.users.account.OAuth2Application.carriesSecret]] is how a caller checks.
+    * '''A refused `client_secret` becomes absence, not a failure.''' The value goes through
+    * [[com.worxbend.codeberg4s.users.account.ClientSecret.from]], and any value it refuses — a blank one, or one with a
+    * control character at either edge — becomes `None`. A refusal here must not cost the caller the application,
+    * because an instance that echoes `"client_secret": ""` on a read is saying "there is no secret in this response",
+    * which is exactly what `None` means. A creation that genuinely produced no usable secret is therefore reported as
+    * an application without one; [[com.worxbend.codeberg4s.users.account.OAuth2Application.carriesSecret]] is how a
+    * caller checks.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, OAuth2Application] =
     Wire

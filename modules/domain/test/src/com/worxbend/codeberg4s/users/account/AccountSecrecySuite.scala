@@ -39,6 +39,16 @@ final class AccountSecrecySuite extends FunSuite:
 
     assert(!message.exists(_.contains("gto_")), message)
 
+  test("a client secret rejects a control character at either edge rather than trimming it into another credential"):
+    val rejected = Vector("\u0001gto_abc", "gto_abc\u0000").map(ClientSecret.from(_).swap.toOption)
+
+    assertEquals(rejected.map(_.map(_.field)), Vector(Some("clientSecret"), Some("clientSecret")))
+    assert(!rejected.exists(_.exists(_.message.contains("gto_abc"))), rejected)
+
+  test("a client secret keeps an interior control character and still trims edge padding"):
+    assertEquals(secret("gto\u001babc").reveal, "gto\u001babc")
+    assertEquals(secret("gto_abc\n").reveal, "gto_abc")
+
   test("toString renders the mask, never the material"):
     assertEquals(secret(Material).toString, ClientSecret.Redacted)
 

@@ -15,6 +15,9 @@ import java.time.Instant
   * '''Names are not unique on their own.''' Forgejo scopes a token name to the owning account, and the web UI does not
   * stop two tokens from sharing one. Addressing a token by name is therefore ambiguous in a way addressing it by
   * [[AccessTokenId]] is not — see [[AccessTokenRef]] for what that costs.
+  *
+  * A name made only of digits is accepted, but it cannot be used to address the token for deletion; see
+  * [[AccessTokenRef]].
   */
 opaque type AccessTokenName = String
 
@@ -64,13 +67,27 @@ object AccessTokenName:
   *     have just started using. Nothing in the response distinguishes the two outcomes.
   *
   * `UserTokenApi.delete` reads this and chooses the retry eligibility accordingly; see its Scaladoc.
+  *
+  * ==A name that reads as a number addresses an id==
+  *
+  * The instance reads the segment as a numeric id first, and falls back to a name only when it is not a number. A token
+  * whose name reads as an integer, for example one made only of digits, therefore cannot be addressed safely
+  * [[ByName]]: `ByName("42")` sends the same request as `ById(42)` and targets the token with id `42`, not the token
+  * named `42`. It either deletes a different token or answers `404` and leaves the intended one live, on the first
+  * attempt. Address such a token [[ById]], using [[AccessToken.id]].
+  *
+  * Forgejo's handler, rather than the spec, also decides two details: the integer reading uses Go's base-prefixed
+  * syntax, so forms such as `0x2a` count as numbers too, and a name matching more than one token is refused with `422`
+  * rather than resolved to one of them. The spec does declare `422` on this route.
   */
 enum AccessTokenRef:
 
   /** Address the token by its row identifier. Unambiguous, and safe to repeat. */
   case ById(id: AccessTokenId)
 
-  /** Address the token by its name. Ambiguous when two tokens share one, and not safe to repeat. */
+  /** Address the token by its name. Ambiguous when two tokens share one, and not safe to repeat. A name that reads as a
+    * number addresses an id instead; see [[AccessTokenRef]].
+    */
   case ByName(name: AccessTokenName)
 
   /** The value to interpolate into the request path. */
@@ -180,11 +197,11 @@ final case class CreateAccessToken private (
 
   /** The same request, granting `granted` in addition to whatever it already granted.
     *
-    * Duplicates are removed, so granting the same scope twice sends it once. Order is otherwise preserved, because a
-    * rendered body that changes between two identical calls is a body no test can assert on.
+    * Duplicates are removed by wire spelling, so granting the same scope twice sends it once. Order is otherwise
+    * preserved, because a rendered body that changes between two identical calls is a body no test can assert on.
     */
   def granting(granted: TokenScope*): CreateAccessToken =
-    copy(scopes = (scopes ++ granted.toVector).distinct)
+    copy(scopes = (scopes ++ granted.toVector).distinctBy(_.wireValue))
 
   /** The same request, confined to `repositories` in addition to whatever it was already confined to.
     *

@@ -255,9 +255,8 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     *
     * '''Answers `201`''' with the repository as created.
     *
-    * '''Failures.''' The group contract above, plus two this endpoint declares that no other creation route in the
-    * library does: `409` when the account already owns a repository of that name, and `413` when the account is over
-    * its storage quota — see [[UserQuotaApi]].
+    * '''Failures.''' The group contract above, plus two this endpoint declares: `409` when the account already owns a
+    * repository of that name, and `413` when the account is over its storage quota — see [[UserQuotaApi]].
     */
   def createRepository(command: CreateRepository): Future[Repository] =
     pipeline.call(UserAccountApi.createRepositoryRequest(command), RetryEligibility.Never)(using

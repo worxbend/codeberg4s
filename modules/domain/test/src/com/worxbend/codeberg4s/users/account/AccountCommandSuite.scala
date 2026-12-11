@@ -89,6 +89,12 @@ final class AccountCommandSuite extends FunSuite:
     assertEquals(command.diffViewStyle, Some("unified"))
     assertEquals(command.description, None)
 
+  test(
+    "every settings builder sets its own field and leaves every sibling alone, whichever way the flags already point"
+  ):
+    assertSettingsBuildersIsolated(populatedSettings(flags = true))
+    assertSettingsBuildersIsolated(populatedSettings(flags = false))
+
   // --- repository creation --------------------------------------------------
 
   test("a repository creation starts from its name, public and uninitialised"):
@@ -130,6 +136,79 @@ final class AccountCommandSuite extends FunSuite:
     assertEquals(command.isTemplate, true)
     assertEquals(command.objectFormat, Some(ObjectFormat.Sha256))
     assertEquals(command.trustModel, Some(TrustModel.Committer))
+
+  test(
+    "every repository-creation builder sets its own field and leaves every sibling alone, whichever way the flags already point"
+  ):
+    assertCreationBuildersIsolated(populatedCreation(flags = true))
+    assertCreationBuildersIsolated(populatedCreation(flags = false))
+
+  private def populatedSettings(flags: Boolean): UpdateUserSettings =
+    UpdateUserSettings(
+      fullName           = Some("kept name"),
+      website            = Some("https://kept.example"),
+      location           = Some("kept location"),
+      description        = Some("kept description"),
+      pronouns           = Some("kept pronouns"),
+      language           = Some("kept-language"),
+      theme              = Some("kept-theme"),
+      diffViewStyle      = Some("kept-style"),
+      hidesEmail         = Some(flags),
+      hidesActivity      = Some(flags),
+      hidesPronouns      = Some(flags),
+      showsRepoUnitHints = Some(flags),
+    )
+
+  private def assertSettingsBuildersIsolated(settings: UpdateUserSettings): Unit =
+    assertEquals(settings.named("replaced"), settings.copy(fullName = Some("replaced")))
+    assertEquals(settings.linkingTo("https://replaced.example"), settings.copy(website = Some("https://replaced.example")))
+    assertEquals(settings.locatedIn("replaced"), settings.copy(location = Some("replaced")))
+    assertEquals(settings.describedAs("replaced"), settings.copy(description = Some("replaced")))
+    assertEquals(settings.withPronouns("replaced"), settings.copy(pronouns = Some("replaced")))
+    assertEquals(settings.inLanguage("en-US"), settings.copy(language = Some("en-US")))
+    assertEquals(settings.themed("forgejo-dark"), settings.copy(theme = Some("forgejo-dark")))
+    assertEquals(settings.viewingDiffsAs("unified"), settings.copy(diffViewStyle = Some("unified")))
+    assertEquals(settings.hidingEmail, settings.copy(hidesEmail = Some(true)))
+    assertEquals(settings.showingEmail, settings.copy(hidesEmail = Some(false)))
+    assertEquals(settings.hidingActivity, settings.copy(hidesActivity = Some(true)))
+    assertEquals(settings.showingActivity, settings.copy(hidesActivity = Some(false)))
+    assertEquals(settings.hidingPronouns, settings.copy(hidesPronouns = Some(true)))
+    assertEquals(settings.showingPronouns, settings.copy(hidesPronouns = Some(false)))
+    assertEquals(settings.showingRepoUnitHints, settings.copy(showsRepoUnitHints = Some(true)))
+    assertEquals(settings.hidingRepoUnitHints, settings.copy(showsRepoUnitHints = Some(false)))
+
+  private def populatedCreation(flags: Boolean): CreateRepository =
+    CreateRepository
+      .named(repoName("codeberg4s"))
+      .copy(
+        description   = Some("kept description"),
+        isPrivate     = flags,
+        isTemplate    = flags,
+        autoInit      = flags,
+        defaultBranch = Some(branchName("trunk")),
+        gitignores    = Some("Kept"),
+        license       = Some("Kept"),
+        readme        = Some("Kept"),
+        issueLabels   = Some("Kept"),
+        objectFormat  = Some(ObjectFormat.Sha1),
+        trustModel    = Some(TrustModel.Collaborator),
+      )
+
+  private def assertCreationBuildersIsolated(command: CreateRepository): Unit =
+    val main = branchName("main")
+
+    assertEquals(command.describedAs("replaced"), command.copy(description = Some("replaced")))
+    assertEquals(command.keptPrivate, command.copy(isPrivate = true))
+    assertEquals(command.keptPublic, command.copy(isPrivate = false))
+    assertEquals(command.asTemplate, command.copy(isTemplate = true))
+    assertEquals(command.initialised, command.copy(autoInit = true))
+    assertEquals(command.onDefaultBranch(main), command.copy(defaultBranch = Some(main)))
+    assertEquals(command.ignoring("Scala,JetBrains"), command.copy(gitignores = Some("Scala,JetBrains")))
+    assertEquals(command.licensedAs("MIT"), command.copy(license = Some("MIT")))
+    assertEquals(command.withReadme("Default"), command.copy(readme = Some("Default")))
+    assertEquals(command.withIssueLabels("Default"), command.copy(issueLabels = Some("Default")))
+    assertEquals(command.usingObjectFormat(ObjectFormat.Sha256), command.copy(objectFormat = Some(ObjectFormat.Sha256)))
+    assertEquals(command.trusting(TrustModel.Committer), command.copy(trustModel = Some(TrustModel.Committer)))
 
   private def definitionNamed(value: String): OAuth2ApplicationDefinition =
     orFail(OAuth2ApplicationDefinition.named(value))

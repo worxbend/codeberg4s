@@ -17,6 +17,27 @@ final class OrganizationBuilderSuite extends FunSuite:
 
   private val Owners: TeamName = orFail(TeamName.from("owners"))
 
+  private val Worxbend: OrgName = orFail(OrgName.from("worxbend"))
+
+  // --- CreateOrganization ---------------------------------------------------
+
+  test("every organisation-create builder sets its own field and leaves every sibling alone, the name included"):
+    val command = populatedOrganizationCreate
+
+    assertEquals(command.displayedAs("replaced"), command.copy(fullName = Some("replaced")))
+    assertEquals(command.describedAs("replaced"), command.copy(description = Some("replaced")))
+    assertEquals(
+      command.contactableAt("replaced@worxbend.example"),
+      command.copy(email = Some("replaced@worxbend.example")),
+    )
+    assertEquals(command.linkingTo("https://replaced.example"), command.copy(website = Some("https://replaced.example")))
+    assertEquals(command.locatedAt("Gdańsk"), command.copy(location = Some("Gdańsk")))
+    assertEquals(command.visibleAs(UserVisibility.Private), command.copy(visibility = Some(UserVisibility.Private)))
+    assertEquals(
+      command.repositoryAdminsChangeTeamAccess(false),
+      command.copy(repoAdminChangeTeamAccess = Some(false)),
+    )
+
   // --- EditOrganization -----------------------------------------------------
 
   test("every organisation-edit builder sets its own field and leaves every sibling alone"):
@@ -84,6 +105,19 @@ final class OrganizationBuilderSuite extends FunSuite:
     assertEquals(populatedTeamEdit.reaching().units, Vector.empty[String])
 
   // --- helpers --------------------------------------------------------------
+
+  private def populatedOrganizationCreate: CreateOrganization =
+    CreateOrganization
+      .named(Worxbend)
+      .copy(
+        fullName                  = Some("Worxbend"),
+        description               = Some("tools we keep having to write twice"),
+        email                     = Some("hello@worxbend.example"),
+        website                   = Some("https://worxbend.example"),
+        location                  = Some("Kraków"),
+        visibility                = Some(UserVisibility.Limited),
+        repoAdminChangeTeamAccess = Some(true),
+      )
 
   private def populatedOrganizationEdit: EditOrganization =
     EditOrganization(

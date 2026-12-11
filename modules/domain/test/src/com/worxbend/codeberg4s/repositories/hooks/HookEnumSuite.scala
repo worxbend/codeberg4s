@@ -98,6 +98,10 @@ final class HookEnumSuite extends FunSuite:
   test("a named hook type is still matched case-insensitively"):
     assertEquals(HookType.parse(" SLACK "), HookType.Slack)
 
+  test("a non-ASCII lookalike of a known event or hook type survives as Other, not as the ASCII case"):
+    assertEquals(HookEvent.parse("pac\u212Aage"), HookEvent.Other("pac\u212Aage"))
+    assertEquals(HookType.parse("slac\u212A"), HookType.Other("slac\u212A"))
+
   test("a content type parses to its named case and renders back unchanged"):
     assertEquals(HookContentType.parse("json"), HookContentType.Json)
     assertEquals(HookContentType.parse("FORM").wireValue, "form")

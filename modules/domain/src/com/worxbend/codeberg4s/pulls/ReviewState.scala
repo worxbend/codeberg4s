@@ -48,9 +48,9 @@ object ReviewState:
     * Answers `None` for anything unrecognised rather than failing, for the same reason
     * [[com.worxbend.codeberg4s.repositories.CommitFileStatus.parse]] does: a state this library has not seen must not
     * cost the caller the whole page of reviews. Forgejo also sends `""` for a review with no state at all, which lands
-    * in the same place. Matching is case-insensitive because nothing guarantees the casing but observation. It compares
-    * lower-cased spellings, because upper-casing would fold non-ASCII lookalikes such as a dotless i or a long s into a
-    * state.
+    * in the same place. Matching is case-insensitive because nothing guarantees the casing but observation. It folds
+    * ASCII case only, through [[com.worxbend.codeberg4s.WireVocabulary.parseBy]], so no non-ASCII lookalike such as a
+    * dotless i, a long s or a Kelvin sign can become a state.
     */
   def parse(value: String): Option[ReviewState] =
     WireVocabulary.parseBy(values, value)(_.wireValue.toLowerCase(Locale.ROOT))

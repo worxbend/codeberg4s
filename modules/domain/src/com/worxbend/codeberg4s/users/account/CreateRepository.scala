@@ -117,8 +117,8 @@ object CreateRepository:
   /** Starts a command from the one field Forgejo requires.
     *
     * Total rather than validated: [[com.worxbend.codeberg4s.RepoName]] has already refused everything that cannot be a
-    * path segment, and whether the name is free is the instance's judgement — it arrives as a `409`, which is the one
-    * status this endpoint declares that no other creation route in the library does.
+    * path segment, and whether the name is free is the instance's judgement — it arrives as a `409`, unlike
+    * `POST /orgs/{org}/repos`, which declares none.
     */
   def named(name: RepoName): CreateRepository =
     CreateRepository(

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.notifications
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** What a notification is about: the `subject.type` discriminator of [[NotificationSubject]].
   *
@@ -58,7 +58,9 @@ enum NotificationSubjectType:
 object NotificationSubjectType:
 
   private val ByLowercaseName: Map[String, NotificationSubjectType] =
-    Vector(Issue, Pull, Commit, Repository).map(subject => subject.wireValue.toLowerCase(Locale.ROOT) -> subject).toMap
+    Vector(Issue, Pull, Commit, Repository).map(subject =>
+      WireVocabulary.asciiLowerCase(subject.wireValue) -> subject
+    ).toMap
 
   /** Reads a `subject.type` value.
     *
@@ -69,4 +71,4 @@ object NotificationSubjectType:
   def from(value: String): NotificationSubjectType =
     val trimmed = value.trim
 
-    ByLowercaseName.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
+    ByLowercaseName.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))

@@ -20,11 +20,11 @@ import scala.concurrent.Future
   * ==One response in this whole library carries a credential you cannot ask for again==
   *
   * [[create]] answers an [[OAuth2Application]] whose
-  * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]] is present. Nothing else here ever
-  * populates it: Forgejo stores the secret hashed, so [[get]] and [[list]] return the same application with no secret
-  * at all. '''A caller who does not persist the value returned by [[create]] cannot recover it.''' The only ways
-  * forward are to register another application, or to accept whatever [[update]] issues — which is precisely why
-  * [[update]] is never retried.
+  * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]] is present. The only other call that can
+  * populate it is [[update]], which may return a re-issued secret the caller must persist: Forgejo stores the secret
+  * hashed, so [[get]] and [[list]] return the same application with no secret at all. '''A caller who does not persist
+  * the value returned by [[create]] cannot recover it.''' The only ways forward are to register another application, or
+  * to accept whatever [[update]] issues — which is precisely why [[update]] is never retried.
   *
   * The value is a [[ClientSecret]], which masks itself in `toString`, in interpolation and in the generated `toString`
   * of the application holding it, so it cannot leak into a log or into a [[com.worxbend.codeberg4s.CodebergError]] on
@@ -35,8 +35,8 @@ import scala.concurrent.Future
   * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed.snippet]], and on these two responses that payload is the
   * secret. So [[create]] and [[update]] read their response through a decoder marked
   * [[com.worxbend.codeberg4s.core.Decode.sensitive]], which makes the pipeline report
-  * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] instead. [[get]] and [[list]] keep the excerpt, because
-  * the bodies they read carry no secret to lose.
+  * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] instead. [[get]] and [[list]] are also read through
+  * sensitive decoders, because an untrusted read may carry `client_secret`.
   *
   * ==Evidence==
   *

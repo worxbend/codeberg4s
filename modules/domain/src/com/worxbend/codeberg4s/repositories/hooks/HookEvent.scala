@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** One repository event a webhook subscribes to — the elements of a hook's `events` array.
   *
@@ -148,7 +148,7 @@ object HookEvent:
   def parse(value: String): HookEvent =
     val trimmed = value.trim
 
-    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
+    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
 
   extension (event: HookEvent)
 

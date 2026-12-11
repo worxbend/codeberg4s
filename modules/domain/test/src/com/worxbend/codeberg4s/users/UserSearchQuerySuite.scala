@@ -29,10 +29,16 @@ final class UserSearchQuerySuite extends FunSuite:
     assertEquals(UserSearchQuery.of("\n").map(_.text), Right(None))
 
   test("a leading hard control is rejected rather than trimmed into the keyword"):
-    assert(UserSearchQuery.of("\u0001earl").isLeft)
+    UserSearchQuery.of("\u0001earl") match
+      case Left(CodebergError.Validation(field, message)) =>
+        assertEquals((field, message), ("text", "must not contain a control character"))
+      case other                                          => fail(s"expected a validation failure, got $other")
 
   test("a keyword that is only a NUL is rejected, not treated as an unfiltered search"):
-    assert(UserSearchQuery.of("\u0000").isLeft)
+    UserSearchQuery.of("\u0000") match
+      case Left(CodebergError.Validation(field, message)) =>
+        assertEquals((field, message), ("text", "must not contain a control character"))
+      case other                                          => fail(s"expected a validation failure, got $other")
 
   test("an id and an ordering are added to the keyword rather than replacing it"):
     val start = UserSearchQuery.of("earl").fold(error => fail(s"expected a query, got $error"), identity)
