@@ -77,25 +77,21 @@ object Publish:
     * It answers it by comparing the class files, so it catches the changes a compiler cannot see from this side, such
     * as a removed `copy` overload or a widened opaque type.
     *
-    * '''This list is empty on purpose, and emptying it was not an oversight.''' Nothing has ever been published under
-    * `com.worxbend`, so there is no jar on Maven Central to compare against; a non-empty list here would make
-    * `mimaReportBinaryIssues` fail with a resolution error rather than a compatibility report. The moment `v0.1.0` is
-    * on Central, this becomes:
+    * '''The baseline is `0.1.1`, the only release on Maven Central.''' Tags `v0.1.0` and `v0.1.1` both exist, but only
+    * `0.1.1` is listed in `https://repo1.maven.org/maven2/com/worxbend/codeberg4s-<module>_3/maven-metadata.xml` for
+    * all five artifacts; `0.1.0` never reached Central. A version that does not resolve would make
+    * `mimaReportBinaryIssues` fail with a resolution error rather than a compatibility report, so only a release
+    * confirmed by `RELEASING.md` § "Verifying the release landed" belongs here.
     *
-    * {{{
-    * val binaryCompatibleWith: Seq[String] = Seq("0.1.0")
-    * }}}
-    *
-    * and stays a list of every release in the current compatibility window — under Early SemVer, every `0.1.x` while
-    * the minor is `1`, reset to just the new minor when a deliberate break bumps it. `RELEASING.md` § "Binary
-    * compatibility is checked by MIMA" owns that procedure, measures what MIMA does and does not see through a
+    * The list holds every published release in the current compatibility window — under Early SemVer, every `0.1.x` on
+    * Central while the minor is `1`, reset to just the new minor when a deliberate break bumps it. `RELEASING.md` §
+    * "Binary compatibility is checked by MIMA" owns that procedure, measures what MIMA does and does not see through a
     * `private[codeberg4s]` constructor, and the release checklist carries the step.
     *
-    * While the list is empty the check is wired but inert: `./mill modules.__.mimaReportBinaryIssues` fails with the
-    * plugin's own "No previous artifacts configured" message, which is the honest answer to "is this build compatible
-    * with nothing?". No other task depends on it, so an empty list cannot fail a compile, a test or `verify.sh`.
+    * No other task depends on `./mill modules.__.mimaReportBinaryIssues`, so this list cannot fail a compile, a test or
+    * `verify.sh`; the check needs the network, so it runs in the release checklist and the release workflow.
     */
-  val binaryCompatibleWith: Seq[String] = Seq.empty
+  val binaryCompatibleWith: Seq[String] = Seq("0.1.1")
 
 /** Common settings for every module in the build, published or not.
   *
@@ -156,9 +152,9 @@ trait Codeberg4sPublishModule extends Codeberg4sModule with PublishModule with M
   /** The releases this artifact is checked against by `./mill <module>.mimaReportBinaryIssues`.
     *
     * '''Every module that inherits this trait inherits the claim that each listed version of it exists on Maven
-    * Central.''' That claim is true for the five artifacts released together as `0.1.0`, and it is false for any
+    * Central.''' That claim is true for the five artifacts released together as `0.1.1`, and it is false for any
     * artifact added later: a sixth module first published in, say, `0.3.0` would send MIMA looking for a
-    * `codeberg4s-newthing_3:0.1.0` that was never uploaded, and the check would fail on a download error that says
+    * `codeberg4s-newthing_3:0.1.1` that was never uploaded, and the check would fail on a download error that says
     * nothing about compatibility.
     *
     * A module first published after the versions in [[Publish.binaryCompatibleWith]] therefore overrides this with the
@@ -172,7 +168,7 @@ trait Codeberg4sPublishModule extends Codeberg4sModule with PublishModule with M
     * }}}
     *
     * For the release in which the new module is itself brand new, that override is `Seq.empty` until the release lands,
-    * exactly as the shared list is empty today.
+    * because there is no release of it on Central to compare against yet.
     */
   def mimaPreviousVersions = Task(Publish.binaryCompatibleWith)
 
@@ -216,7 +212,13 @@ object modules extends Module:
     def mvnDeps = Seq(
       mvn"com.github.plokhotnyuk.jsoniter-scala::jsoniter-scala-core:${Versions.jsoniter}"
     )
-    object test extends Codeberg4sTests
+
+    object test extends Codeberg4sTests:
+
+      /** Adds the repository's `spec/` directory to the test classpath, so `WireEnumSpecSuite` can read
+        * `swagger.v1.json` as the oracle for every domain `wireValue`. Test-scoped: no published jar carries the spec.
+        */
+      override def resources = Task.Sources(moduleDir / "resources", moduleDir / os.up / os.up / os.up / "spec")
 
   /** The only module importing sttp. Implements core's `HttpPort`.
     *

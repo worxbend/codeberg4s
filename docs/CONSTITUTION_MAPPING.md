@@ -37,11 +37,10 @@ aspirational, and it distinguishes four things:
 
 ## The three quality tools, in detail
 
-`verify.sh` calls all of them behind an existence test — `scripts/cpd.sh` and
-`scripts/crap.sc` under `--with-slow`, `scripts/mutate.sh` under `--nightly`,
-`scripts/coverage-gate.sc` in the default run — and prints a
-"(absent — skipped)" line when a file is missing. All four scripts now exist,
-but the guard remains, so **read the step output rather than the exit code.**
+`verify.sh` calls all of them — `scripts/cpd.sh` and `scripts/crap.sc` under
+`--with-slow`, `scripts/mutate.sh` under `--nightly`, `scripts/coverage-gate.sc`
+in the default run — and fails the run when one of them is missing, so a
+deleted or renamed checker cannot turn its gate off.
 
 ### PMD CPD — wired, and currently failing
 

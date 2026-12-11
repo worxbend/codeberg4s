@@ -3,7 +3,6 @@ package com.worxbend.codeberg4s.it
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.issues.CreateIssue
 import com.worxbend.codeberg4s.issues.Issue
 import com.worxbend.codeberg4s.issues.IssueQuery
@@ -11,6 +10,8 @@ import com.worxbend.codeberg4s.issues.LifecycleState
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
+import com.worxbend.codeberg4s.paging.PageWalk
+import com.worxbend.codeberg4s.repositories.RepositoryApi
 
 import com.dimafeng.testcontainers.GenericContainer
 import com.dimafeng.testcontainers.munit.TestContainerForAll
@@ -30,10 +31,11 @@ import java.util.concurrent.atomic.AtomicReference
   * them agrees with whatever the fixture author believed. Three beliefs are load-bearing enough to be worth paying a
   * container for:
   *
-  *   - '''the `Link` header exists'''. `docs/HAZARDS.md` §5 measured it on codeberg.org and the pagination driver reads
-  *     `rel="next"` and nothing else. If Forgejo stopped sending it, every stub-driven paging test would still pass and
-  *     every real listing would stop after one page. [[walk]] pages a repository to its end and would hang or truncate
-  *     if the header went away.
+  *   - '''the `Link` header exists'''. `docs/HAZARDS.md` §5 measured it on codeberg.org. Pages follow a two-signal
+  *     rule: `Link` is authoritative when present, and `x-total-count` stands in when it is absent. The fallback means
+  *     a page that reports a next page proves nothing about the header, so the raw-header test reads `Link` directly
+  *     and is what proves it exists; the Page tests prove only what the client reports. [[PageWalk]] then pages the
+  *     repository to its end through the library's own driver.
   *   - '''`Authorization: token …` is the scheme Forgejo accepts'''. The spec calls it `AuthorizationHeaderToken` and
   *     documents the literal word `token`; a stub accepts any header at all. The token this suite issues is only usable
   *     if the transport spells the scheme the way the server expects.
@@ -50,7 +52,8 @@ import java.util.concurrent.atomic.AtomicReference
   *
   * The container, the administrator, the token and the repository are created once for the suite. Tests that create
   * issues therefore accumulate them, so no assertion here may depend on an exact issue count for the repository as a
-  * whole — [[walk]] is written against what the instance reports rather than against a number this file knows.
+  * whole — the [[PageWalk]] test is written against what the instance reports rather than against a number this file
+  * knows.
   */
 final class ForgejoContainerSuite extends IntegrationSuite with TestContainerForAll:
 
@@ -60,11 +63,6 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
   override def munitTimeout: Duration = 10.minutes
 
   private given ExecutionContext = munitExecutionContext
-
-  /** How many pages [[walk]] may fetch before it gives up. Bounded so a missing `rel="next"` truncates rather than
-    * hangs, which reports as a count mismatch and names the defect.
-    */
-  private val PageBudget: Int = 32
 
   /** The bootstrapped instance, or the reason it could not be bootstrapped.
     *
@@ -108,6 +106,7 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
       created <- forgejo.client.issues.create(forgejo.owner, forgejo.repository, command)
       read    <- forgejo.client.issues.get(forgejo.owner, forgejo.repository, created.number)
     yield
+      assertEquals(view(created), view(read), "the create response and the read-back decoded differently")
       assertEquals(read.number.value, created.number.value)
       assertEquals(read.title, "a live issue")
       assertEquals(read.body, Some("filed by the integration suite"))
@@ -115,7 +114,7 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
       assertEquals(read.isPullRequest, false)
       assertEquals(read.author.map(user => user.login.value), Some(ForgejoContainer.Admin.username))
 
-  test("a full page still reports a next one, because the Link header decides and not the item count"):
+  test("a full page reports a next page"):
     val window = PageParams(PageNumber.First, orFail(PageSize.from(2)))
 
     for
@@ -123,16 +122,31 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
       first <- forgejo.client.issues.list(forgejo.owner, forgejo.repository, IssueQuery.Empty, window)
     yield
       assertEquals(first.size, 2, "the instance did not honour limit=2")
-      assertEquals(first.isLast, false, "a full page reported itself as the last one — the Link header was not read")
+      assertEquals(first.isLast, false, "a full page reported itself as the last one")
       assertEquals(first.nextPage.map(page => page.value), Some(2))
       assert(first.totalCount.exists(total => total >= 3), s"x-total-count was ${first.totalCount}")
 
-  test("paging terminates on rel=next disappearing, and sees every issue exactly once"):
+  test("Forgejo sends a Link header with rel=\"next\" on a full first page"):
+    for _ <- fileIssues(Vector("link one", "link two", "link three"))
+    yield
+      val link = ForgejoBootstrap.headerOf(
+        forgejo.baseUri,
+        List("repos", forgejo.owner.value, forgejo.repository.value, "issues"),
+        Map("limit" -> "2", "page" -> "1"),
+        "Link",
+      )
+      link match
+        case Right(Some(value)) => assert(value.contains("rel=\"next\""), s"the Link header had no rel=\"next\": $value")
+        case other => fail(s"expected a Link header, got $other")
+
+  test("PageWalk visits every issue exactly once"):
     val window = PageParams(PageNumber.First, orFail(PageSize.from(2)))
 
     for
       first     <- forgejo.client.issues.list(forgejo.owner, forgejo.repository, IssueQuery.Empty, window)
-      collected <- walk(window, PageBudget, Vector.empty)
+      collected <- PageWalk.all(window)(params =>
+                     forgejo.client.issues.list(forgejo.owner, forgejo.repository, IssueQuery.Empty, params)
+                   )
     yield
       val numbers = collected.map(issue => issue.number.value)
       assertEquals(numbers.distinct.size, numbers.size, "an issue was returned on two different pages")
@@ -141,13 +155,15 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
   // --- failure ---------------------------------------------------------------
 
   test("a repository that does not exist is a 404 both rails agree about"):
-    val missing = orFail(RepoName.from("no-such-repository"))
+    val missing = RepoName("no-such-repository")
 
     for
       raised <- forgejo.client.repos.get(forgejo.owner, missing).failed
       typed  <- forgejo.client.repos.attempt.get(forgejo.owner, missing)
     yield
-      assertEquals(statusOf(typed), 404)
+      val (operation, status, _) = summary(typed.swap.getOrElse(fail("expected a failure")))
+      assertEquals(status, 404)
+      assertEquals(operation, RepositoryApi.GetOperation)
       assertRailsAgree(raised, typed)
 
   // --- helpers ---------------------------------------------------------------
@@ -168,28 +184,21 @@ final class ForgejoContainerSuite extends IntegrationSuite with TestContainerFor
           .create(forgejo.owner, forgejo.repository, orFail(CreateIssue.of(title)))
           .map(issue => created :+ issue)
 
-  /** Follows `rel="next"` to the end of the collection, or until `budget` pages have been read. */
-  private def walk(params: PageParams, budget: Int, seen: Vector[Issue]): Future[Vector[Issue]] =
-    if budget <= 0 then Future.successful(seen)
-    else
-      forgejo.client.issues.list(forgejo.owner, forgejo.repository, IssueQuery.Empty, params).flatMap: page =>
-        page.nextPage match
-          case None       => Future.successful(seen ++ page.items)
-          case Some(next) => walk(params.at(next), budget - 1, seen ++ page.items)
-
   private def assertRailsAgree[A](raised: Throwable, typed: Either[CodebergError, A]): Unit =
     (raised, typed) match
       case (CodebergException(convenience), Left(materialised)) =>
-        assertEquals(statusOf(Left(materialised)), statusOf(Left(convenience)))
+        assertEquals(summary(materialised), summary(convenience))
       case (convenience, materialised)                          =>
         fail(s"the rails disagreed: $convenience versus $materialised")
 
-  private def statusOf[A](result: Either[CodebergError, A]): Int =
-    result match
-      case Left(CodebergError.Api(_, status, _, _)) => status
-      case other                                    => fail(s"expected an Api failure, got $other")
+  /** What makes two failures the same one: operation, status and server message. Request ids and durations are left out
+    * because they differ between two calls.
+    */
+  private def summary(error: CodebergError): (String, Int, Option[String]) =
+    error match
+      case CodebergError.Api(ctx, status, body, _) => (ctx.operation, status, body.message)
+      case other                                   => fail(s"expected an Api failure, got ${other.describe}")
 
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid test input: ${Reasons.invalid(error)}")
+  /** The fields of an issue both the 201 create response and a later GET must agree on; timestamps may differ. */
+  private def view(issue: Issue): (Long, String, Option[String], LifecycleState, Boolean, Option[String]) =
+    (issue.number.value, issue.title, issue.body, issue.state, issue.isPullRequest, issue.author.map(_.login.value))

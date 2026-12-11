@@ -36,9 +36,10 @@ import scala.concurrent.{Await, ExecutionContext, Future}
   * asks for 200 items and stops when a page holds fewer than 200 stops on page one of thirty-two, having read a
   * fraction of the collection and reported success.
   *
-  * [[com.worxbend.codeberg4s.paging.Page.nextPage]] comes from the RFC 5988 `Link` header and from nothing else. It is
-  * the only thing that says whether the collection continues, and `page.isLast` is the same fact spelled the other way.
-  * A page past the end is `200` with an empty array, not a `404`.
+  * [[com.worxbend.codeberg4s.paging.Page.nextPage]] comes from the RFC 5988 `Link` header when it carries a paging
+  * relation, and otherwise is synthesised from the total (`x-total-count`, or the envelope's own count) as page ×
+  * items-served < total. Either way it is the only end-of-collection signal a caller should read, and `page.isLast` is
+  * the same fact spelled the other way. A page past the end is `200` with an empty array, not a `404`.
   *
   * A page's `totalCount` comes from `x-total-count`. Several endpoints omit that header, so `None` means "unknown" and
   * never zero; it is fine for a progress line and wrong as a loop bound.

@@ -41,9 +41,10 @@ import scala.concurrent.{Await, ExecutionContext, Future}
   *   - reading the issue back by [[com.worxbend.codeberg4s.issues.IssueNumber]], the per-repository counter, and not by
   *     `Issue.id`, the instance-wide row identifier no endpoint accepts.
   *
-  * '''A `POST` is not retried.''' Forgejo offers no idempotency keys, so the retry engine only replays safe methods. A
-  * transport failure on the create below may or may not have created an issue; that is the API's nature, not this
-  * library's choice.
+  * '''A `POST` that creates something is never retried.''' Forgejo offers no idempotency keys, so the library replays a
+  * write only where repeating it is harmless (see `com.worxbend.codeberg4s.core.RetryEligibility`), and creating an
+  * issue is not such a call. A transport failure on the create below may or may not have created an issue; that is the
+  * API's nature, not this library's choice.
   */
 object CreatingAnIssue:
 
@@ -102,16 +103,17 @@ object CreatingAnIssue:
   private def present(variable: String): Option[String] =
     sys.env.get(variable).map(value => value.trim).filter(value => value.nonEmpty)
 
-  /** Turns three strings into validated domain values and a command.
+  /** Turns three strings, plus the optional base URI from the environment, into validated domain values and a command.
     *
     * Every smart constructor here returns `Either[ValidationError, _]`, so they compose in one `for`-comprehension and
-    * the first failure short-circuits with a stable field name — `"apiToken"`, `"owner"`, `"repoName"`, `"title"`.
-    * `from` is the right constructor here precisely because these three values come from the environment: the
-    * compile-time form `Owner("forgejo")` only accepts a literal, and handing it a run-time `String` is itself a
+    * the first failure short-circuits with a stable field name — `"apiToken"`, `"owner"`, `"repoName"`, `"baseUri"`,
+    * `"title"`. `from` is the right constructor here precisely because these three values come from the environment:
+    * the compile-time form `Owner("forgejo")` only accepts a literal, and handing it a run-time `String` is itself a
     * compile error.
     *
-    * The optional base URI is folded in afterwards rather than in the comprehension, because "absent" and "invalid" are
-    * different answers and only the second is an error.
+    * The optional base URI is a step of the same comprehension: an absent variable folds to `BaseUri.Codeberg`, and
+    * only an invalid one is a `Left`, because "absent" and "invalid" are different answers and only the second is an
+    * error.
     */
   private def validate(rawToken: String, rawOwner: String, rawRepo: String): Either[ValidationError, Target] =
     for

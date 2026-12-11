@@ -182,21 +182,18 @@ Run it across all five, or one module at a time:
 ./mill modules.domain.mimaReportBinaryIssues
 ```
 
-#### It cannot pass yet, and that is the intended state
+#### The baseline is `0.1.1`
 
-Nothing has been published, so there is no jar to compare against.
-`Publish.binaryCompatibleWith` in `build.mill` is therefore `Seq.empty`, and
-the command stops with the plugin's own message:
+Tags `v0.1.0` and `v0.1.1` both exist, but only `0.1.1` reached Maven
+Central: it is the one version listed in `maven-metadata.xml` for all five
+artifacts (the check in "Verifying the release landed" below). `0.1.0` was
+tagged before signed Central publication was configured and never resolves.
+`Publish.binaryCompatibleWith` in `build.mill` is therefore `Seq("0.1.1")`.
+Never list a version that does not resolve: the command would fail on a
+download error that says nothing about compatibility.
 
-```
-[error] modules.domain.mimaPreviousArtifacts No previous artifacts configured.
-Please override mimaPreviousVersions or mimaPreviousArtifacts.
-```
-
-That is the honest answer to "is this build compatible with nothing?", and it
-costs nothing, because no other task depends on that command. `compile`,
-`test` and `verify.sh` do not reach it, so the empty list cannot fail the
-gate.
+No other task depends on that command. `compile`, `test` and `verify.sh` do
+not reach it, so the list cannot fail the gate.
 
 **It is deliberately not in `verify.sh`.** The check downloads the previous
 artifacts from Maven Central, and the fast gate has to run offline and in
@@ -205,29 +202,29 @@ bottom of this document puts it there, and
 [`.github/workflows/release.yml`](.github/workflows/release.yml) runs it as
 its own step, "Binary compatibility (MIMA)", after `./verify.sh` and before
 anything is signed. That step reads the `binaryCompatibleWith` declaration out
-of `build.mill`; while it is `Seq.empty` the step skips and writes why into the
-run summary, and if the declaration cannot be found at all the step fails
+of `build.mill`; if it is ever `Seq.empty` again (a reset with nothing yet
+published) the step skips and writes why into the run summary, and if the declaration cannot be found at all the step fails
 rather than guess, so renaming the list cannot switch the check off.
 
-#### Turning it on, after `0.1.0` is published
+#### Growing the list after each release
 
-In the follow-up commit that moves `main` on to the next `-SNAPSHOT`, change
-one line in `build.mill`:
+In the follow-up commit that moves `main` on to the next `-SNAPSHOT`, add the
+version just released once it resolves on Central, for example after `0.1.2`:
 
 ```scala
-val binaryCompatibleWith: Seq[String] = Seq("0.1.0")
+val binaryCompatibleWith: Seq[String] = Seq("0.1.1", "0.1.2")
 ```
 
-From then on the list holds every release inside the current compatibility
-window. Under Early SemVer that is every `0.1.x` while the minor is still
-`1`; when a deliberate break bumps the minor to `0.2.0`, the list resets to
+The list holds every published release inside the current compatibility
+window. Under Early SemVer that is every `0.1.x` on Central while the minor
+is still `1`; when a deliberate break bumps the minor to `0.2.0`, the list resets to
 just `0.2.0` and grows again from there.
 
 One trap is worth naming before somebody hits it. Because
 `mimaPreviousVersions` lives on the shared trait, **every module that will
 ever extend that trait inherits the claim that each listed version of it
 exists on Central**. A sixth artifact first published in, say, `0.3.0` would
-send MIMA looking for a `codeberg4s-newthing_3:0.1.0` that was never uploaded,
+send MIMA looking for a `codeberg4s-newthing_3:0.1.1` that was never uploaded,
 and the run would fail on a download error that says nothing at all about
 compatibility. Such a module overrides the list with the releases that really
 exist for it; the scaladoc on `Codeberg4sPublishModule.mimaPreviousVersions`
@@ -358,8 +355,9 @@ git checkout -- build.mill modules/domain/src
 rm -rf ~/.ivy2/local/com.worxbend/codeberg4s-domain_3
 ```
 
-Until `0.1.0` exists on Central, the policy in this section is enforced by
-review. Say so in the pull request when a change touches a public signature.
+MIMA only sees what it compares against `0.1.1`; source compatibility and
+anything it cannot see are still enforced by review. Say so in the pull
+request when a change touches a public signature.
 
 ---
 
@@ -475,14 +473,13 @@ coordinates listed above.
    ./mill modules.__.mimaReportBinaryIssues
    ```
 
-   Skip this one for `0.1.0` only — `Publish.binaryCompatibleWith` is empty
-   until `0.1.0` is on Central, so there is nothing to compare against and the
-   command says so. From `0.1.1` onwards it must be green, or every report it
+   It compares against every version in `Publish.binaryCompatibleWith`
+   (`0.1.1` today — `0.1.0` never reached Central). It must be green, or every report it
    makes must be either a filter written per
    ["The filter, and how to write it"](#the-filter-and-how-to-write-it) or a
    reason to renumber the release. The release workflow runs the same command
-   again before publishing, and skips it with a summary line while the list is
-   empty — so running it here is what lets you fix a report before the tag,
+   again before publishing — so running it here is what lets you fix a report
+   before the tag,
    not the only time it runs.
 
 6. **Prove the artifacts assemble** before asking a public repository to
@@ -637,9 +634,9 @@ Copy this into the release pull request.
 - [ ] `./scripts/site.sh` green — it compiles every documentation snippet
       against the real library, and `./verify.sh` does not cover it
 - [ ] `./mill modules.__.mimaReportBinaryIssues` green, or every report
-      filtered with a reason (not applicable to `0.1.0`) — the release
-      workflow's "Binary compatibility (MIMA)" step runs it again and skips,
-      with a summary line, while `Publish.binaryCompatibleWith` is empty
+      filtered with a reason — the release workflow's "Binary
+      compatibility (MIMA)" step runs it again against
+      `Publish.binaryCompatibleWith`
 - [ ] `./mill modules.__.publishLocal`, then something compiled against it
 - [ ] Public signature changes reviewed against the versioning policy above
 - [ ] Version bump committed on its own, `chore(build): release X.Y.Z`

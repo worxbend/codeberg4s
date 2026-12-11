@@ -16,9 +16,10 @@ import com.worxbend.codeberg4s.{BaseUri, CodebergConfig}
   * litter in someone else's forge.
   *
   * '''Error contract.''' Nothing here fails. [[enabled]] reads an environment variable and answers `false` when it is
-  * absent or holds anything other than `1`; [[auth]] falls back to [[com.worxbend.codeberg4s.auth.Auth.Anonymous]] when
-  * no token is supplied or when the supplied one is not a well-formed token, because a malformed token is not a reason
-  * to fail a suite that is entirely capable of running without one.
+  * absent or holds anything other than `1`, ignoring surrounding whitespace; [[auth]] falls back to
+  * [[com.worxbend.codeberg4s.auth.Auth.Anonymous]] when no token is supplied or when the supplied one is not a
+  * well-formed token, because a malformed token is not a reason to fail a suite that is entirely capable of running
+  * without one.
   */
 object LiveSmoke:
 
@@ -32,9 +33,11 @@ object LiveSmoke:
   val SkipMessage: String =
     s"skipped: set $EnableVariable=1 to run the read-only smoke suite against https://codeberg.org"
 
-  /** Whether the operator asked for the live suite. `false` for any value other than `1`, and for an absent variable. */
+  /** Whether the operator asked for the live suite. `false` for any value other than `1`, ignoring surrounding
+    * whitespace, and for an absent variable.
+    */
   def enabled: Boolean =
-    sys.env.get(EnableVariable).exists(value => value.trim.equalsIgnoreCase("1"))
+    sys.env.get(EnableVariable).exists(value => value.trim.equals("1"))
 
   /** The credentials to use: the operator's token when it is present and well formed, anonymous otherwise. */
   def auth: Auth =

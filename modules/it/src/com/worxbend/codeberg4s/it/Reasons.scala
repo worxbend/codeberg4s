@@ -12,8 +12,8 @@ import scala.util.Try
   * — so bootstrap code reports `Either[String, A]` and a suite renders the `Left` through munit's `fail`.
   *
   * '''Error contract.''' Nothing here throws and nothing here logs. [[attempting]] converts a thrown failure into a
-  * `Left` carrying the exception's message, never its stack trace; [[invalid]] renders a
-  * [[com.worxbend.codeberg4s.ValidationError]], whose `message` is documented never to contain credential material.
+  * `Left` carrying the exception's type and message and those of its causes, never its stack trace; [[invalid]] renders
+  * a [[com.worxbend.codeberg4s.ValidationError]], whose `message` is documented never to contain credential material.
   * Callers must therefore never pass a command line or a request body that carries a password or a token into `what`,
   * because that string reaches the reason and from there a test report.
   */
@@ -29,7 +29,24 @@ object Reasons:
     *   the value, or the reason the attempt failed
     */
   def attempting[A](what: String)(action: => A): Either[String, A] =
-    Try(action).toEither.left.map(failure => s"$what failed: ${failure.getMessage}")
+    Try(action).toEither.left.map(failure => s"$what failed: ${describe(failure)}")
+
+  /** How many links of a cause chain a reason renders; bounds the reason and stops a cyclic chain. */
+  private val MaxCauses: Int = 5
+
+  /** Renders a failure and its causes as `Type: message; caused by Type: message`, without a stack trace.
+    *
+    * The cause chain matters because transport exceptions such as sttp's keep the real reason — a refused connection, a
+    * timeout — in `getCause`, while their own message only names the request.
+    */
+  private def describe(failure: Throwable): String =
+    Iterator
+      .iterate(Option(failure))(_.flatMap(link => Option(link.getCause)))
+      .takeWhile(_.isDefined)
+      .flatten
+      .take(MaxCauses)
+      .map(link => s"${link.getClass.getSimpleName}: ${Option(link.getMessage).getOrElse("(no message)")}")
+      .mkString("; caused by ")
 
   /** Renders a smart constructor's rejection as a reason string. */
   def invalid(error: ValidationError): String =

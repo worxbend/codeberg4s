@@ -1,5 +1,6 @@
 //> using scala 3.8.4
 //> using dep org.scala-lang.modules::scala-xml:2.4.0
+//> using file ScoverageReports.scala
 
 // scripts/coverage-gate.sc — statement/branch coverage thresholds (PLAN.md §6.1).
 //
@@ -11,11 +12,12 @@
 //
 // Usage (this is how verify.sh calls it):
 //
-//   scala-cli run scripts/coverage-gate.sc -- modules.domain modules.core modules.codec
+//   scala-cli run scripts/coverage-gate.sc -- modules.domain modules.core modules.codec modules.transport modules.client
 //
-// Arguments are Mill module selectors ("modules.domain") or bare leaf names
-// ("domain"); both resolve to the same report. Set SCOVERAGE_OUT to point at a
-// different Mill output root (default "out") — used by the script's own tests.
+// With no arguments it gates ScoverageReports.DefaultSelectors (the same five
+// modules). Arguments are Mill module selectors ("modules.domain") or bare leaf
+// names ("domain"); both resolve to the same report. Set SCOVERAGE_OUT to point
+// at a different Mill output root (default "out").
 //
 // The numbers come straight off the report's root element:
 //
@@ -30,10 +32,8 @@
 // missing or unreadable. A missing report is a failure on purpose — a coverage
 // gate that skips silently is a false green.
 
-import scala.util.{Try, Using}
-import scala.xml.{Elem, XML}
-
-import java.nio.file.{Files, Path, Paths}
+import scala.util.Try
+import scala.xml.Elem
 
 /** Coverage floor for one module, in percent. */
 final case class Floor(statement: Double, branch: Double)
@@ -54,21 +54,6 @@ val FloorByModule: Map[String, Floor] = Map(
   "client"    -> Floor(statement = 80.0, branch = 80.0),
 )
 
-val OutRoot: Path = Paths.get(sys.env.getOrElse("SCOVERAGE_OUT", "out"))
-
-/** "modules.domain" -> "domain"; "domain" -> "domain". */
-def leafOf(selector: String): String =
-  selector.split('.').filter(_.nonEmpty).lastOption.getOrElse(selector)
-
-/** "modules.domain" -> out/modules/domain/scoverage/xmlReport.dest/scoverage.xml */
-def reportPath(selector: String): Path =
-  val segments = selector.split('.').filter(_.nonEmpty)
-  segments
-    .foldLeft(OutRoot)(_.resolve(_))
-    .resolve("scoverage")
-    .resolve("xmlReport.dest")
-    .resolve("scoverage.xml")
-
 final case class Measured(
     module: String,
     statementCount: Int,
@@ -88,25 +73,18 @@ def attrInt(root: Elem, name: String): Int =
   root.attribute(name).flatMap(_.headOption).map(_.text.trim).flatMap(t => Try(t.toInt).toOption).getOrElse(0)
 
 def measure(selector: String): Either[String, Measured] =
-  val path = reportPath(selector)
-  if !Files.isRegularFile(path) then
-    Left(
-      s"no scoverage report at $path\n" +
-        s"    run: ./mill $selector.scoverage.xmlReport  (after the test run that produced the measurements)"
-    )
-  else
-    Using(Files.newInputStream(path))(XML.load).toEither.left
-      .map(t => s"could not parse $path: ${t.getMessage}")
-      .map: root =>
-        val leaf            = leafOf(selector)
-        Measured(
-          module            = leaf,
-          statementCount    = attrInt(root, "statement-count"),
-          statementsInvoked = attrInt(root, "statements-invoked"),
-          statementRate     = attrDouble(root, "statement-rate"),
-          branchRate        = attrDouble(root, "branch-rate"),
-          floor             = FloorByModule.getOrElse(leaf, DefaultFloor),
-        )
+  ScoverageReports
+    .load(selector)
+    .map: root =>
+      val leaf            = ScoverageReports.leafOf(selector)
+      Measured(
+        module            = leaf,
+        statementCount    = attrInt(root, "statement-count"),
+        statementsInvoked = attrInt(root, "statements-invoked"),
+        statementRate     = attrDouble(root, "statement-rate"),
+        branchRate        = attrDouble(root, "branch-rate"),
+        floor             = FloorByModule.getOrElse(leaf, DefaultFloor),
+      )
 
 def pct(value: Double): String = f"$value%6.2f%%"
 
@@ -116,7 +94,7 @@ def verdict(value: Double, floor: Double): String =
 // --------------------------------------------------------------------------
 
 val selectors: Seq[String] =
-  if args.nonEmpty then args.toSeq else Seq("modules.domain", "modules.core", "modules.codec")
+  if args.nonEmpty then args.toSeq else ScoverageReports.DefaultSelectors
 
 val results: Seq[(String, Either[String, Measured])] = selectors.map(s => s -> measure(s))
 

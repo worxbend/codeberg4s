@@ -1,10 +1,10 @@
 package com.worxbend.codeberg4s.it
 
+import com.worxbend.codeberg4s.BaseUri
 import com.worxbend.codeberg4s.CodebergClient
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.issues.IssueQuery
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
@@ -34,8 +34,8 @@ import java.util.concurrent.atomic.AtomicReference
   * token, which only widens the rate limit; the suite asserts nothing that needs authentication.
   *
   * Every call below is a `GET` against a repository the suite does not own. Nothing here creates, edits or deletes
-  * anything, and nothing here may ever be changed to. The whole suite costs six requests out of the 2000-per-ten-minute
-  * anonymous budget measured in `docs/HAZARDS.md` §6.
+  * anything, and nothing here may ever be changed to. The whole suite costs seven requests out of the
+  * 2000-per-ten-minute anonymous budget measured in `docs/HAZARDS.md` §6.
   */
 final class CodebergLiveSmokeSuite extends IntegrationSuite:
 
@@ -45,10 +45,10 @@ final class CodebergLiveSmokeSuite extends IntegrationSuite:
   private given ExecutionContext = munitExecutionContext
 
   /** The owner half of the probe target. Public, busy and unlikely to be renamed. */
-  private val Handle: Owner = orFail(Owner.from("forgejo"))
+  private val Handle: Owner = Owner("forgejo")
 
   /** The repository half of the probe target; `forgejo/forgejo` is its own repository's owner and name. */
-  private val Name: RepoName = orFail(RepoName.from("forgejo"))
+  private val Name: RepoName = RepoName("forgejo")
 
   /** The client, built only when the suite is enabled so that a skipped run opens no connection pool at all. */
   private val client: AtomicReference[Option[CodebergClient]] = AtomicReference(None)
@@ -77,7 +77,21 @@ final class CodebergLiveSmokeSuite extends IntegrationSuite:
         assertEquals(repository.slug.value, "forgejo/forgejo")
         assert(repository.htmlUrl.isDefined, "the repository carried no html_url")
 
-  test("a busy listing still sends the Link header the pagination driver reads"):
+  test("codeberg.org sends a Link header with rel=\"next\" on a full first page of a busy listing"):
+    live: _ =>
+      Future:
+        val link = ForgejoBootstrap.headerOf(
+          BaseUri.Codeberg,
+          List("repos", Handle.value, Name.value, "issues"),
+          Map("limit" -> "2", "page" -> "1"),
+          "Link",
+        )
+        link match
+          case Right(Some(value)) =>
+            assert(value.contains("rel=\"next\""), s"the Link header had no rel=\"next\": $value")
+          case other              => fail(s"expected a Link header, got $other")
+
+  test("a busy listing reports a next page and a total"):
     live: codeberg =>
       val window = PageParams(PageNumber.First, orFail(PageSize.from(2)))
 
@@ -97,7 +111,7 @@ final class CodebergLiveSmokeSuite extends IntegrationSuite:
 
   test("a repository that does not exist is a 404 carrying Forgejo's errors array"):
     live: codeberg =>
-      codeberg.repos.attempt.get(orFail(Owner.from("definitely")), orFail(RepoName.from("nonexistent-xyz"))).map:
+      codeberg.repos.attempt.get(Owner("definitely"), RepoName("nonexistent-xyz")).map:
         case Left(CodebergError.Api(_, status, body, _)) =>
           assertEquals(status, 404)
           assert(body.errors.nonEmpty, s"the 404 carried no errors array, only ${body.message}")
@@ -112,8 +126,3 @@ final class CodebergLiveSmokeSuite extends IntegrationSuite:
     client.get() match
       case Some(open) => use(open)
       case None       => fail("the live client was not built even though the suite is enabled")
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid test input: ${Reasons.invalid(error)}")

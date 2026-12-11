@@ -1,9 +1,8 @@
 package com.worxbend.codeberg4s.it
 
 import com.worxbend.codeberg4s.auth.Auth
-import com.worxbend.codeberg4s.paging.PageSize
 import com.worxbend.codeberg4s.retry.RetryPolicy
-import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, UserAgent}
+import com.worxbend.codeberg4s.{BaseUri, CodebergConfig}
 
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
@@ -39,14 +38,9 @@ object IntegrationConfig:
     *   the retry policy, which is the only thing the two suites configure differently
     */
   def forInstance(baseUri: BaseUri, auth: Auth, retry: RetryPolicy): CodebergConfig =
-    CodebergConfig(
-      baseUri              = baseUri,
-      auth                 = auth,
-      retry                = retry,
-      userAgent            = UserAgent.Default,
-      defaultPageSize      = PageSize.Default,
-      connectTimeout       = ConnectTimeout,
-      readTimeout          = ReadTimeout,
-      maxResponseBodyBytes = CodebergConfig.DefaultMaxResponseBodyBytes,
-      maxDownloadBodyBytes = CodebergConfig.DefaultMaxDownloadBodyBytes,
+    CodebergConfig(auth).copy(
+      baseUri        = baseUri,
+      retry          = retry,
+      connectTimeout = ConnectTimeout,
+      readTimeout    = ReadTimeout,
     )

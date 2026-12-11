@@ -1,5 +1,6 @@
 //> using scala 3.8.4
 //> using dep org.scala-lang.modules::scala-xml:2.4.0
+//> using file ScoverageReports.scala
 
 // scripts/crap.sc — CRAP (Change Risk Anti-Patterns) per method, PLAN.md §6.4.
 //
@@ -10,7 +11,7 @@
 //
 // Usage (this is how verify.sh calls it):
 //
-//   scala-cli run scripts/crap.sc                       # domain, core, codec
+//   scala-cli run scripts/crap.sc                       # all five covered modules
 //   scala-cli run scripts/crap.sc -- modules.transport  # explicit selectors
 //
 // Reads the same reports as scripts/coverage-gate.sc:
@@ -46,12 +47,10 @@
 // ---------------------------------------------------------------------------
 //
 // Exit codes: 0 nothing above the limit, 1 at least one method above it,
-// 2 a report was missing or unreadable.
+// 2 a report was missing, unreadable, or held no <method> elements.
 
-import scala.util.{Try, Using}
-import scala.xml.{Elem, Node, XML}
-
-import java.nio.file.{Files, Path, Paths}
+import scala.util.Try
+import scala.xml.Node
 
 /** Fail the build above this. PLAN.md §6.4 and §10. */
 val CrapMax: Double = 30.0
@@ -63,20 +62,6 @@ val ReportFloor: Double = 10.0
 
 /** How many rows to print at most. */
 val MaxRows: Int = 25
-
-val OutRoot: Path = Paths.get(sys.env.getOrElse("SCOVERAGE_OUT", "out"))
-
-def reportPath(selector: String): Path =
-  selector
-    .split('.')
-    .filter(_.nonEmpty)
-    .foldLeft(OutRoot)(_.resolve(_))
-    .resolve("scoverage")
-    .resolve("xmlReport.dest")
-    .resolve("scoverage.xml")
-
-def leafOf(selector: String): String =
-  selector.split('.').filter(_.nonEmpty).lastOption.getOrElse(selector)
 
 def attr(node: Node, name: String): Option[String] =
   node.attribute(name).flatMap(_.headOption).map(_.text.trim)
@@ -103,17 +88,11 @@ def shortName(raw: String): String =
   if parts.length >= 2 then parts.takeRight(2).mkString(".") else raw
 
 def parse(selector: String): Either[String, Seq[MethodMetrics]] =
-  val path = reportPath(selector)
-  if !Files.isRegularFile(path) then
-    Left(
-      s"no scoverage report at $path\n" +
-        s"    run: ./mill $selector.scoverage.xmlReport  (after the test run that produced the measurements)"
-    )
-  else
-    Using(Files.newInputStream(path))(XML.load).toEither.left
-      .map(t => s"could not parse $path: ${t.getMessage}")
-      .map: (root: Elem) =>
-        val module = leafOf(selector)
+  ScoverageReports
+    .load(selector)
+    .flatMap: root =>
+      val module  = ScoverageReports.leafOf(selector)
+      val methods =
         for
           klass  <- root \\ "class"
           method <- klass \ "methods" \ "method"
@@ -132,11 +111,16 @@ def parse(selector: String): Either[String, Seq[MethodMetrics]] =
             invoked    = invoked,
             complexity = math.max(1, branches),
           )
+      if methods.isEmpty then
+        Left(
+          s"${ScoverageReports.reportPath(selector)} contains no <method> elements — the report format may have changed"
+        )
+      else Right(methods)
 
 // --------------------------------------------------------------------------
 
 val selectors: Seq[String] =
-  if args.nonEmpty then args.toSeq else Seq("modules.domain", "modules.core", "modules.codec")
+  if args.nonEmpty then args.toSeq else ScoverageReports.DefaultSelectors
 
 val parsed  = selectors.map(s => s -> parse(s))
 val missing = parsed.collect { case (s, Left(err)) => s -> err }

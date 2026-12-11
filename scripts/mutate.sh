@@ -79,7 +79,7 @@ while [[ $# -gt 0 ]]; do
     --command-runner) mode=command-runner; shift ;;
     --mill-plugin) mode=mill-plugin; shift ;;
     --module) modules+=("$2"); shift 2 ;;
-    -h|--help) sed -n '3,60p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 0 ;;
     *) echo "mutate.sh: unknown option '$1'" >&2; exit 2 ;;
   esac
 done

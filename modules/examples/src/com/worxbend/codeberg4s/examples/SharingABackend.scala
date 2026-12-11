@@ -72,7 +72,7 @@ object SharingABackend:
 
     // Two clients, one pool. They differ in configuration, not in transport.
     val codeberg: CodebergClient         = CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous), backend)
-    val mirrored: Option[CodebergClient] = selfHosted.map: uri =>
+    val mirrored: Option[CodebergClient] = selfHosted().map: uri =>
       CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous).copy(baseUri = uri), backend)
 
     try
@@ -103,7 +103,7 @@ object SharingABackend:
     * An absent variable and an unparseable one are different answers: the first is "no second client, carry on", the
     * second is a mistake worth naming. `BaseUri.from` reports it on the `"baseUri"` field.
     */
-  private def selfHosted: Option[BaseUri] =
+  private def selfHosted(): Option[BaseUri] =
     sys.env.get(BaseUriVariable) match
       case None      => None
       case Some(raw) =>

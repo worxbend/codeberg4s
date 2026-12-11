@@ -40,8 +40,8 @@ import scala.concurrent.{Await, ExecutionContext, Future}
   *
   * ==Nothing here can leak a credential==
   *
-  * A [[com.worxbend.codeberg4s.CallContext]] carries the redacted URI — the transport redacts before the context is
-  * built, and nothing downstream re-derives a URI from the configuration — and a
+  * A [[com.worxbend.codeberg4s.CallContext]] carries the redacted URI — the client's request pipeline redacts it before
+  * the context is built, and nothing downstream re-derives a URI from the configuration — and a
   * [[com.worxbend.codeberg4s.CodebergError]] renders through `describe`, which is built only from that context and from
   * server-supplied text. An implementation therefore cannot leak a token by logging what it is handed.
   */

@@ -33,14 +33,15 @@ cd "$(dirname "$0")"
 
 readonly MILL="./mill"
 
+# The published library modules, in dependency order. Every per-module list
+# below is derived from this one, so a new module is added here once.
+# modules.it and modules.examples are absent on purpose: neither is published.
+readonly LIBRARY_MODULES=(domain core codec transport client)
+
 # Unit-test modules. modules.it is absent on purpose.
-readonly UNIT_MODULES=(
-  modules.domain.test
-  modules.core.test
-  modules.codec.test
-  modules.transport.test
-  modules.client.test
-)
+unit_modules=()
+for module in "${LIBRARY_MODULES[@]}"; do unit_modules+=("modules.$module.test"); done
+readonly UNIT_MODULES=("${unit_modules[@]}")
 
 # Coverage-measured modules. modules.it is absent on purpose: it needs Docker
 # or the live network, so it is never part of any verify.sh mode.
@@ -57,13 +58,16 @@ readonly UNIT_MODULES=(
 # at 4196/4766 (88.04% statement, 100.00% branch). Both clear 80/80 as they
 # stand, so no floor had to be lowered to admit them, and the worst CRAP over
 # the two new modules was 11.0 against a limit of 30.
-readonly COVERED_MODULES=(
-  modules.domain
-  modules.core
-  modules.codec
-  modules.transport
-  modules.client
-)
+covered_modules=()
+for module in "${LIBRARY_MODULES[@]}"; do covered_modules+=("modules.$module"); done
+readonly COVERED_MODULES=("${covered_modules[@]}")
+
+# Every production source tree. modules/it and modules/examples are absent on
+# purpose: neither is published, and the boundary rules are about what ships.
+production_src=()
+for module in "${LIBRARY_MODULES[@]}"; do production_src+=("modules/$module/src"); done
+readonly PRODUCTION_SRC=("${production_src[@]}")
+unset unit_modules covered_modules production_src module
 
 # Recorded duplication, not a tolerated threshold.
 #
@@ -174,6 +178,88 @@ fail() {
   exit 1
 }
 
+# Usage: chain_targets ARRAY FLAG
+#
+# Fills the caller's ARRAY with the Mill chain for UNIT_MODULES, FLAG after each
+# target. Two things here are load-bearing and were both got wrong once.
+#
+# Mill needs `+` between targets. Writing them space-separated instead makes
+# Mill read the later ones as test-NAME FILTERS for the first module, so every
+# suite reports "1 ignored, 0 total" and the run still exits 0. That is a
+# false-green gate, so the separator is load-bearing and the executed-count
+# assertions exist to make sure a future edit cannot reintroduce it.
+#
+# FLAG is repeated per module rather than written once at the end: Mill scopes
+# the arguments after a target to THAT target only, so a single trailing
+# `--exclude-tags=Property` reached the last module in the chain and no other.
+# Every earlier module then ran its ScalaCheck suites inside the routine gate —
+# slow, and precisely the separation docs/CONSTITUTION_MAPPING.md requires. The
+# --properties mode got the same thing wrong in the opposite direction.
+chain_targets() {
+  local -n chain="$1"
+  local flag="$2" target
+  chain=()
+  for target in "${UNIT_MODULES[@]}"; do
+    [[ ${#chain[@]} -eq 0 ]] || chain+=("+")
+    chain+=("$target" "$flag")
+  done
+}
+
+# Usage: run_logged LOG COMMAND...
+#
+# Runs COMMAND with its output shown and written to LOG, ANSI-stripped, and
+# returns COMMAND's own exit status. Three things here were got wrong once.
+#
+# PIPESTATUS, not $?: with `cmd | tee`, $? is tee's status, which is always 0.
+# The pipeline would have reported success for a failing suite.
+#
+# The ANSI strip: Mill colours its output even when piped, so a failing suite
+# prints "finished: \e[91m3 failed\e[39m". A count that matched a bare digit
+# skipped exactly the suites that failed — undercounting the total AND reading
+# zero failures. Strip first, then count.
+#
+# `set +e` around the pipeline, as the CPD step does: pipefail is on for the
+# whole script, so under `set -e` a failing Mill run ended the script from
+# inside the pipeline — before PIPESTATUS was read and before the "FAILED at
+# step N" line or any count could be printed. (An earlier `set +o pipefail`
+# after the pipeline also switched pipefail off for the rest of the script;
+# nothing toggles it now.)
+run_logged() {
+  local log="$1" status
+  shift
+  set +e
+  "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee "$log"
+  status=${PIPESTATUS[0]}
+  set -e
+  return "$status"
+}
+
+# The test-log parsers. Each grep tolerates "no match" (exit 1) and nothing
+# else: under pipefail and `set -e` a bare `$(grep … | awk …)` that matched
+# nothing ended the script silently, so the zero-count and floor diagnostics
+# that exist for exactly that case could never print. An unreadable log
+# (exit 2) still fails.
+
+# Usage: sum_failed LOG — total failed tests over every suite line, 0 if none.
+sum_failed() {
+  { grep -oE 'finished: [0-9]+ failed' "$1" || [[ $? -eq 1 ]]; } |
+    awk '{ sum += $2 } END { print sum + 0 }'
+}
+
+# Usage: sum_executed LOG — total tests over every suite line, 0 if none.
+sum_executed() {
+  { grep -oE 'finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$1" || [[ $? -eq 1 ]]; } |
+    awk '{ sum += $6 } END { print sum + 0 }'
+}
+
+# Usage: props_suites_ran LOG — the *Props suites with a non-zero total, one per
+# line, empty if none. An excluded suite still reports a line with a total of
+# zero, so a non-zero total is a property suite that actually executed.
+props_suites_ran() {
+  { grep -oE 'Test run [A-Za-z0-9_.]*Props finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$1" || [[ $? -eq 1 ]]; } |
+    awk '$(NF - 1) != 0 { print $3 }' | sort -u
+}
+
 # ---------------------------------------------------------------------------
 if $properties; then
   # The mirror image of the routine gate: every unit module, `Property` and
@@ -184,32 +270,12 @@ if $properties; then
   # `./verify.sh` costs on every commit.
   announce "Property suites (the Property tag only)"
 
-  # --include-tags is repeated per module for the same reason --exclude-tags is
-  # below: Mill scopes the arguments after a target to THAT target only, so a
-  # single trailing flag reaches the last module in the chain and no other. Got
-  # wrong once already, in the opposite direction.
   property_targets=()
-  for target in "${UNIT_MODULES[@]}"; do
-    [[ ${#property_targets[@]} -eq 0 ]] || property_targets+=("+")
-    property_targets+=("$target" --include-tags=Property)
-  done
-
+  chain_targets property_targets --include-tags=Property
   property_log="$work_dir/properties.log"
-  # `set +e` around the pipeline, as the CPD step does. pipefail is on for the
-  # whole script, so under `set -e` a failing Mill run ended the script from
-  # inside the pipeline — before PIPESTATUS was read, before the "FAILED at
-  # step N" line, and before any count below could be printed. (The previous
-  # `set +o pipefail` after the pipeline also switched pipefail off for the
-  # rest of the script; nothing toggles it now.)
-  set +e
-  "$MILL" "${property_targets[@]}" 2>&1 |
-    sed 's/\x1b\[[0-9;]*m//g' | tee "$property_log"
-  property_status=${PIPESTATUS[0]}
-  set -e
-  [[ "$property_status" -eq 0 ]] || fail "property suites"
+  run_logged "$property_log" "$MILL" "${property_targets[@]}" || fail "property suites"
 
-  property_failed=$(grep -oE 'finished: [0-9]+ failed' "$property_log" |
-    awk '{ sum += $2 } END { print sum + 0 }')
+  property_failed=$(sum_failed "$property_log")
   [[ "$property_failed" -eq 0 ]] || fail "$property_failed properties failed"
 
   # A run that executed nothing exits 0 and prints only "ignored" lines, so the
@@ -217,10 +283,8 @@ if $properties; then
   # routine gate read backwards: there a *Props suite with a non-zero total
   # meant the exclusion had failed, here a *Props suite with a non-zero total is
   # the only evidence that the inclusion worked.
-  property_executed=$(grep -oE 'finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$property_log" |
-    awk '{ sum += $6 } END { print sum + 0 }')
-  props_ran=$(grep -oE 'Test run [A-Za-z0-9_.]*Props finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$property_log" |
-    awk '$(NF - 1) != 0 { print $3 }' | sort -u)
+  property_executed=$(sum_executed "$property_log")
+  props_ran=$(props_suites_ran "$property_log")
   if [[ "$property_executed" -eq 0 || -z "$props_ran" ]]; then
     printf '\033[31m  the property run executed %s test(s) and no *Props suite reported one.\033[0m\n' \
       "$property_executed" >&2
@@ -285,53 +349,17 @@ announce "Compile — warnings are errors"
 
 # ---------------------------------------------------------------------------
 announce "Unit tests (excluding the Property tag and modules/it)"
-# Mill needs `+` between targets. Writing them space-separated instead makes
-# Mill read the later ones as test-NAME FILTERS for the first module, so every
-# suite reports "1 ignored, 0 total" and the run still exits 0. That is a
-# false-green gate, so the separator is load-bearing and the assertion below
-# exists to make sure a future edit cannot reintroduce it.
-#
-# --exclude-tags is repeated per module for the same reason it is not written
-# once at the end: Mill scopes the arguments after a target to THAT target only,
-# so a single trailing `--exclude-tags=Property` reached the last module in the
-# chain and no other. Every earlier module then ran its ScalaCheck suites inside
-# the routine gate — slow, and precisely the separation docs/CONSTITUTION_MAPPING.md
-# requires. The check after the run asserts the exclusion actually took effect.
 test_targets=()
-for target in "${UNIT_MODULES[@]}"; do
-  [[ ${#test_targets[@]} -eq 0 ]] || test_targets+=("+")
-  test_targets+=("$target" --exclude-tags=Property)
-done
-
+chain_targets test_targets --exclude-tags=Property
 test_log="$work_dir/tests.log"
-# Two things here are load-bearing and were both got wrong once.
-#
-# PIPESTATUS, not $?: with `cmd | tee`, $? is tee's status, which is always 0.
-# The pipeline would have reported success for a failing suite.
-#
-# The ANSI strip: Mill colours its output even when piped, so a failing suite
-# prints "finished: \e[91m3 failed\e[39m". A count that matched a bare digit
-# skipped exactly the suites that failed — undercounting the total AND reading
-# zero failures. Strip first, then count.
-#
-# And `set +e` around the pipeline, as the CPD step does: pipefail is on for the
-# whole script, so under `set -e` a failing Mill run ended the script from
-# inside the pipeline — before PIPESTATUS was read and before the "FAILED at
-# step N" line or any count below could be printed. Got wrong once as well.
 test_started="$work_dir/tests.started"
 touch "$test_started"
-set +e
-"$MILL" "${test_targets[@]}" 2>&1 |
-  sed 's/\x1b\[[0-9;]*m//g' | tee "$test_log"
-test_status=${PIPESTATUS[0]}
-set -e
-[[ "$test_status" -eq 0 ]] || fail "unit tests"
+run_logged "$test_log" "$MILL" "${test_targets[@]}" || fail "unit tests"
 
-failed=$(grep -oE 'finished: [0-9]+ failed' "$test_log" | awk '{ sum += $2 } END { print sum + 0 }')
+failed=$(sum_failed "$test_log")
 [[ "$failed" -eq 0 ]] || fail "$failed unit tests failed"
 
-executed=$(grep -oE 'finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$test_log" |
-  awk '{ sum += $6 } END { print sum + 0 }')
+executed=$(sum_executed "$test_log")
 # The floor catches a run that executed almost nothing — a mis-scoped filter, a
 # broken discovery, a chain that Mill read as name filters — not a target to
 # grow towards. It sat at 100 against a suite thirty-six times that size, which
@@ -368,12 +396,10 @@ for target in "${UNIT_MODULES[@]}"; do
   printf '    %-24s %5s tests\n' "$target" "$module_total"
 done
 
-# An excluded suite still reports a line, with everything ignored and a total of
-# zero. So a `*Props` suite with a non-zero total is a property suite that ran
-# inside the routine gate — which is what a mis-scoped --exclude-tags looks like
-# from the outside, and it is silent otherwise because the properties pass.
-leaked=$(grep -oE 'Test run [A-Za-z0-9_.]*Props finished: [0-9]+ failed, [0-9]+ ignored, [0-9]+ total' "$test_log" |
-  awk '$(NF - 1) != 0 { print $3 }' | sort -u)
+# A `*Props` suite that executed is a property suite that ran inside the
+# routine gate — which is what a mis-scoped --exclude-tags looks like from the
+# outside, and it is silent otherwise because the properties pass.
+leaked=$(props_suites_ran "$test_log")
 if [[ -n "$leaked" ]]; then
   printf '\033[31m  property suites ran inside the unit gate:\033[0m\n' >&2
   printf '    %s\n' "$leaked" >&2
@@ -511,16 +537,6 @@ readonly FORBIDDEN_JSON='com\.github\.plokhotnyuk|upickle|ujson|io\.circe|play\.
 readonly FORBIDDEN_CONCURRENT='scala\.concurrent\.(\{[^}]*\b(Future|ExecutionContext|Await|Promise|blocking)\b|\{[^}]*$|[*_]|(Future|ExecutionContext|Await|Promise|blocking)\b)'
 readonly FORBIDDEN_IN_DOMAIN_AND_CORE="^import (sttp|$FORBIDDEN_JSON)|$FORBIDDEN_CONCURRENT"
 
-# Every production source tree. modules/it and modules/examples are absent on
-# purpose: neither is published, and the rules below are about what ships.
-readonly PRODUCTION_SRC=(
-  modules/domain/src
-  modules/core/src
-  modules/codec/src
-  modules/transport/src
-  modules/client/src
-)
-
 boundary_self_test
 
 boundaries_ok=true
@@ -607,12 +623,9 @@ announce "Coverage"
 for module in "${COVERED_MODULES[@]}"; do
   "$MILL" "${module}.scoverage.xmlReport" || fail "coverage report for $module"
 done
-if [[ -f scripts/coverage-gate.sc ]]; then
-  scala-cli run scripts/coverage-gate.sc --server=false -- "${COVERED_MODULES[@]}" ||
-    fail "coverage thresholds"
-else
-  echo "  (scripts/coverage-gate.sc absent — thresholds not enforced yet)"
-fi
+[[ -f scripts/coverage-gate.sc ]] || fail "scripts/coverage-gate.sc is missing — the coverage gate cannot run"
+scala-cli run scripts/coverage-gate.sc --server=false -- "${COVERED_MODULES[@]}" ||
+  fail "coverage thresholds"
 
 # ---------------------------------------------------------------------------
 if $with_slow; then
@@ -626,64 +639,61 @@ if $with_slow; then
   # could not run at all — offline on a first run, say. Neither may be reported
   # as clean code, which is why they are separated from "found duplication".
   announce "Duplication (PMD CPD)"
-  if [[ -x scripts/cpd.sh ]]; then
-    cpd_log="$work_dir/cpd.log"
-    set +e
+  [[ -x scripts/cpd.sh ]] || fail "scripts/cpd.sh is missing or not executable — the duplication gate cannot run"
+  cpd_log="$work_dir/cpd.log"
+  set +e
+  # The knobs are pinned because CPD_BASELINE_GROUPS is a count at 40 tokens,
+  # text format, default PMD; an inherited CPD_FORMAT=xml would count 0 groups.
+  env -u PMD_VERSION -u PMD_SHA256 CPD_MIN_TOKENS=40 CPD_FORMAT=text \
     scripts/cpd.sh --report >"$cpd_log" 2>&1
-    cpd_status=$?
-    set -e
-    case "$cpd_status" in
-      0) ;; # report mode: duplication does not fail here, the baseline below decides
-      1) cat "$cpd_log"; fail "PMD CPD could not tokenise some sources — a file it cannot parse is a file it cannot check" ;;
-      *) cat "$cpd_log"; fail "PMD CPD could not run (see above) — this is not a clean result" ;;
-    esac
+  cpd_status=$?
+  set -e
+  case "$cpd_status" in
+    0) ;; # report mode: duplication does not fail here, the baseline below decides
+    1) cat "$cpd_log"; fail "PMD CPD could not tokenise some sources — a file it cannot parse is a file it cannot check" ;;
+    *) cat "$cpd_log"; fail "PMD CPD could not run (see above) — this is not a clean result" ;;
+  esac
 
-    cpd_groups=$(grep -c '^Found a ' "$cpd_log" || true)
-    printf '  %s duplication group(s) at %s+ tokens · baseline %s\n' \
-      "$cpd_groups" "${CPD_MIN_TOKENS:-40}" "$CPD_BASELINE_GROUPS"
+  cpd_groups=$(grep -c '^Found a ' "$cpd_log" || true)
+  printf '  %s duplication group(s) at 40+ tokens · baseline %s\n' \
+    "$cpd_groups" "$CPD_BASELINE_GROUPS"
 
-    if [[ "$cpd_groups" -gt "$CPD_BASELINE_GROUPS" ]]; then
-      cat "$cpd_log"
-      printf '\n\033[31m  duplication rose from %s group(s) to %s.\033[0m\n' \
-        "$CPD_BASELINE_GROUPS" "$cpd_groups" >&2
-      printf '  Deduplicate what this change added, or — if the increase is genuinely\n' >&2
-      printf '  the cost of something better — raise CPD_BASELINE_GROUPS in this script\n' >&2
-      printf '  in the same commit and say why in the message. Do not raise\n' >&2
-      printf '  CPD_MIN_TOKENS; that hides the finding rather than recording it.\n' >&2
-      fail "duplication above the recorded baseline"
-    fi
+  if [[ "$cpd_groups" -gt "$CPD_BASELINE_GROUPS" ]]; then
+    cat "$cpd_log"
+    printf '\n\033[31m  duplication rose from %s group(s) to %s.\033[0m\n' \
+      "$CPD_BASELINE_GROUPS" "$cpd_groups" >&2
+    printf '  Deduplicate what this change added, or — if the increase is genuinely\n' >&2
+    printf '  the cost of something better — raise CPD_BASELINE_GROUPS in this script\n' >&2
+    printf '  in the same commit and say why in the message. Do not raise\n' >&2
+    printf '  CPD_MIN_TOKENS; that hides the finding rather than recording it.\n' >&2
+    fail "duplication above the recorded baseline"
+  fi
 
-    if [[ "$cpd_groups" -lt "$CPD_BASELINE_GROUPS" ]]; then
-      printf '\033[32m  duplication fell below the baseline (%s < %s).\033[0m\n' \
-        "$cpd_groups" "$CPD_BASELINE_GROUPS"
-      printf '  Lower CPD_BASELINE_GROUPS in verify.sh to %s so the ground gained is held.\n' \
-        "$cpd_groups"
-    elif [[ "$cpd_groups" -gt 0 ]]; then
-      printf '\033[33m  %s known duplication group(s) — tracked debt, not a clean result.\033[0m\n' \
-        "$cpd_groups"
-      printf '  docs/LEDGER.md § "Helpers awaiting promotion" names the ones with owners.\n'
-      printf '  Run scripts/cpd.sh --report to see them all.\n'
-    fi
-  else
-    echo "  (scripts/cpd.sh absent — skipped)"
+  if [[ "$cpd_groups" -lt "$CPD_BASELINE_GROUPS" ]]; then
+    printf '\033[32m  duplication fell below the baseline (%s < %s).\033[0m\n' \
+      "$cpd_groups" "$CPD_BASELINE_GROUPS"
+    printf '  Lower CPD_BASELINE_GROUPS in verify.sh to %s so the ground gained is held.\n' \
+      "$cpd_groups"
+  elif [[ "$cpd_groups" -gt 0 ]]; then
+    printf '\033[33m  %s known duplication group(s) — tracked debt, not a clean result.\033[0m\n' \
+      "$cpd_groups"
+    printf '  docs/LEDGER.md § "Helpers awaiting promotion" names the ones with owners.\n'
+    printf '  Run scripts/cpd.sh --report to see them all.\n'
   fi
 
   # crap.sc reads the same scoverage XML the coverage step produced, so it is
   # given the same module list rather than its own default.
   announce "CRAP (coverage-weighted complexity)"
-  if [[ -f scripts/crap.sc ]]; then
-    set +e
-    scala-cli run scripts/crap.sc --server=false -- "${COVERED_MODULES[@]}"
-    crap_status=$?
-    set -e
-    case "$crap_status" in
-      0) ;;
-      1) fail "CRAP above 30 for at least one method" ;;
-      *) fail "CRAP could not run — a scoverage report was missing or unreadable" ;;
-    esac
-  else
-    echo "  (scripts/crap.sc absent — skipped)"
-  fi
+  [[ -f scripts/crap.sc ]] || fail "scripts/crap.sc is missing — the CRAP gate cannot run"
+  set +e
+  scala-cli run scripts/crap.sc --server=false -- "${COVERED_MODULES[@]}"
+  crap_status=$?
+  set -e
+  case "$crap_status" in
+    0) ;;
+    1) fail "CRAP above 30 for at least one method" ;;
+    *) fail "CRAP could not run — a scoverage report was missing or unreadable" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------------------
@@ -694,11 +704,8 @@ if $nightly; then
   # nothing. See the header of that script for what has and has not been
   # verified about Stryker4s on this build.
   announce "Mutation testing (Stryker4s)"
-  if [[ -x scripts/mutate.sh ]]; then
-    scripts/mutate.sh || fail "mutation testing did not produce a passing score (see above)"
-  else
-    echo "  (scripts/mutate.sh absent — skipped)"
-  fi
+  [[ -x scripts/mutate.sh ]] || fail "scripts/mutate.sh is missing or not executable — the mutation gate cannot run"
+  scripts/mutate.sh || fail "mutation testing did not produce a passing score (see above)"
 fi
 
 printf '\n\033[32m✓ verify.sh passed in %ds\033[0m\n' "$(($(date +%s) - start_time))"

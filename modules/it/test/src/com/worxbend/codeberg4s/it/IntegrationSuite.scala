@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.it
 
+import com.worxbend.codeberg4s.ValidationError
+
 import munit.FunSuite
 
 /** The tag every suite in `modules/it` carries.
@@ -30,3 +32,9 @@ trait IntegrationSuite extends FunSuite:
   /** Every test this suite declares, each carrying [[Integration.Tag]] in addition to its own tags. */
   override def munitTests(): Seq[Test] =
     super.munitTests().map(one => one.tag(Integration.Tag))
+
+  /** Unwraps a validated test input, failing the test with the rendered reason when the input is invalid. */
+  protected def orFail[A](result: Either[ValidationError, A]): A =
+    result match
+      case Right(value) => value
+      case Left(error)  => fail(s"invalid test input: ${Reasons.invalid(error)}")

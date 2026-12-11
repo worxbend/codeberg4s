@@ -4,15 +4,18 @@ import com.worxbend.codeberg4s.BaseUri
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 
-import sttp.client4.{DefaultSyncBackend, Request, Response, SyncBackend, asStringAlways, basicRequest}
+import sttp.client4.{DefaultSyncBackend, Request, Response, asStringAlways, basicRequest}
 import sttp.model.{HeaderNames, MediaType, Uri}
 
-/** The few calls that put a freshly started Forgejo into a state worth testing against.
+import scala.util.Using
+
+/** The few calls that put a freshly started Forgejo into a state worth testing against, plus one raw header probe the
+  * client cannot express, because a [[com.worxbend.codeberg4s.paging.Page]] does not expose response headers.
   *
   * Everything here is deliberately outside [[com.worxbend.codeberg4s.CodebergClient]]. Issuing an access token and
-  * creating a repository are not endpoints this library publishes, so they cannot be driven through the client — and
-  * driving setup through the code under test would make a broken client look like a broken fixture. These two calls
-  * therefore go out over a bare sttp backend, and the client is only ever used for the assertions.
+  * creating a repository go out over a bare sttp backend even though the client publishes both, because driving setup
+  * through the code under test would make a broken client look like a broken fixture. The client is only ever used for
+  * the assertions.
   *
   * '''Error contract.''' Every method returns `Either[String, A]` and neither throws nor logs. A `Left` means the
   * instance could not be prepared and carries a short reason: a transport failure, a non-2xx status together with a
@@ -124,6 +127,36 @@ object ForgejoBootstrap:
       _        <- expectSuccess(response, s"creating the repository `$name`")
     yield ()
 
+  /** Reads one response header of an anonymous `GET`, bypassing the client so the raw header is what gets checked.
+    *
+    * The client folds the `Link` header and `x-total-count` into one decision, so a page that reports a next page
+    * cannot say which signal produced it. This probe can.
+    *
+    * '''Failures.''' `Left` when the request could not be sent or when the instance answered a non-2xx status. A
+    * successful response without the header is `Right(None)`.
+    *
+    * @param baseUri
+    *   the API root of the instance, `…/api/v1`
+    * @param segments
+    *   the path below the API root, one element per segment
+    * @param query
+    *   the query parameters to send
+    * @param header
+    *   the header to read, matched case-insensitively
+    */
+  def headerOf(
+      baseUri: BaseUri,
+      segments: List[String],
+      query: Map[String, String],
+      header: String,
+  ): Either[String, Option[String]] =
+    for
+      target   <- endpoint(baseUri, segments)
+      request   = basicRequest.get(target.addParams(query)).response(asStringAlways)
+      response <- send(request)
+      _        <- expectSuccess(response, s"reading the `$header` header of ${segments.mkString("/")}")
+    yield response.header(header)
+
   /** Joins path segments onto the configured API root.
     *
     * [[com.worxbend.codeberg4s.BaseUri]] has already validated the scheme and the authority, so a `Left` here means
@@ -138,13 +171,13 @@ object ForgejoBootstrap:
 
   /** Sends one request on a backend owned by this call and closed before it returns.
     *
-    * A backend per request is wasteful and deliberate: bootstrap is two requests long, and a connection pool that
-    * outlived them would be one more thing for a suite to own and forget to close.
+    * A backend per request is wasteful and deliberate: bootstrap is two requests long and the probe one, and a
+    * connection pool that outlived them would be one more thing for a suite to own and forget to close.
     */
   private def send[A](request: Request[A]): Either[String, Response[A]] =
-    val backend: SyncBackend = DefaultSyncBackend()
-    try Reasons.attempting("sending the bootstrap request")(request.send(backend))
-    finally backend.close()
+    Reasons.attempting("sending the bootstrap request")(Using.resource(DefaultSyncBackend())(backend =>
+      request.send(backend)
+    ))
 
   /** Accepts any 2xx and turns anything else into a reason carrying a bounded snippet of the body. */
   private def expectSuccess(response: Response[String], what: String): Either[String, Unit] =
@@ -154,7 +187,7 @@ object ForgejoBootstrap:
   /** Reads one string field out of a JSON object body, failing rather than guessing when it is absent. */
   private def stringField(body: String, name: String): Either[String, String] =
     for
-      json   <- Reasons.attempting("parsing the response body as JSON")(Json.parse(body))
-      fields <- json.toOption.flatMap(_.objOpt).map(_.toMap).toRight("the response body was not a JSON object")
+      json   <- Json.parse(body).left.map(failure => s"parsing the response body as JSON failed: ${failure.message}")
+      fields <- json.objOpt.map(_.toMap).toRight("the response body was not a JSON object")
       value  <- fields.get(name).flatMap(entry => entry.strOpt).toRight(s"the response body carried no string `$name`")
     yield value

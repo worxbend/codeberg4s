@@ -35,8 +35,9 @@ object HelloCodeberg:
 
   /** How long the program is willing to block on one call.
     *
-    * Generous compared with `CodebergConfig`'s own 30 s read timeout, because a call may be retried up to three times
-    * under [[com.worxbend.codeberg4s.retry.RetryPolicy.Default]] and this bound has to cover all of them.
+    * Generous compared with `CodebergConfig`'s own 30 s read timeout, because a call may be attempted up to three times
+    * under [[com.worxbend.codeberg4s.retry.RetryPolicy.Default]] (the first try plus two retries), and this bound has
+    * to cover all of them.
     */
   private val AwaitLimit: FiniteDuration = 2.minutes
 
