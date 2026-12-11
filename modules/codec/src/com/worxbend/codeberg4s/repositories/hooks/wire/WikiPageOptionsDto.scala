@@ -22,8 +22,8 @@ private[codeberg4s] object WikiPageOptionsDto:
   /** The wire key a page's title is sent under. */
   val TitleKey: String = "title"
 
-  /** The wire key a page's base64 content is sent under. */
-  val ContentKey: String = "content_base64"
+  /** The wire key a page's base64 content is sent under; the same key [[WikiPageDto]] reads it back from. */
+  val ContentKey: String = WikiPageDto.ContentKey
 
   /** The wire key the commit message is sent under. */
   val MessageKey: String = "message"

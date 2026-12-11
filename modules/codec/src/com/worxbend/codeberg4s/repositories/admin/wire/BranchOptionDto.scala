@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.repositories.admin.{CreateBranch, RenameBranch}
 /** Forgejo's `CreateBranchRepoOption` and `UpdateBranchRepoOption` request models — the bodies of
   * `POST /repos/{owner}/{repo}/branches` and `PATCH /repos/{owner}/{repo}/branches/{branch}`.
   *
-  * One object for two models because both are a branch name and nothing else, and rule 4 of
+  * One object for two models because both name a branch (the create also takes an optional starting ref), and rule 4 of
   * [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is written exactly once. Note that the two
   * spell the name differently — `new_branch_name` on the create and `name` on the update — which is exactly the sort of
   * detail that goes wrong when it is written in two files.

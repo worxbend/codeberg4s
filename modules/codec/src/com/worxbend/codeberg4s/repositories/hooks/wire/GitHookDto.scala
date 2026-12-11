@@ -46,5 +46,5 @@ object GitHookDto:
     GitHookDto(
       name     = fields.text("name"),
       isActive = fields.boolean("is_active"),
-      content  = fields.rawText("content"),
+      content  = fields.rawText(HookOptionDto.ContentKey),
     )

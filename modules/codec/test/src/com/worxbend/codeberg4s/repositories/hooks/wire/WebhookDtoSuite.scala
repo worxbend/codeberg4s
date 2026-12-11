@@ -62,6 +62,28 @@ final class WebhookDtoSuite extends FunSuite:
     assert(!hook.toString.contains("abc123"), s"an authorization header reached the webhook model: $hook")
     assertEquals(hook.configuration.valueOf(HookConfig.AuthorizationHeaderKey), None)
 
+  test("an echoed credential cannot reach the public DTO or its generated toString"):
+    val dto = decodeHook(
+      """{"id":1,"config":{"url":"https://bot:tok@ci.example/x","secret":"hunter2","authorization_header":"Bearer abc123"}}"""
+    )
+
+    assertEquals(dto.config.get(HookConfig.SecretKey), None)
+    assertEquals(dto.config.get(HookConfig.AuthorizationHeaderKey), None)
+    assertEquals(dto.config.get(HookConfig.UrlKey), None)
+    Vector("hunter2", "abc123", "tok@").foreach: credential =>
+      assert(!dto.toString.contains(credential), s"'$credential' reached the webhook DTO: $dto")
+
+  test("a plain config survives the read-time filter and converts as before"):
+    val dto = decodeHook("""{"id":1,"config":{"url":"https://ci.example/x","content_type":"json"}}""")
+
+    assertEquals(
+      dto.config,
+      Map(HookConfig.UrlKey -> "https://ci.example/x", HookConfig.ContentTypeKey -> "json"),
+    )
+    val hook = domainHook("""{"id":1,"config":{"url":"https://ci.example/x","content_type":"json"}}""")
+    assertEquals(hook.configuration.url, Some("https://ci.example/x"))
+    assertEquals(hook.configuration.contentType, Some(HookContentType.Json))
+
   test("a top-level content_type fills in when the config omits one"):
     val hook = domainHook("""{"id":1,"content_type":"form","config":{"url":"https://ci.example"}}""")
 

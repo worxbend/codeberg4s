@@ -70,7 +70,8 @@ object WikiCommitDto:
   * '''Derived from `spec/swagger.v1.json`, not from a capture'''; see [[WebhookDto]].
   *
   * `content_base64` is the only property the spec annotates as base64, which is why it alone becomes a
-  * [[com.worxbend.codeberg4s.repositories.FileContent]] while `sidebar` and `footer` are carried through verbatim — see
+  * [[com.worxbend.codeberg4s.repositories.FileContent]] while `sidebar` and `footer` are not decoded — a blank (empty
+  * or whitespace-only) value is reported as absent, any other is returned as sent — see
   * [[com.worxbend.codeberg4s.repositories.hooks.WikiPage]] for that argument in full.
   */
 final case class WikiPageDto(

@@ -128,6 +128,28 @@ final class AccessRequestsSuite extends FunSuite:
 
     assertEquals(EditBranchProtectionOptionDto.render(command), """{"apply_to_admins":false}""")
 
+  test("each switch is sent under its own spec key, so no two switches can trade places"):
+    val switches: Vector[(String, (BranchProtectionSettings, Boolean) => BranchProtectionSettings)] = Vector(
+      "enable_push"                       -> (_.pushing(_)),
+      "enable_push_whitelist"             -> (_.pushWhitelisting(_)),
+      "push_whitelist_deploy_keys"        -> (_.pushWhitelistingDeployKeys(_)),
+      "enable_merge_whitelist"            -> (_.mergeWhitelisting(_)),
+      "enable_status_check"               -> (_.statusChecking(_)),
+      "enable_approvals_whitelist"        -> (_.approvalWhitelisting(_)),
+      "block_on_rejected_reviews"         -> (_.blockingOnRejectedReviews(_)),
+      "block_on_official_review_requests" -> (_.blockingOnOfficialReviewRequests(_)),
+      "block_on_outdated_branch"          -> (_.blockingOnOutdatedBranch(_)),
+      "dismiss_stale_approvals"           -> (_.dismissingStaleApprovals(_)),
+      "ignore_stale_approvals"            -> (_.ignoringStaleApprovals(_)),
+      "require_signed_commits"            -> (_.requiringSignedCommits(_)),
+      "apply_to_admins"                   -> (_.applyingToAdmins(_)),
+    )
+
+    switches.foreach: (key, set) =>
+      val command = EditBranchProtection.of(set(BranchProtectionSettings.Unchanged, true))
+
+      assertEquals(EditBranchProtectionOptionDto.render(command), s"""{"$key":true}""", clue(key))
+
   test("an edit that empties a whitelist sends an empty array, not nothing"):
     val command = EditBranchProtection.of(BranchProtectionSettings.Unchanged.pushWhitelistedTo(Vector.empty))
 
@@ -245,7 +267,9 @@ final class AccessRequestsSuite extends FunSuite:
 
   // --- fixtures the tests render -------------------------------------------
 
-  /** Every one of the twenty-three shared tunables, each stated with a value distinguishable from its neighbours. */
+  /** Every one of the twenty-three shared tunables, stated. The thirteen switches are all `true`, so they cannot tell
+    * one switch's key from another's; the one-switch-at-a-time edit test pins where each one lands.
+    */
   private val EverySetting: BranchProtectionSettings = BranchProtectionSettings.Unchanged
     .pushing(true)
     .pushWhitelisting(true)

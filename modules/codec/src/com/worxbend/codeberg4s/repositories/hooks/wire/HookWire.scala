@@ -21,10 +21,10 @@ private[hooks] object HookWire:
 
   /** The object at `name` read as a flat map of strings.
     *
-    * Entries whose value is not a JSON string are dropped rather than rendered, because the only two objects read this
-    * way — a hook's `config` on the way in and on the way out — are declared `additionalProperties: {type: string}` in
-    * `spec/swagger.v1.json`. A non-string there is an instance doing something the contract does not describe, and
-    * guessing a rendering for it would put a value in the map that no caller could act on.
+    * Entries whose value is not a JSON string are dropped rather than rendered, because the one object read this way, a
+    * webhook's `config`, is declared `additionalProperties: {type: string}` in `spec/swagger.v1.json`. A non-string
+    * there is an instance doing something the contract does not describe, and guessing a rendering for it would put a
+    * value in the map that no caller could act on.
     *
     * Answers an empty map when the key is absent, `null`, or not an object; see [[JsonFields]].
     */

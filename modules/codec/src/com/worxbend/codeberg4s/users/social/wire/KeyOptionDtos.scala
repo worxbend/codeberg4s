@@ -28,11 +28,19 @@ private[codeberg4s] object CreateKeyOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateSshKey): String =
+    render(command.title, command.key, command.isReadOnly)
+
+  /** Renders a `CreateKeyOption` body from its three properties, all always present.
+    *
+    * The one renderer of this model: `POST /repos/{owner}/{repo}/keys` sends the same body through it; see
+    * [[com.worxbend.codeberg4s.repositories.access.wire.CreateKeyOptionDto]].
+    */
+  private[codeberg4s] def render(title: String, key: String, readOnly: Boolean): String =
     Json.render(
       JsonValue.Obj(
-        TitleKey    -> JsonValue.Str(command.title),
-        KeyKey      -> JsonValue.Str(command.key),
-        ReadOnlyKey -> JsonValue.Bool(command.isReadOnly),
+        TitleKey    -> JsonValue.Str(title),
+        KeyKey      -> JsonValue.Str(key),
+        ReadOnlyKey -> JsonValue.Bool(readOnly),
       )
     )
 

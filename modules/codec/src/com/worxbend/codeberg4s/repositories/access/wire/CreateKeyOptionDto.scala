@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.access.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.repositories.access.CreateDeployKey
+import com.worxbend.codeberg4s.users.social.wire.CreateKeyOptionDto as SharedCreateKeyOption
 
 /** Forgejo's `CreateKeyOption` request model — the body of `POST /repos/{owner}/{repo}/keys`.
   *
@@ -19,15 +19,15 @@ import com.worxbend.codeberg4s.repositories.access.CreateDeployKey
   *
   * The key material is public and is rendered in the clear, because that is what it is; see
   * [[com.worxbend.codeberg4s.repositories.access.DeployKey]].
+  *
+  * ==One renderer, two endpoints==
+  *
+  * `POST /user/keys` takes the same model, so the body is rendered by
+  * [[com.worxbend.codeberg4s.users.social.wire.CreateKeyOptionDto]] and this object only adapts the command to it, per
+  * rule 1 of [[com.worxbend.codeberg4s.codec.WireConventions]].
   */
 private[codeberg4s] object CreateKeyOptionDto:
 
-  /** Renders `command` as the JSON body to `POST`. */
+  /** Renders `command` as the JSON body to `POST`, through the one `CreateKeyOption` renderer the user-key group owns. */
   def render(command: CreateDeployKey): String =
-    Json.render(
-      JsonValue.Obj(
-        DeployKeyWire.Title    -> JsonValue.Str(command.title),
-        DeployKeyWire.Key      -> JsonValue.Str(command.key),
-        DeployKeyWire.ReadOnly -> JsonValue.Bool(command.isReadOnly),
-      )
-    )
+    SharedCreateKeyOption.render(command.title, command.key, command.isReadOnly)

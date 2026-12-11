@@ -16,8 +16,9 @@ import com.worxbend.codeberg4s.repositories.FileContent
   * nobody reads should not pay for a decode.
   *
   * '''[[sidebar]] and [[footer]] are not.''' The spec declares both as bare strings and says nothing about their
-  * encoding, so they are handed back exactly as the instance sent them rather than being guessed at. If your instance
-  * base64-encodes them too, decode them yourself; this library will not assert an encoding the spec does not state.
+  * encoding, so they are not decoded: a blank (empty or whitespace-only) value is reported as absent, and any other
+  * value is returned as the instance sent it rather than being guessed at. If your instance base64-encodes them too,
+  * decode them yourself; this library will not assert an encoding the spec does not state.
   *
   * @param title
   *   the page's title, which is required: a page that cannot be named cannot be fetched again or edited
@@ -25,7 +26,7 @@ import com.worxbend.codeberg4s.repositories.FileContent
   *   the page body. Absent when the payload carried no `content_base64` — a genuinely empty page arrives as an empty
   *   base64 string, which is `Some` of empty content and not `None`
   * @param sidebar
-  *   the wiki's `_Sidebar` page as this response reported it, verbatim; see the note above
+  *   the wiki's `_Sidebar` page as this response reported it, not decoded and absent when blank; see the note above
   * @param footer
   *   the wiki's `_Footer` page, on the same terms as [[sidebar]]
   * @param htmlUrl

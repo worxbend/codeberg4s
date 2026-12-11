@@ -23,7 +23,8 @@ import com.worxbend.codeberg4s.repositories.ReleaseAsset
   *   the `browser_download_url` key
   * @param assetType
   *   the `type` key, renamed because `type` is a Scala keyword. Every asset in `golden/repository/releases-list.json`
-  *   reports `attachment`, and the domain model drops the field rather than carry a constant
+  *   reports `attachment`, but the spec also allows `external`; the value is kept verbatim here, and the domain model
+  *   drops it
   */
 final case class ReleaseAssetDto(
     id: Option[Long],

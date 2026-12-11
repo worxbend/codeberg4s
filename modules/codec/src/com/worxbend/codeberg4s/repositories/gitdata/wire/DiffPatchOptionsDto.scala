@@ -1,9 +1,9 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.repositories.admin.wire.FileOptionsDto
+import com.worxbend.codeberg4s.repositories.admin.{CommitDates, CommitIdentity}
 import com.worxbend.codeberg4s.repositories.gitdata.{ApplyDiffPatch, GitAuthor}
-
-import java.time.Instant
 
 /** Forgejo's `UpdateFileOptions` request model, as `POST /repos/{owner}/{repo}/diffpatch` consumes it.
   *
@@ -19,7 +19,10 @@ import java.time.Instant
   * diffpatch route wants base64. `from_path` is not emitted at all: it names the single file a rename moved, which a
   * patch spanning several files cannot answer, and the spec's own description ties it to the file-editing routes.
   *
-  * `dates` is nested, matching Forgejo's `CommitDateOptions`, and appears only when the caller supplied both halves.
+  * Every key, the `author`/`committer` identity objects and the nested `dates` object (Forgejo's `CommitDateOptions`)
+  * are rendered by [[com.worxbend.codeberg4s.repositories.admin.wire.FileOptionsDto]], which owns those spellings;
+  * `dates` is still emitted only when the caller supplied both halves, because
+  * [[com.worxbend.codeberg4s.repositories.gitdata.ApplyDiffPatch.dated]] is the only way to set either.
   */
 private[codeberg4s] object DiffPatchOptionsDto:
 
@@ -29,27 +32,21 @@ private[codeberg4s] object DiffPatchOptionsDto:
 
   private def fields(command: ApplyDiffPatch): List[(String, JsonValue)] =
     List(
-      Some("content" -> JsonValue.Str(command.content)),
-      command.sha.map(value      => "sha" -> JsonValue.Str(value)),
-      command.branch.map(target  => "branch" -> JsonValue.Str(target.value)),
-      command.newBranch.map(name => "new_branch" -> JsonValue.Str(name.value)),
-      command.message.map(text   => "message" -> JsonValue.Str(text)),
-      command.author.map(who     => "author" -> person(who)),
-      command.committer.map(who  => "committer" -> person(who)),
-      dates(command.authorDate, command.committerDate),
-      Option.when(command.signoff)("signoff"                                    -> JsonValue.Bool(true)),
-      Option.when(command.forceOverwriteNewBranch)("force_overwrite_new_branch" -> JsonValue.Bool(true)),
+      Some(FileOptionsDto.ContentKey -> JsonValue.Str(command.content)),
+      command.sha.map(value      => FileOptionsDto.ShaKey -> JsonValue.Str(value)),
+      command.branch.map(target  => FileOptionsDto.BranchKey -> JsonValue.Str(target.value)),
+      command.newBranch.map(name => FileOptionsDto.NewBranchKey -> JsonValue.Str(name.value)),
+      command.message.map(text   => FileOptionsDto.MessageKey -> JsonValue.Str(text)),
+      command.author.map(who     => FileOptionsDto.AuthorKey -> person(who)),
+      command.committer.map(who  => FileOptionsDto.CommitterKey -> person(who)),
+      command.authorDate
+        .zip(command.committerDate)
+        .flatMap((author, committer) => FileOptionsDto.dates(CommitDates(Some(author), Some(committer))))
+        .map(FileOptionsDto.DatesKey -> _),
+      Option.when(command.signoff)(FileOptionsDto.SignoffKey -> JsonValue.Bool(true)),
+      Option.when(command.forceOverwriteNewBranch)(FileOptionsDto.ForceOverwriteNewBranchKey -> JsonValue.Bool(true)),
     ).flatten
 
+  /** Adapts the diffpatch route's required-both identity to the shared renderer. */
   private def person(who: GitAuthor): JsonValue =
-    JsonValue.Obj("name" -> JsonValue.Str(who.name), "email" -> JsonValue.Str(who.email))
-
-  /** The `dates` object, present only when both halves are, because
-    * [[com.worxbend.codeberg4s.repositories.gitdata.ApplyDiffPatch.dated]] is the only way to set either.
-    */
-  private def dates(authored: Option[Instant], committed: Option[Instant]): Option[(String, JsonValue)] =
-    authored.zip(committed).map: (author, committer) =>
-      "dates" -> JsonValue.Obj(
-        "author"    -> JsonValue.Str(Timestamps.render(author)),
-        "committer" -> JsonValue.Str(Timestamps.render(committer)),
-      )
+    FileOptionsDto.identityOf(CommitIdentity(Some(who.name), Some(who.email)))

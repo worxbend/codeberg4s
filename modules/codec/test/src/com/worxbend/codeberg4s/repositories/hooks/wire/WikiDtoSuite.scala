@@ -34,6 +34,12 @@ final class WikiDtoSuite extends FunSuite:
     assertEquals(page.sidebar, Some("* [Home](Home)"))
     assertEquals(page.footer, Some("CC-BY"))
 
+  test("a blank sidebar or footer is absent, whether whitespace-only or empty"):
+    val page = domainPage("""{"title":"Home","sidebar":"  ","footer":""}""")
+
+    assertEquals(page.sidebar, None)
+    assertEquals(page.footer, None)
+
   test("a page whose content is empty base64 has content, which is not the same as having none"):
     assertEquals(domainPage("""{"title":"Home","content_base64":""}""").content.flatMap(_.text), Some(""))
 

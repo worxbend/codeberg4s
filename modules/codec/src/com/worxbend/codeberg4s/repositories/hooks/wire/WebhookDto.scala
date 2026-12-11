@@ -22,7 +22,9 @@ import com.worxbend.codeberg4s.repositories.hooks.{HookConfig, HookId, HookType,
   * deliberately has no field for it: a field that existed would be a value that could reach a log, a
   * [[com.worxbend.codeberg4s.CodebergError]] or a generated `toString`. Adding one "for completeness" is a
   * review-blocking defect. The same goes for anything an instance sends under `secret`, which
-  * [[com.worxbend.codeberg4s.repositories.hooks.HookConfig.from]] drops before a config value exists. See
+  * [[com.worxbend.codeberg4s.repositories.hooks.HookConfig.from]] drops before a config value exists. [[fromFields]]
+  * filters the `config` map through that same rule at read time, so a `secret`, an `authorization_header` or a `url`
+  * carrying user information never reaches [[config]] or this class's generated `toString`. See
   * [[com.worxbend.codeberg4s.repositories.hooks.HookSecret]] for the discipline both follow.
   *
   * `metadata` is not read either, for a different reason: the spec declares the property with no type whatsoever, so
@@ -83,13 +85,13 @@ object WebhookDto:
   def fromFields(fields: JsonFields): WebhookDto =
     WebhookDto(
       id           = fields.number("id"),
-      hookType     = fields.text("type"),
-      config       = HookWire.stringMap(fields, "config"),
+      hookType     = fields.text(HookOptionDto.TypeKey),
+      config       = HookConfig.from(HookWire.stringMap(fields, HookOptionDto.ConfigKey)).entries,
       contentType  = fields.text("content_type"),
-      events       = fields.texts("events"),
+      events       = fields.texts(HookOptionDto.EventsKey),
       url          = fields.text("url"),
-      branchFilter = fields.text("branch_filter"),
-      active       = fields.boolean("active"),
+      branchFilter = fields.text(HookOptionDto.BranchFilterKey),
+      active       = fields.boolean(HookOptionDto.ActiveKey),
       createdAt    = fields.text("created_at"),
       updatedAt    = fields.text("updated_at"),
     )

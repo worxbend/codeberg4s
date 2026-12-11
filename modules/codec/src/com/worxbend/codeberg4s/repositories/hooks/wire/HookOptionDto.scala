@@ -1,13 +1,14 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditGitHook, EditHook, HookConfig, HookEvent, HookSecret}
 
 /** Forgejo's `CreateHookOption`, `EditHookOption` and `EditGitHookOption` request models.
   *
-  * One object for three models because they share their vocabulary — `config`, `events`, `branch_filter`, `active`,
+  * `CreateHookOption` and `EditHookOption` share their vocabulary — `config`, `events`, `branch_filter`, `active`,
   * `authorization_header` — and rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is
-  * written exactly once. An object rather than a case class, for the reason
+  * written exactly once. `EditGitHookOption`, whose only property is `content`, lives here as the third request body of
+  * the same hook group. An object rather than a case class, for the reason
   * [[com.worxbend.codeberg4s.issues.wire.CreateIssueOptionDto]] gives: a request model is a rendering, not a value
   * anyone holds.
   *
@@ -113,5 +114,5 @@ private[codeberg4s] object HookOptionDto:
     JsonValue.Obj.from(stated ++ signing)
 
   /** The `events` array: each subscription's wire spelling, in the caller's order. */
-  private def events(subscriptions: Vector[HookEvent]): JsonValue.Arr =
-    JsonValue.Arr.from(subscriptions.map(event => JsonValue.Str(event.wireValue)))
+  private def events(subscriptions: Vector[HookEvent]): JsonValue =
+    WireValues.strings(subscriptions.map(_.wireValue))

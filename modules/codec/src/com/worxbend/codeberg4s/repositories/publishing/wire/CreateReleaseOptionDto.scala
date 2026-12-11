@@ -17,17 +17,38 @@ import com.worxbend.codeberg4s.repositories.publishing.CreateRelease
   */
 private[codeberg4s] object CreateReleaseOptionDto:
 
+  /** The wire key the release's tag is sent under; shared with [[EditReleaseOptionDto]]. */
+  val TagNameKey: String = "tag_name"
+
+  /** The wire key the commit-ish a new tag points at is sent under. */
+  val TargetCommitishKey: String = "target_commitish"
+
+  /** The wire key the release title is sent under. */
+  val NameKey: String = "name"
+
+  /** The wire key the release notes are sent under. */
+  val BodyKey: String = "body"
+
+  /** The wire key the draft flag is sent under. */
+  val DraftKey: String = "draft"
+
+  /** The wire key the prerelease flag is sent under. */
+  val PrereleaseKey: String = "prerelease"
+
+  /** The wire key the hide-archive-links flag is sent under. */
+  val HideArchiveLinksKey: String = "hide_archive_links"
+
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateRelease): String =
     Json.render(JsonValue.Obj.from(fields(command)))
 
   private def fields(command: CreateRelease): List[(String, JsonValue)] =
     List(
-      Some("tag_name" -> JsonValue.Str(command.tagName.value)),
-      command.target.map(commitish => "target_commitish" -> JsonValue.Str(commitish)),
-      command.name.map(title       => "name" -> JsonValue.Str(title)),
-      command.body.map(notes       => "body" -> JsonValue.Str(notes)),
-      Option.when(command.isDraft)("draft"                        -> JsonValue.Bool(true)),
-      Option.when(command.isPrerelease)("prerelease"              -> JsonValue.Bool(true)),
-      Option.when(command.hidesArchiveLinks)("hide_archive_links" -> JsonValue.Bool(true)),
+      Some(TagNameKey -> JsonValue.Str(command.tagName.value)),
+      command.target.map(commitish => TargetCommitishKey -> JsonValue.Str(commitish)),
+      command.name.map(title       => NameKey -> JsonValue.Str(title)),
+      command.body.map(notes       => BodyKey -> JsonValue.Str(notes)),
+      Option.when(command.isDraft)(DraftKey                      -> JsonValue.Bool(true)),
+      Option.when(command.isPrerelease)(PrereleaseKey            -> JsonValue.Bool(true)),
+      Option.when(command.hidesArchiveLinks)(HideArchiveLinksKey -> JsonValue.Bool(true)),
     ).flatten

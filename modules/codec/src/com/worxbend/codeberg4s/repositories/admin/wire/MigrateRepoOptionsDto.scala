@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.{CreatePushMirror, MigrateRepository, RemoteAuth, TransferRepository}
 
 /** Forgejo's `MigrateRepoOptions` request model — the body of `POST /repos/migrate`.
@@ -51,9 +51,9 @@ private[codeberg4s] object MigrateRepoOptionsDto:
     * The returned string contains any credential in the clear, because that is what has to reach the instance. It is
     * consumed immediately by the request builder and is never logged, never stored and never put in a failure.
     *
-    * The two required properties and the six content flags are always emitted; everything else only when set. The flags
-    * are unconditional so that a migration states what it wants copied rather than depending on the instance's
-    * defaults.
+    * The two required properties and all nine `Boolean` flags (`private`, `mirror`, `lfs` and the six content flags)
+    * are always emitted; everything else only when set. The flags are unconditional so that a migration states what it
+    * wants copied rather than depending on the instance's defaults.
     */
   def render(command: MigrateRepository): String =
     Json.render(JsonValue.Obj.from(fields(command)))
@@ -109,7 +109,7 @@ private[codeberg4s] object TransferRepoOptionDto:
     List(
       Some(NewOwnerKey -> JsonValue.Str(command.newOwner.value)),
       Option.when(command.teamIds.nonEmpty)(
-        TeamIdsKey     -> JsonValue.Arr.from(command.teamIds.map(team => JsonValue.Num(team.value)))
+        TeamIdsKey     -> WireValues.identifiers(command.teamIds.map(_.value))
       ),
     ).flatten
 

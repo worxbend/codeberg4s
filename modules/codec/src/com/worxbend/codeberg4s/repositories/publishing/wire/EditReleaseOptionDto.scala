@@ -2,6 +2,15 @@ package com.worxbend.codeberg4s.repositories.publishing.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.repositories.publishing.EditRelease
+import com.worxbend.codeberg4s.repositories.publishing.wire.CreateReleaseOptionDto.{
+  BodyKey,
+  DraftKey,
+  HideArchiveLinksKey,
+  NameKey,
+  PrereleaseKey,
+  TagNameKey,
+  TargetCommitishKey
+}
 
 /** Forgejo's `EditReleaseOption` request model — the body of `PATCH /repos/{owner}/{repo}/releases/{id}`.
   *
@@ -25,11 +34,11 @@ private[codeberg4s] object EditReleaseOptionDto:
 
   private def fields(command: EditRelease): List[(String, JsonValue)] =
     List(
-      command.tagName.map(tag            => "tag_name" -> JsonValue.Str(tag.value)),
-      command.target.map(commitish       => "target_commitish" -> JsonValue.Str(commitish)),
-      command.name.map(title             => "name" -> JsonValue.Str(title)),
-      command.body.map(notes             => "body" -> JsonValue.Str(notes)),
-      command.isDraft.map(flag           => "draft" -> JsonValue.Bool(flag)),
-      command.isPrerelease.map(flag      => "prerelease" -> JsonValue.Bool(flag)),
-      command.hidesArchiveLinks.map(flag => "hide_archive_links" -> JsonValue.Bool(flag)),
+      command.tagName.map(tag            => TagNameKey -> JsonValue.Str(tag.value)),
+      command.target.map(commitish       => TargetCommitishKey -> JsonValue.Str(commitish)),
+      command.name.map(title             => NameKey -> JsonValue.Str(title)),
+      command.body.map(notes             => BodyKey -> JsonValue.Str(notes)),
+      command.isDraft.map(flag           => DraftKey -> JsonValue.Bool(flag)),
+      command.isPrerelease.map(flag      => PrereleaseKey -> JsonValue.Bool(flag)),
+      command.hidesArchiveLinks.map(flag => HideArchiveLinksKey -> JsonValue.Bool(flag)),
     ).flatten

@@ -27,8 +27,10 @@ private[codeberg4s] object RepositoryQueries:
     * they behave with a `false`, so sending three explicit falsehoods would add nothing but noise to the query string;
     * see [[com.worxbend.codeberg4s.repositories.RepositorySearchQuery]].
     *
-    * '''The four three-valued filters emit whichever `Boolean` the caller chose''', including `false` — `is_private`,
-    * `template` and `archived` each mean "only the others" when false, which is a request that has no other spelling.
+    * '''The three three-valued filters and `private` emit whichever `Boolean` the caller chose''', including `false`.
+    * `is_private`, `template` and `archived` each mean "only the others" when false, which is a request that has no
+    * other spelling; `private=false` excludes the private repositories the instance would include by default, see
+    * [[com.worxbend.codeberg4s.repositories.RepositorySearchQuery.includePrivate]].
     */
   def search(query: RepositorySearchQuery, params: PageParams): List[(String, String)] =
     List(

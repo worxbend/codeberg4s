@@ -11,6 +11,8 @@ import com.worxbend.codeberg4s.repositories.access.TagProtection
 
 import munit.FunSuite
 
+import java.time.Instant
+
 /** Decoding the four response shapes this group receives.
   *
   * '''Payloads written by hand from `spec/swagger.v1.json`, not captured'''; see [[BranchProtectionDto]] for the
@@ -51,6 +53,11 @@ final class AccessResponsesSuite extends FunSuite:
     assertEquals(dto.applyToAdmins, Some(true))
     assertEquals(dto.createdAt, Some("2026-07-30T21:14:15+02:00"))
     assertEquals(dto.updatedAt, Some("2026-07-31T09:02:00+02:00"))
+
+  test("a populated branch protection converts every field to its own domain field"):
+    List(true, false).foreach(on =>
+      assertEquals(branch(AccessResponsesSuite.distinctBranchBody(on)), AccessResponsesSuite.distinctBranchRule(on))
+    )
 
   test("the approvals whitelist is read from the singular key, which is the one Forgejo sends"):
     assertEquals(
@@ -121,6 +128,12 @@ final class AccessResponsesSuite extends FunSuite:
     assertEquals(dto.whitelistTeams, Vector("release"))
     assertEquals(dto.createdAt, Some("2026-07-30T21:14:15+02:00"))
     assertEquals(dto.updatedAt, Some("2026-07-31T09:02:00+02:00"))
+
+  test("a populated tag protection keeps the user and team whitelists apart"):
+    val rule = tag(AccessResponsesSuite.TagBody)
+
+    assertEquals(rule.whitelistUsernames, Vector("alice"))
+    assertEquals(rule.whitelistTeams, Vector("release"))
 
   test("JSON null and an absent key decode identically for every tag protection field"):
     assertEquals(decodeTag(AccessResponsesSuite.NullTagBody), decodeTag("""{"id":17,"name_pattern":"v*"}"""))
@@ -317,6 +330,74 @@ object AccessResponsesSuite:
       |  "created_at": "2026-07-30T21:14:15+02:00",
       |  "updated_at": "2026-07-31T09:02:00+02:00"
       |}""".stripMargin
+
+  /** A branch protection in which no two fields can be swapped unnoticed: every array and text holds its own value, and
+    * the flags alternate in declaration order, starting from `on`. The one exception is the block triple, set
+    * `on`/`!on`/`!on`, so rejected reviews and outdated branch differ. Converting it once with each `on` also catches a
+    * flag hard-coded to either value.
+    */
+  def distinctBranchBody(on: Boolean): String =
+    s"""{
+       |  "rule_name": "main",
+       |  "branch_name": "legacy-main",
+       |  "enable_push": $on,
+       |  "enable_push_whitelist": ${!on},
+       |  "push_whitelist_usernames": ["pu"],
+       |  "push_whitelist_teams": ["pt"],
+       |  "push_whitelist_deploy_keys": $on,
+       |  "enable_merge_whitelist": ${!on},
+       |  "merge_whitelist_usernames": ["mu"],
+       |  "merge_whitelist_teams": ["mt"],
+       |  "enable_status_check": $on,
+       |  "status_check_contexts": ["ci"],
+       |  "required_approvals": 3,
+       |  "enable_approvals_whitelist": ${!on},
+       |  "approvals_whitelist_username": ["au"],
+       |  "approvals_whitelist_teams": ["at"],
+       |  "block_on_rejected_reviews": $on,
+       |  "block_on_official_review_requests": ${!on},
+       |  "block_on_outdated_branch": ${!on},
+       |  "dismiss_stale_approvals": $on,
+       |  "ignore_stale_approvals": ${!on},
+       |  "require_signed_commits": $on,
+       |  "protected_file_patterns": "go.mod",
+       |  "unprotected_file_patterns": "docs",
+       |  "apply_to_admins": ${!on},
+       |  "created_at": "2026-07-30T19:14:15Z",
+       |  "updated_at": "2026-07-31T07:02:00Z"
+       |}""".stripMargin
+
+  /** The domain value [[distinctBranchBody]] must convert to. */
+  def distinctBranchRule(on: Boolean): BranchProtection =
+    BranchProtection(
+      ruleName                      = "main",
+      legacyBranchName              = Some("legacy-main"),
+      enablePush                    = on,
+      enablePushWhitelist           = !on,
+      pushWhitelistUsernames        = Vector("pu"),
+      pushWhitelistTeams            = Vector("pt"),
+      pushWhitelistDeployKeys       = on,
+      enableMergeWhitelist          = !on,
+      mergeWhitelistUsernames       = Vector("mu"),
+      mergeWhitelistTeams           = Vector("mt"),
+      enableStatusCheck             = on,
+      statusCheckContexts           = Vector("ci"),
+      requiredApprovals             = 3L,
+      enableApprovalsWhitelist      = !on,
+      approvalsWhitelistUsernames   = Vector("au"),
+      approvalsWhitelistTeams       = Vector("at"),
+      blockOnRejectedReviews        = on,
+      blockOnOfficialReviewRequests = !on,
+      blockOnOutdatedBranch         = !on,
+      dismissStaleApprovals         = on,
+      ignoreStaleApprovals          = !on,
+      requireSignedCommits          = on,
+      protectedFilePatterns         = Some("go.mod"),
+      unprotectedFilePatterns       = Some("docs"),
+      applyToAdmins                 = !on,
+      createdAt                     = Some(Instant.parse("2026-07-30T19:14:15Z")),
+      updatedAt                     = Some(Instant.parse("2026-07-31T07:02:00Z")),
+    )
 
   /** Every property present and `null`, except the one the domain requires. */
   val NullBranchBody: String =

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{ArrayElements, Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.hooks.RepositoryFlag
 
@@ -38,4 +38,4 @@ private[codeberg4s] object RepositoryFlagWire:
     * [[com.worxbend.codeberg4s.repositories.hooks.RepositoryFlagApi.deleteAll]] reaches, spelled as a replacement.
     */
   def renderReplace(flags: Vector[RepositoryFlag]): String =
-    Json.render(JsonValue.Obj(FlagsKey -> JsonValue.Arr.from(flags.map(flag => JsonValue.Str(flag.value)))))
+    Json.render(JsonValue.Obj(FlagsKey -> WireValues.strings(flags.map(_.value))))

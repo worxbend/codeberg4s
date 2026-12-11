@@ -12,9 +12,9 @@ import com.worxbend.codeberg4s.repositories.admin.LanguageBreakdown
   *
   * ==Why the keys are not filtered==
   *
-  * Every key is kept, whatever its value looked like on the wire: a value that is not a number is dropped rather than
-  * failing the whole response, exactly as [[com.worxbend.codeberg4s.codec.JsonFields.number]] does for a named field. A
-  * repository whose analysis has not run answers `{}`, which is a success carrying
+  * No key is filtered by name, but a key whose value is not an integer that fits a `Long` is dropped with its value
+  * rather than failing the whole response, exactly as [[com.worxbend.codeberg4s.codec.JsonFields.number]] does for a
+  * named field. A repository whose analysis has not run answers `{}`, which is a success carrying
   * [[com.worxbend.codeberg4s.repositories.admin.LanguageBreakdown.Empty]] and not a failure.
   *
   * @param counts

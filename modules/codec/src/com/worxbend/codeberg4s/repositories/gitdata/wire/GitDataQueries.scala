@@ -7,9 +7,9 @@ import com.worxbend.codeberg4s.repositories.gitdata.{CommitInclude, CommitStatus
 /** The query strings the raw-git endpoints send.
   *
   * Rendering lives beside the DTOs rather than in the API class, exactly as
-  * [[com.worxbend.codeberg4s.issues.wire.IssueQueries]] argues: `per_page`, `verification` and `basehead` are wire
-  * spellings, and a wire spelling is written once. Parameter order is fixed so a recorded request is comparable between
-  * runs.
+  * [[com.worxbend.codeberg4s.issues.wire.IssueQueries]] argues: `recursive`, `stat`, `verification`, `files`, `sort`,
+  * `state` and `ref` are wire spellings, and a wire spelling is written once. Parameter order is fixed so a recorded
+  * request is comparable between runs.
   *
   * '''Only parameters the caller set are emitted''', with one deliberate exception: [[treeWindow]] always sends both
   * halves of the window. `golden/MANIFEST.md` records that a limit without a page is silently ignored by Forgejo, which
@@ -19,8 +19,8 @@ private[codeberg4s] object GitDataQueries:
 
   /** The window of `GET /repos/{owner}/{repo}/git/trees/{sha}`, which spells the size `per_page`.
     *
-    * '''This endpoint is the odd one out.''' Every other paged route in the library takes `limit`; the tree route
-    * declares `per_page` and ignores it entirely, which is why the window comes from
+    * '''This endpoint is the odd one out.''' Most paged routes take `limit` (the wiki revision listing takes only
+    * `page`); the tree route declares `per_page` and ignores it entirely, which is why the window comes from
     * [[com.worxbend.codeberg4s.codec.PagingQuery.perPageWindow]] and not from the usual
     * [[com.worxbend.codeberg4s.codec.PagingQuery.window]].
     *

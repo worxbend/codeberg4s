@@ -1,7 +1,8 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.publishing.Topic
+import com.worxbend.codeberg4s.repositories.wire.TopicNamesDto
 
 /** Forgejo's `RepoTopicOptions` request model — the body of `PUT /repos/{owner}/{repo}/topics`.
   *
@@ -18,4 +19,4 @@ private[codeberg4s] object RepoTopicOptionsDto:
 
   /** Renders the complete replacement set as the JSON body to `PUT`. */
   def render(topics: Vector[Topic]): String =
-    Json.render(JsonValue.Obj("topics" -> JsonValue.Arr.from(topics.map(topic => JsonValue.Str(topic.value)))))
+    Json.render(JsonValue.Obj(TopicNamesDto.EntriesKey -> WireValues.strings(topics.map(_.value))))

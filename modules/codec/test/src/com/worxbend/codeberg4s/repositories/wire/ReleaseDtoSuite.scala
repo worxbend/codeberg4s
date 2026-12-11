@@ -38,6 +38,22 @@ final class ReleaseDtoSuite extends FunSuite with GoldenFixtures:
     assertEquals(release.publishedAt, Some(Instant.parse("2026-07-30T20:59:53Z")))
     assertEquals(release.author.map(_.login.value), Some("release-team"))
 
+  test("draft and archive-link flags land on their own domain fields"):
+    val release =
+      convertPayload("""{"id":1,"tag_name":"v1","draft":true,"prerelease":false,"hide_archive_links":true}""")
+
+    assertEquals(release.isDraft, true)
+    assertEquals(release.isPrerelease, false)
+    assertEquals(release.hidesArchiveLinks, true)
+
+  test("the prerelease flag lands on its own domain field"):
+    val release =
+      convertPayload("""{"id":1,"tag_name":"v1","draft":false,"prerelease":true,"hide_archive_links":false}""")
+
+    assertEquals(release.isDraft, false)
+    assertEquals(release.isPrerelease, true)
+    assertEquals(release.hidesArchiveLinks, false)
+
   test("the release notes survive as Markdown"):
     assert(domain("repository/release-latest.json").body.exists(_.nonEmpty))
 
@@ -75,6 +91,19 @@ final class ReleaseDtoSuite extends FunSuite with GoldenFixtures:
 
     assertEquals(broken.toDomain.swap.toOption.map(_.path.render), Some("$.assets[0].name"))
 
+  test("an external asset keeps its raw type and still converts"):
+    val payload =
+      """{"id":7,"name":"mirror.tar.gz","type":"external","browser_download_url":"https://elsewhere.example/mirror.tar.gz"}"""
+
+    Json.decode[ReleaseAssetDto](payload) match
+      case Left(failure) => fail(s"the asset did not decode: ${failure.path.render} ${failure.message}")
+      case Right(dto)    =>
+        assertEquals(dto.assetType, Some("external"))
+        assertEquals(
+          dto.toDomainAt(JsonPath.Root).map(_.browserDownloadUrl),
+          Right(Some("https://elsewhere.example/mirror.tar.gz")),
+        )
+
   private val empty: ReleaseDto = ReleaseDto(
     id                   = None,
     tagName              = None,
@@ -105,6 +134,11 @@ final class ReleaseDtoSuite extends FunSuite with GoldenFixtures:
     decode(fixture).toDomain match
       case Right(release) => release
       case Left(failure)  => fail(s"$fixture did not convert: ${failure.path.render} ${failure.message}")
+
+  private def convertPayload(payload: String): Release =
+    Json.decode[ReleaseDto](payload).flatMap(_.toDomain) match
+      case Right(release) => release
+      case Left(failure)  => fail(s"the payload did not convert: ${failure.path.render} ${failure.message}")
 
   private def list(fixture: String): Vector[Release] =
     Json.decode[Vector[ReleaseDto]](golden(fixture)) match

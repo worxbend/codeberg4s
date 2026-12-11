@@ -5,11 +5,13 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire,
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.access.{DeployKey, DeployKeyId}
 import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
+import com.worxbend.codeberg4s.users.social.wire.CreateKeyOptionDto as SharedCreateKeyOption
 
 /** The wire spelling of every property a deploy key has, written down exactly once.
   *
-  * Three of them — [[Key]], [[Title]] and [[ReadOnly]] — are also properties of `CreateKeyOption`, which is why they
-  * live here rather than in either model; see [[BranchProtectionWire]] for the argument.
+  * Three of them — [[Key]], [[Title]] and [[ReadOnly]] — are also properties of `CreateKeyOption`, so they alias the
+  * spellings [[com.worxbend.codeberg4s.users.social.wire.CreateKeyOptionDto]] owns rather than restating them; see
+  * [[BranchProtectionWire]] for the argument.
   */
 private[codeberg4s] object DeployKeyWire:
 
@@ -20,13 +22,13 @@ private[codeberg4s] object DeployKeyWire:
   val KeyId: String = "key_id"
 
   /** The armoured public key. Shared with `CreateKeyOption`. */
-  val Key: String = "key"
+  val Key: String = SharedCreateKeyOption.KeyKey
 
   /** The label the key is listed under. Shared with `CreateKeyOption`. */
-  val Title: String = "title"
+  val Title: String = SharedCreateKeyOption.TitleKey
 
   /** Whether the key may fetch but not push. Shared with `CreateKeyOption`. */
-  val ReadOnly: String = "read_only"
+  val ReadOnly: String = SharedCreateKeyOption.ReadOnlyKey
 
   /** The instance's fingerprint of the key. Response-only. */
   val Fingerprint: String = "fingerprint"

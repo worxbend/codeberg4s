@@ -4,11 +4,11 @@ package com.worxbend.codeberg4s.repositories.access.wire
   *
   * Rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] says a snake_case name appears once, as the literal
   * passed to a [[com.worxbend.codeberg4s.codec.JsonFields]] accessor. Branch protection is the one place in this
-  * library where that is not enough on its own: the same twenty-five names appear in a '''reader''' — the rule Forgejo
-  * sends back — and in '''two renderers''', the create and the edit bodies. Three copies of `push_whitelist_usernames`
-  * is three chances for one of them to drift, and a request body that names a field the instance does not recognise is
-  * silently dropped. The rule is then created, the caller sees `201`, and the branch is not protected the way they
-  * asked.
+  * library where that is not enough on its own: the twenty-seven names here appear in a '''reader''' — the rule Forgejo
+  * sends back, which uses all twenty-seven — and in '''two renderers''': the create body uses twenty-five of them and
+  * the edit body twenty-three. Three copies of `push_whitelist_usernames` is three chances for one of them to drift,
+  * and a request body that names a field the instance does not recognise is silently dropped. The rule is then created,
+  * the caller sees `201`, and the branch is not protected the way they asked.
   *
   * So the names live here, once, and [[BranchProtectionDto]], [[CreateBranchProtectionOptionDto]] and
   * [[EditBranchProtectionOptionDto]] all read them from this object rather than spelling them again.

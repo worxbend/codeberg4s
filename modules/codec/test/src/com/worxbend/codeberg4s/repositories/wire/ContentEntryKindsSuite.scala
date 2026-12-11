@@ -88,6 +88,15 @@ final class ContentEntryKindsSuite extends FunSuite with GoldenFixtures:
         assert(payload.text.exists(_.contains("Welcome to Forgejo")), "the payload did not decode as base64")
       case other                                 => fail(s"expected a base64 payload, got $other")
 
+  test("an encoding spelled with non-ASCII lookalike letters is not base64 and keeps its raw spelling"):
+    val lookalike = "\uFF22\uFF21\uFF33\uFF25\uFF16\uFF14"
+
+    fileContent(entry(FileCapture, "encoding" -> JsonValue.Str(lookalike))) match
+      case Some(FileContent.Opaque(encoding, raw)) =>
+        assertEquals(encoding, Some(lookalike))
+        assertEquals(raw, capturedPayload)
+      case other                                   => fail(s"expected an opaque payload, got $other")
+
   test("an encoding without content is nothing at all, because neither field means anything alone"):
     fileContent(entry(FileCapture, "content" -> JsonValue.Null)) match
       case None  => ()

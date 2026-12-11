@@ -118,9 +118,11 @@ final case class RepositoryDto(
     * absent one — which is what an empty repository sends — stays absent.
     *
     * '''A topic the constructor rejects is dropped from the vector, and does not fail the repository.''' This is the
-    * one array in the module that departs from the first-failure-wins rule, and the departure is a judgement about what
-    * the field is for. A repository's topics are descriptive metadata: they are shown, searched and counted, and no
-    * request in the library takes them from here — a caller rewriting a topic set does so through
+    * one array in the module whose string members are dropped for failing a smart constructor rather than failing the
+    * whole value under the first-failure-wins rule (non-string members of string arrays are dropped everywhere, by
+    * [[com.worxbend.codeberg4s.codec.JsonFields.texts]]), and the departure is a judgement about what the field is for.
+    * A repository's topics are descriptive metadata: they are shown, searched and counted, and no request in the
+    * library takes them from here — a caller rewriting a topic set does so through
     * `RepositoryPublishingApi.replaceTopics`, from `Topic` values it built itself. The rule
     * [[com.worxbend.codeberg4s.repositories.publishing.Topic.from]] enforces is only "one safe path segment", and
     * Forgejo's own topic grammar cannot produce a value that breaks it, so an element rejected here was rewritten

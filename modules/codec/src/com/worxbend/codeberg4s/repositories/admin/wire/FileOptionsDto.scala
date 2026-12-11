@@ -17,10 +17,10 @@ import com.worxbend.codeberg4s.repositories.{CommitSha, ContentPath}
 /** Forgejo's four contents-write request models — `CreateFileOptions`, `UpdateFileOptions`, `DeleteFileOptions` and
   * `ChangeFilesOptions`.
   *
-  * One object for four models because they share eight properties out of ten, and rule 4 of
-  * [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is written exactly once. The shared part is
-  * [[commitFields]], which renders [[com.worxbend.codeberg4s.repositories.admin.CommitOptions]]; each `render*` adds
-  * only what its own model declares.
+  * One object for four models because they share eight properties, and each adds at most three of its own (`content`,
+  * `sha`, `from_path` or `files`); rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is
+  * written exactly once. The shared part is [[commitFields]], which renders
+  * [[com.worxbend.codeberg4s.repositories.admin.CommitOptions]]; each `render*` adds only what its own model declares.
   *
   * ==Content is Base64 and the type says so==
   *
@@ -48,6 +48,36 @@ private[codeberg4s] object FileOptionsDto:
 
   /** The wire key the batch's operation list travels under. */
   val FilesKey: String = "files"
+
+  /** The wire key the target branch travels under. */
+  val BranchKey: String = "branch"
+
+  /** The wire key the branch to create for the commit travels under. */
+  val NewBranchKey: String = "new_branch"
+
+  /** The wire key the commit message travels under. */
+  val MessageKey: String = "message"
+
+  /** The wire key the commit author travels under, at the top level and inside `dates`. */
+  val AuthorKey: String = "author"
+
+  /** The wire key the committer travels under, at the top level and inside `dates`. */
+  val CommitterKey: String = "committer"
+
+  /** The wire key the nested `CommitDateOptions` object travels under. */
+  val DatesKey: String = "dates"
+
+  /** The wire key the sign-off flag travels under. */
+  val SignoffKey: String = "signoff"
+
+  /** The wire key the flag allowing an existing `new_branch` to be overwritten travels under. */
+  val ForceOverwriteNewBranchKey: String = "force_overwrite_new_branch"
+
+  /** The wire key an identity's name travels under. */
+  val NameKey: String = "name"
+
+  /** The wire key an identity's email travels under. */
+  val EmailKey: String = "email"
 
   /** Renders `command` as the JSON body to `POST /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderCreate(command: CreateFile): String =
@@ -93,21 +123,22 @@ private[codeberg4s] object FileOptionsDto:
   /** The eight properties every contents write shares, rendered once. */
   private def commitFields(options: CommitOptions): List[(String, JsonValue)] =
     List(
-      Some("signoff"                    -> JsonValue.Bool(options.signoff)),
-      Some("force_overwrite_new_branch" -> JsonValue.Bool(options.forceOverwriteNewBranch)),
-      options.branch.map(branch         => "branch" -> JsonValue.Str(branch.value)),
-      options.newBranch.map(branch      => "new_branch" -> JsonValue.Str(branch.value)),
-      options.message.map(text          => "message" -> JsonValue.Str(text)),
-      options.author.map(who            => "author" -> identityOf(who)),
-      options.committer.map(who         => "committer" -> identityOf(who)),
-      dates(options.dates).map(rendered => "dates" -> rendered),
+      Some(SignoffKey                 -> JsonValue.Bool(options.signoff)),
+      Some(ForceOverwriteNewBranchKey -> JsonValue.Bool(options.forceOverwriteNewBranch)),
+      options.branch.map(branch         => BranchKey -> JsonValue.Str(branch.value)),
+      options.newBranch.map(branch      => NewBranchKey -> JsonValue.Str(branch.value)),
+      options.message.map(text          => MessageKey -> JsonValue.Str(text)),
+      options.author.map(who            => AuthorKey -> identityOf(who)),
+      options.committer.map(who         => CommitterKey -> identityOf(who)),
+      dates(options.dates).map(rendered => DatesKey -> rendered),
     ).flatten
 
-  private def identityOf(who: CommitIdentity): JsonValue =
+  /** A `name`/`email` identity object holding only the halves that were set; shared with the diffpatch renderer. */
+  private[repositories] def identityOf(who: CommitIdentity): JsonValue =
     JsonValue.Obj.from(
       List(
-        who.name.map(value  => "name" -> JsonValue.Str(value)),
-        who.email.map(value => "email" -> JsonValue.Str(value)),
+        who.name.map(value  => NameKey -> JsonValue.Str(value)),
+        who.email.map(value => EmailKey -> JsonValue.Str(value)),
       ).flatten
     )
 
@@ -116,10 +147,10 @@ private[codeberg4s] object FileOptionsDto:
     * Emitting `{}` would be a request to date the commit with an empty object, which Forgejo reads as the Go zero time.
     * Omitting the key entirely is what leaves it to date the commit itself.
     */
-  private def dates(when: CommitDates): Option[JsonValue] =
+  private[repositories] def dates(when: CommitDates): Option[JsonValue] =
     val fields = List(
-      when.author.map(moment    => "author" -> JsonValue.Str(Timestamps.render(moment))),
-      when.committer.map(moment => "committer" -> JsonValue.Str(Timestamps.render(moment))),
+      when.author.map(moment    => AuthorKey -> JsonValue.Str(Timestamps.render(moment))),
+      when.committer.map(moment => CommitterKey -> JsonValue.Str(Timestamps.render(moment))),
     ).flatten
 
     Option.when(fields.nonEmpty)(JsonValue.Obj.from(fields))

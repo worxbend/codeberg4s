@@ -7,8 +7,9 @@ import java.time.Instant
   * Distinct from the source archives Forgejo generates from the tag: those are [[Release.zipballUrl]] and
   * [[Release.tarballUrl]], and their counters are [[Release.archiveDownloads]].
   *
-  * Every asset in `golden/repository/releases-list.json` reports `"type": "attachment"`, the only value Forgejo emits
-  * here, so the field is dropped on the way into this model rather than modelled as a constant.
+  * Every asset in `golden/repository/releases-list.json` reports `"type": "attachment"`, but the spec also allows
+  * `external`: `attachment` is a file uploaded to the instance, `external` a link to any host. This model does not
+  * carry the kind; `com.worxbend.codeberg4s.repositories.wire.ReleaseAssetDto.assetType` keeps the raw value.
   *
   * @param id
   *   the instance-local identifier of the attachment
@@ -24,7 +25,8 @@ import java.time.Instant
   *   the storage identifier; stable, and what the download URL is built from
   * @param browserDownloadUrl
   *   where the asset can be fetched. Downloading it is outside this library: the body is arbitrarily large and belongs
-  *   in a stream, not in a `String`
+  *   in a stream, not in a `String`. For an external asset this is set by whoever edits the release and can be any
+  *   host, so never send API credentials to it unless its scheme and authority match the configured base URI
   */
 final case class ReleaseAsset private[codeberg4s] (
     id: Long,

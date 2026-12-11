@@ -33,6 +33,62 @@ final class RepositoryDtoSuite extends FunSuite with GoldenFixtures:
       case Right(repository) => repository
       case Left(failure)     => fail(s"$fixture did not convert: ${failure.path.render} ${failure.message}")
 
+  /** Wire keys of every Boolean the domain carries, in the order [[domainFlags]] reads them. */
+  private val flagKeys: Vector[String] = Vector(
+    "private",
+    "internal",
+    "fork",
+    "template",
+    "mirror",
+    "archived",
+    "empty",
+    "has_issues",
+    "has_wiki",
+    "has_pull_requests",
+    "has_projects",
+    "has_releases",
+    "has_packages",
+    "has_actions",
+  )
+
+  private val alternatingFlags: Vector[Boolean] = flagKeys.indices.map(index => (index % 2).equals(0)).toVector
+
+  private def domainFlags(repository: Repository): Vector[Boolean] = Vector(
+    repository.isPrivate,
+    repository.isInternal,
+    repository.isFork,
+    repository.isTemplate,
+    repository.isMirror,
+    repository.isArchived,
+    repository.isEmpty,
+    repository.hasIssues,
+    repository.hasWiki,
+    repository.hasPullRequests,
+    repository.hasProjects,
+    repository.hasReleases,
+    repository.hasPackages,
+    repository.hasActions,
+  )
+
+  /** A repository whose counts, URLs and timestamps are all distinct, so a swap between any two shows. */
+  private def fullPayload(flags: Vector[Boolean]): String =
+    val flagFields = flagKeys.zip(flags).map((key, value) => s""""$key":$value""").mkString(",")
+    s"""{"id":11,"name":"vault","full_name":"keeper/vault-full","owner":{"id":12,"login":"keeper"},
+       |"description":"the description","html_url":"https://example.org/html",
+       |"clone_url":"https://example.org/clone.git","ssh_url":"ssh://example.org/ssh.git",
+       |"original_url":"https://example.org/original","website":"https://example.org/website",
+       |"avatar_url":"https://example.org/avatar.png","language":"Scala","default_branch":"trunk",
+       |"topics":["alpha","beta"],"size":1,"stars_count":2,"forks_count":3,"watchers_count":4,
+       |"open_issues_count":5,"open_pr_counter":6,"release_counter":7,
+       |"permissions":{"admin":true,"push":false,"pull":true},
+       |"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-02-02T00:00:00Z",
+       |"archived_at":"2024-03-03T00:00:00Z",$flagFields}""".stripMargin
+
+  private def convertPayload(payload: String): Repository =
+    Json.decode[RepositoryDto](payload).flatMap(_.toDomain) match
+      case Right(repository) => repository
+      case Left(failure)     => fail(s"the payload did not convert: ${failure.path.render} ${failure.message}")
+
   test("golden /repos/forgejo/forgejo decodes field for field"):
     val dto = decodeRepo("repository/repo-single.json")
 
@@ -92,6 +148,43 @@ final class RepositoryDtoSuite extends FunSuite with GoldenFixtures:
     assertEquals(repository.hasIssues, true)
     assertEquals(repository.hasWiki, false)
     assertEquals(repository.createdAt, Some(Instant.parse("2022-11-06T06:24:57Z")))
+
+  test("every count, URL, flag and timestamp lands on its own domain field"):
+    val repository = convertPayload(fullPayload(alternatingFlags))
+
+    assertEquals(repository.id.value, 11L)
+    assertEquals(repository.slug.value, "keeper/vault")
+    assertEquals(repository.fullName, "keeper/vault-full")
+    assertEquals(repository.owner.login.value, "keeper")
+    assertEquals(repository.owner.id, 12L)
+    assertEquals(repository.description, Some("the description"))
+    assertEquals(repository.htmlUrl, Some("https://example.org/html"))
+    assertEquals(repository.cloneUrl, Some("https://example.org/clone.git"))
+    assertEquals(repository.sshUrl, Some("ssh://example.org/ssh.git"))
+    assertEquals(repository.originalUrl, Some("https://example.org/original"))
+    assertEquals(repository.website, Some("https://example.org/website"))
+    assertEquals(repository.avatarUrl, Some("https://example.org/avatar.png"))
+    assertEquals(repository.language, Some("Scala"))
+    assertEquals(repository.defaultBranch.map(_.value), Some("trunk"))
+    assertEquals(repository.topics.map(_.value), Vector("alpha", "beta"))
+    assertEquals(repository.sizeKb, 1L)
+    assertEquals(repository.starsCount, 2L)
+    assertEquals(repository.forksCount, 3L)
+    assertEquals(repository.watchersCount, 4L)
+    assertEquals(repository.openIssuesCount, 5L)
+    assertEquals(repository.openPullRequestCount, 6L)
+    assertEquals(repository.releaseCount, 7L)
+    assertEquals(domainFlags(repository), alternatingFlags)
+    assertEquals(repository.permissions, Some(RepositoryPermissions(admin = true, push = false, pull = true)))
+    assertEquals(repository.parent, None)
+    assertEquals(repository.createdAt, Some(Instant.parse("2024-01-01T00:00:00Z")))
+    assertEquals(repository.updatedAt, Some(Instant.parse("2024-02-02T00:00:00Z")))
+    assertEquals(repository.archivedAt, Some(Instant.parse("2024-03-03T00:00:00Z")))
+
+  test("the inverted flag pattern lands on the same domain fields"):
+    val inverted = alternatingFlags.map(!_)
+
+    assertEquals(domainFlags(convertPayload(fullPayload(inverted))), inverted)
 
   test("the epoch sentinel Forgejo sends for a repository that was never archived is absence"):
     val dto = decodeRepo("repository/repo-single.json")

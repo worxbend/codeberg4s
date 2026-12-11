@@ -5,7 +5,10 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.actions.{ActionRunner, RunnerId, RunnerStatus}
 
-/** Forgejo's `ActionRunner` model, field for field.
+/** Forgejo's `ActionRunner` model: every property but `version`.
+  *
+  * The runner's self-reported `version` is not modelled; [[com.worxbend.codeberg4s.codec.JsonFields]] ignores the key,
+  * so a payload carrying it still decodes.
   *
   * '''Derived from the spec, not from a capture'''; see [[ActionArtifactDto]].
   *

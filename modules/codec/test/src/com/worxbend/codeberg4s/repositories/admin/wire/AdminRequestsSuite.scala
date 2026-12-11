@@ -4,8 +4,10 @@ import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.organizations.TeamId
 import com.worxbend.codeberg4s.pulls.MergeStyle
+import com.worxbend.codeberg4s.pulls.UpdateStyle
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.ContentPath
@@ -19,6 +21,7 @@ import com.worxbend.codeberg4s.repositories.admin.CreatePushMirror
 import com.worxbend.codeberg4s.repositories.admin.CreateRepository
 import com.worxbend.codeberg4s.repositories.admin.DeleteFile
 import com.worxbend.codeberg4s.repositories.admin.EditRepository
+import com.worxbend.codeberg4s.repositories.admin.ExternalTrackerSettings
 import com.worxbend.codeberg4s.repositories.admin.ExternalWikiSettings
 import com.worxbend.codeberg4s.repositories.admin.FileBytes
 import com.worxbend.codeberg4s.repositories.admin.FileOperation
@@ -29,6 +32,7 @@ import com.worxbend.codeberg4s.repositories.admin.ObjectFormat
 import com.worxbend.codeberg4s.repositories.admin.RemoteCredential
 import com.worxbend.codeberg4s.repositories.admin.RenameBranch
 import com.worxbend.codeberg4s.repositories.admin.TransferRepository
+import com.worxbend.codeberg4s.repositories.admin.TrustModel
 import com.worxbend.codeberg4s.repositories.admin.UpdateFile
 
 import munit.FunSuite
@@ -71,6 +75,29 @@ final class AdminRequestsSuite extends FunSuite:
         """"default_branch":"main","license":"MIT","object_format_name":"sha256"}""",
     )
 
+  test("a create renders every CreateRepoOption property under the spelling the spec declares"):
+    val command = CreateRepository
+      .named(repo("codeberg4s"))
+      .describedAs("a client")
+      .asPrivate
+      .defaultingTo(branch("main"))
+      .withReadme("Default")
+      .withGitignores("Scala,SBT")
+      .withLicense("MIT")
+      .withIssueLabels("Advanced")
+      .asTemplate
+      .using(ObjectFormat.Sha1)
+      .trusting(TrustModel.CollaboratorCommitter)
+    val body    = RepositoryOptionDto.renderCreate(command)
+
+    assertEquals(
+      body,
+      """{"name":"codeberg4s","private":true,"auto_init":false,"template":true,"description":"a client",""" +
+        """"default_branch":"main","readme":"Default","gitignores":"Scala,SBT","license":"MIT",""" +
+        """"issue_labels":"Advanced","object_format_name":"sha1","trust_model":"collaboratorcommitter"}""",
+    )
+    assertEquals(sentKeys(body), CreateRepoProperties)
+
   test("an empty edit renders as an empty object, which changes nothing"):
     assertEquals(RepositoryOptionDto.renderEdit(EditRepository.Empty), "{}")
 
@@ -99,6 +126,70 @@ final class AdminRequestsSuite extends FunSuite:
 
   test("a rename is one key, and it is the key the edit model uses"):
     assertEquals(RepositoryOptionDto.renderEdit(EditRepository.Empty.renamedTo(repo("moved"))), """{"name":"moved"}""")
+
+  test("an edit renders every EditRepoOption property under the spelling the spec declares"):
+    val command = EditRepository.Empty.copy(
+      name                          = Some(repo("renamed")),
+      description                   = Some("d"),
+      website                       = Some("https://site.test"),
+      isPrivate                     = Some(true),
+      isTemplate                    = Some(false),
+      defaultBranch                 = Some(branch("main")),
+      archived                      = Some(true),
+      hasIssues                     = Some(false),
+      hasWiki                       = Some(true),
+      hasPullRequests               = Some(false),
+      hasProjects                   = Some(true),
+      hasReleases                   = Some(false),
+      hasPackages                   = Some(true),
+      hasActions                    = Some(false),
+      allowMergeCommits             = Some(true),
+      allowRebase                   = Some(false),
+      allowRebaseExplicit           = Some(true),
+      allowSquashMerge              = Some(false),
+      allowFastForwardOnlyMerge     = Some(true),
+      allowManualMerge              = Some(false),
+      allowRebaseUpdate             = Some(true),
+      autodetectManualMerge         = Some(false),
+      defaultDeleteBranchAfterMerge = Some(true),
+      defaultAllowMaintainerEdit    = Some(false),
+      defaultMergeStyle             = Some(MergeStyle.Squash),
+      defaultUpdateStyle            = Some(UpdateStyle.Rebase),
+      ignoreWhitespaceConflicts     = Some(true),
+      enablePrune                   = Some(false),
+      mirrorInterval                = Some("8h"),
+      wikiBranch                    = Some(branch("wiki")),
+      globallyEditableWiki          = Some(true),
+      externalTracker               = Some(
+        ExternalTrackerSettings(
+          Some("https://tracker.test"),
+          Some("https://tracker.test/{index}"),
+          Some("regexp"),
+          Some("#(\\d+)"),
+        )
+      ),
+      externalWiki                  = Some(ExternalWikiSettings(Some("https://wiki.test"))),
+      internalTracker               = Some(InternalTrackerSettings(Some(false), Some(true), Some(false))),
+    )
+    val body    = RepositoryOptionDto.renderEdit(command)
+
+    assertEquals(
+      body,
+      """{"name":"renamed","description":"d","website":"https://site.test","private":true,"template":false,""" +
+        """"default_branch":"main","archived":true,"has_issues":false,"has_wiki":true,"has_pull_requests":false,""" +
+        """"has_projects":true,"has_releases":false,"has_packages":true,"has_actions":false,""" +
+        """"allow_merge_commits":true,"allow_rebase":false,"allow_rebase_explicit":true,"allow_squash_merge":false,""" +
+        """"allow_fast_forward_only_merge":true,"allow_manual_merge":false,"allow_rebase_update":true,""" +
+        """"autodetect_manual_merge":false,"default_delete_branch_after_merge":true,""" +
+        """"default_allow_maintainer_edit":false,"default_merge_style":"squash","default_update_style":"rebase",""" +
+        """"ignore_whitespace_conflicts":true,"enable_prune":false,"mirror_interval":"8h","wiki_branch":"wiki",""" +
+        """"globally_editable_wiki":true,"external_tracker":{"external_tracker_url":"https://tracker.test",""" +
+        """"external_tracker_format":"https://tracker.test/{index}","external_tracker_style":"regexp",""" +
+        """"external_tracker_regexp_pattern":"#(\\d+)"},"external_wiki":{"external_wiki_url":"https://wiki.test"},""" +
+        """"internal_tracker":{"enable_time_tracker":false,"allow_only_contributors_to_track_time":true,""" +
+        """"enable_issue_dependencies":false}}""",
+    )
+    assertEquals(sentKeys(body), EditRepoProperties)
 
   // --- migrate --------------------------------------------------------------
 
@@ -129,6 +220,38 @@ final class AdminRequestsSuite extends FunSuite:
         """"repo_owner":"forgejo","description":"d","service":"gitlab","mirror_interval":"8h",""" +
         """"lfs_endpoint":"https://lfs.example"}""",
     )
+
+  // Each content flag on its own, so two keys swapped in the renderer cannot both render false and pass.
+  List[(String, MigrateRepository => MigrateRepository, String)](
+    (
+      "issues",
+      _.withIssues,
+      """"issues":true,"labels":false,"milestones":false,"pull_requests":false,"releases":false"""
+    ),
+    (
+      "milestones",
+      _.withMilestones,
+      """"issues":false,"labels":false,"milestones":true,"pull_requests":false,"releases":false"""
+    ),
+    (
+      "pull_requests",
+      _.withPullRequests,
+      """"issues":false,"labels":false,"milestones":false,"pull_requests":true,"releases":false"""
+    ),
+    (
+      "releases",
+      _.withReleases,
+      """"issues":false,"labels":false,"milestones":false,"pull_requests":false,"releases":true"""
+    ),
+  ).foreach: (key, builder, flags) =>
+    test(s"a migrate that asks for $key alone sends $key true and every other content flag false"):
+      val command = builder(MigrateRepository.from("https://github.com/a/b.git", repo("b")))
+
+      assertEquals(
+        MigrateRepoOptionsDto.render(command),
+        """{"clone_addr":"https://github.com/a/b.git","repo_name":"b","private":false,"mirror":false,"lfs":false,""" +
+          flags + ""","wiki":false}""",
+      )
 
   test("a migrate carries the remote credential in the body, which is the only place it may appear"):
     val command = MigrateRepository
@@ -334,6 +457,63 @@ final class AdminRequestsSuite extends FunSuite:
       """{"files":[{"operation":"update","path":"b.txt","content":"YQ==","sha":"aaaa","from_path":"a.txt"}],""" +
         """"signoff":false,"force_overwrite_new_branch":false}""",
     )
+
+  /** The twelve properties `definitions.CreateRepoOption` declares, transcribed from `spec/swagger.v1.json`. */
+  private val CreateRepoProperties: Set[String] = Set(
+    "name",
+    "description",
+    "private",
+    "auto_init",
+    "template",
+    "default_branch",
+    "readme",
+    "gitignores",
+    "license",
+    "issue_labels",
+    "object_format_name",
+    "trust_model",
+  )
+
+  /** The thirty-four properties `definitions.EditRepoOption` declares, transcribed from `spec/swagger.v1.json`. */
+  private val EditRepoProperties: Set[String] = Set(
+    "name",
+    "description",
+    "website",
+    "private",
+    "template",
+    "default_branch",
+    "archived",
+    "has_issues",
+    "has_wiki",
+    "has_pull_requests",
+    "has_projects",
+    "has_releases",
+    "has_packages",
+    "has_actions",
+    "allow_merge_commits",
+    "allow_rebase",
+    "allow_rebase_explicit",
+    "allow_squash_merge",
+    "allow_fast_forward_only_merge",
+    "allow_manual_merge",
+    "allow_rebase_update",
+    "autodetect_manual_merge",
+    "default_delete_branch_after_merge",
+    "default_allow_maintainer_edit",
+    "default_merge_style",
+    "default_update_style",
+    "ignore_whitespace_conflicts",
+    "enable_prune",
+    "mirror_interval",
+    "wiki_branch",
+    "globally_editable_wiki",
+    "external_tracker",
+    "external_wiki",
+    "internal_tracker",
+  )
+
+  private def sentKeys(body: String): Set[String] =
+    Json.parse(body).map(_.keys.toSet).getOrElse(fail("the rendered body did not parse"))
 
   private def credential(value: String): RemoteCredential =
     RemoteCredential.from(value) match
