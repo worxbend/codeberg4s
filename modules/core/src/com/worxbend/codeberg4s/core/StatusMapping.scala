@@ -21,8 +21,9 @@ object StatusMapping:
 
   /** Whether the status is a success, that is `2xx`.
     *
-    * `3xx` is not a success here: redirects are followed by the transport adapter, so one reaching this point means the
-    * instance sent something the client cannot use.
+    * `3xx` is not a success here. The transport deliberately does not follow redirects, so a method, body or credential
+    * is never replayed to another location. A `3xx` therefore reaches this point as an ordinary response and is
+    * reported as [[CodebergError.Api]] with its status, like any other non-`2xx`.
     */
   def isSuccess(status: Int): Boolean =
     status >= 200 && status < 300

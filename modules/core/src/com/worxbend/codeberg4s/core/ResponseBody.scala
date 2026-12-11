@@ -57,10 +57,10 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
   /** Whether the body is empty or contains nothing but ASCII whitespace.
     *
     * Answered on the bytes, so asking it of a 40 MB payload does not decode 40 MB of text. That makes it very slightly
-    * stricter than `String.isBlank`, which also counts a handful of non-ASCII Unicode separators such as `U+2028`: a
-    * body made only of those is reported here as non-blank. The consequence of that difference is that such a body is
-    * handed to the parser and fails there, rather than being silently treated as absent — the safe direction, and no
-    * server this library talks to has ever sent one.
+    * stricter than `String.isBlank`, which also counts the ASCII information separators `U+001C`-`U+001F` and a handful
+    * of non-ASCII Unicode separators such as `U+2028`: a body made only of those is reported here as non-blank. The
+    * consequence of that difference is that such a body is handed to the parser and fails there, rather than being
+    * silently treated as absent — the safe direction, and no server this library talks to has ever sent one.
     */
   def isBlank: Boolean = ResponseBody.allWhitespace(raw, 0)
 
@@ -94,13 +94,13 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
   /** The decoded text of no more than the first `maxBytes` '''bytes''' of the body — the whole [[text]] when the body
     * fits, otherwise the leading slice decoded on its own.
     *
-    * This is for a reader that has to hand text to a parser and must not hand it an unbounded amount: the error-body
-    * parser in [[ApiPipeline]], which reads a few hundred bytes of JSON on the failure path and must not be made to
-    * decode and parse a 40 MB payload because a proxy answered a `502` with one. A body within the bound is decoded
-    * once and kept, exactly as [[text]] is; a body beyond it is cut at `maxBytes`, which may split a multi-byte
-    * character at the very end and leave a replacement character there — acceptable, because a payload that large is
-    * not a Forgejo error body and the parser that receives the cut text is expected to reject it. For an excerpt
+    * A body within the bound is decoded once and kept, exactly as [[text]] is; a body beyond it is cut at `maxBytes`,
+    * which may split a multi-byte character at the very end and leave a replacement character there. For an excerpt
     * bounded in characters, and never cut mid-character, see [[excerpt]].
+    *
+    * The library's own error-body path does not use this and must not: a clipped body could end inside a credential and
+    * disclose its prefix. See [[ApiPipeline.MaxErrorBodyBytes]] for why an oversized error body is withheld rather than
+    * clipped.
     *
     * @param maxBytes
     *   the most bytes to decode; zero or less yields an empty string
@@ -219,8 +219,9 @@ object ResponseBody:
     else if isAsciiWhitespace(bytes(index)) then allWhitespace(bytes, index + 1)
     else false
 
-  /** Space, tab, line feed, vertical tab, form feed and carriage return — the ASCII characters `String.isBlank` counts,
-    * as their byte values.
+  /** Space, tab, line feed, vertical tab, form feed and carriage return, as their byte values. `String.isBlank` also
+    * counts the ASCII information separators `U+001C`-`U+001F` and the non-ASCII Unicode separators; a body made only
+    * of those is reported non-blank by [[ResponseBody.isBlank]], the safe direction described there.
     */
   private def isAsciiWhitespace(byte: Byte): Boolean =
     byte match

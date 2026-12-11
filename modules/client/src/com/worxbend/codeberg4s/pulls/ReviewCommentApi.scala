@@ -19,8 +19,9 @@ import scala.concurrent.Future
   * stores them there; see [[ReviewComment]] for the difference and for why the two line numbers are the way they are.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[ReviewCommentApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[ReviewCommentApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Failures==
@@ -83,9 +84,9 @@ final class ReviewCommentApi private[codeberg4s] (pipeline: ApiPipeline[Future])
 
   /** Adds one inline comment to a review — `POST /repos/{owner}/{repo}/pulls/{index}/reviews/{id}/comments`.
     *
-    * Used to build up a '''pending''' review one remark at a time, then finish it with [[submit]]. Posting every remark
-    * with the review in a single call is [[create]] with [[CreateReview.commenting]] instead, and it is the cheaper of
-    * the two when the remarks are known up front.
+    * Used to build up a '''pending''' review one remark at a time, then finish it with [[PullRequestReviewApi.submit]].
+    * Posting every remark with the review in a single call is [[PullRequestReviewApi.create]] with
+    * [[CreateReview.commenting]] instead, and it is the cheaper of the two when the remarks are known up front.
     *
     * '''Never retried.''' It creates a comment, and a repeat after a lost response leaves the same remark on the diff
     * twice — Forgejo does not deduplicate. Confirming with [[comments]] is the reliable way to find out whether the
@@ -139,9 +140,9 @@ final class ReviewCommentApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     * '''Irreversible''', and it removes the remark from the diff rather than marking it resolved — resolving a
     * conversation is a web-UI action this API does not expose, and it shows up on [[ReviewComment.resolver]].
     *
-    * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], for the reason [[delete]]
-    * gives: the comment is named by an instance-wide id that Forgejo never reuses, so a repeat cannot reach a different
-    * comment, and the end state is the same however many attempts it took.
+    * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], for the reason
+    * [[PullRequestReviewApi.delete]] gives: the comment is named by an instance-wide id that Forgejo never reuses, so a
+    * repeat cannot reach a different comment, and the end state is the same however many attempts it took.
     *
     * '''Answers `204` with no body''', so nothing is decoded.
     *

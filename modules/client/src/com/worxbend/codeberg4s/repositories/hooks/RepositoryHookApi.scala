@@ -12,8 +12,9 @@ import scala.concurrent.Future
 /** A repository's hooks: the webhooks Forgejo delivers to somewhere else, and the Git hooks it runs on its own machine.
   *
   * Reached as `client.repos.hooks`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryHookApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryHookApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Two unrelated things share one route prefix==
@@ -56,9 +57,9 @@ import scala.concurrent.Future
   *     names the offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
-  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
-  * an already-validated type, so a value that would forge a path is rejected by its own smart constructor before a
-  * client is ever involved.
+  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument
+  * except [[test]]'s raw `ref` is an already-validated type, so a value that would forge a path is rejected by its own
+  * smart constructor before a client is ever involved.
   *
   * ==Retries==
   *
@@ -90,7 +91,7 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above.
     */
   def list(owner: Owner, name: RepoName, params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(RepositoryHookApi.listRequest(owner, name, params), params)(using RepositoryHookDecoders.webhooks)
+    pipeline.callPage(RepositoryHookApi.listRequest(owner, name, params), params)(using WebhookDecoders.webhooks)
 
   /** Reads one webhook — `GET /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -99,7 +100,7 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def get(owner: Owner, name: RepoName, id: HookId): Future[Webhook] =
     pipeline.call(RepositoryHookApi.getRequest(owner, name, id), RetryEligibility.IdempotentOnly)(using
-      RepositoryHookDecoders.webhook)
+      WebhookDecoders.webhook)
 
   /** Creates a webhook — `POST /repos/{owner}/{repo}/hooks`.
     *
@@ -115,7 +116,7 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def create(owner: Owner, name: RepoName, command: CreateHook): Future[Webhook] =
     pipeline.call(RepositoryHookApi.createRequest(owner, name, command), RetryEligibility.Never)(using
-      RepositoryHookDecoders.webhook)
+      WebhookDecoders.webhook)
 
   /** Edits a webhook — `PATCH /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -135,7 +136,7 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def edit(owner: Owner, name: RepoName, id: HookId, command: EditHook): Future[Webhook] =
     pipeline.call(RepositoryHookApi.editRequest(owner, name, id, command), RetryEligibility.Never)(using
-      RepositoryHookDecoders.webhook)
+      WebhookDecoders.webhook)
 
   /** Deletes a webhook — `DELETE /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -169,7 +170,8 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above. A `ref` naming nothing gets a `404`, the same status as a missing hook.
     *
     * @param ref
-    *   the branch, tag or commit whose head is loaded into the synthetic payload; `None` lets Forgejo choose
+    *   the branch, tag or commit whose head is loaded into the synthetic payload; `None` lets Forgejo choose. Not
+    *   validated: it is sent verbatim as a query parameter, URL-encoded by the transport
     */
   def test(owner: Owner, name: RepoName, id: HookId, ref: Option[String]): Future[Unit] =
     pipeline.callUnit(RepositoryHookApi.testRequest(owner, name, id, ref), RetryEligibility.Never)

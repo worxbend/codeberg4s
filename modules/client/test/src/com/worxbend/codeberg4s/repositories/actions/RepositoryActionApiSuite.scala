@@ -170,6 +170,21 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(pathOf(backend), s"$Endpoint/runs/4711")
         assertEquals(run.id.value, 4711L)
 
+  test("actions.runs.delete is a DELETE on the run"):
+    val backend = RecordingBackend(responding(204, ""))
+
+    onApi(backend): api =>
+      api.deleteRun(Handle, Name, Run).map: _ =>
+        assertEquals(methodOf(backend), "DELETE")
+        assertEquals(pathOf(backend), s"$Endpoint/runs/4711")
+
+  test("a run delete is retried, because deleting a run twice leaves the same state"):
+    val backend =
+      RecordingBackend(cycling(ResponseStub.adjust("", StatusCode(503)), ResponseStub.adjust("", StatusCode(204))))
+
+    onApi(backend): api =>
+      api.deleteRun(Handle, Name, Run).map(_ => assertEquals(backend.allInteractions.size, 2))
+
   test("actions.runs.cancel POSTs to the run's cancel endpoint with no body"):
     val backend = RecordingBackend(responding(204, ""))
 
@@ -428,8 +443,8 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(bodyOf(backend), """{"value":"production","name":"STAGE"}""")
 
   test("the two eligibilities are chosen from the command, not from the endpoint"):
-    val plain   = RepositoryActionConfigApi.updateVariableEligibility(UpdateVariable.of("x"))
-    val renamed = RepositoryActionConfigApi.updateVariableEligibility(UpdateVariable.of("x").movedTo(Variable))
+    val plain   = ActionRetries.updateVariable(UpdateVariable.of("x"))
+    val renamed = ActionRetries.updateVariable(UpdateVariable.of("x").movedTo(Variable))
 
     assertEquals(plain.allows(HttpMethod.Put), true)
     assertEquals(renamed.allows(HttpMethod.Put), false)

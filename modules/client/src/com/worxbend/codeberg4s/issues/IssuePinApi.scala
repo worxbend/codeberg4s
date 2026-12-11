@@ -13,8 +13,9 @@ import scala.concurrent.Future
   * the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssuePinApi.attempt]] never fail and
-  * return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssuePinApi.attempt]] return library
+  * failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Pinning is a property of the repository, not of the issue==
@@ -55,8 +56,8 @@ final class IssuePinApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
   /** Pins an issue to the top of the repository's issue list — `POST /repos/{owner}/{repo}/issues/{index}/pin`.
     *
     * '''Never retried''', because it is a `POST` and this library never repeats one. Repeating would be harmless — an
-    * issue is either pinned or not — but the rule is the method; [[movePin]] is the call in this area that is retried,
-    * and it says why.
+    * issue is either pinned or not — but the rule is the method; [[unpin]] and [[movePin]] are the calls in this area
+    * that are retried, and they say why.
     *
     * '''Answers `204`''', so there is nothing to return. Where the pinned issues can be '''read''' is
     * `GET /repos/{owner}/{repo}/issues/pinned`, which the repository group owns.
@@ -83,11 +84,10 @@ final class IssuePinApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
 
   /** Moves a pinned issue to a given slot — `PATCH /repos/{owner}/{repo}/issues/{index}/pin/{position}`.
     *
-    * '''The one `PATCH` in this class that is retried''', and the exception is deliberate. Every other `PATCH` here
-    * carries a body that is applied to whatever the resource has become, so a repeat can overwrite somebody else's
-    * change. This one carries '''no body at all''': the whole request is a URL naming one issue and one absolute
-    * position, so the state after N attempts is the state after one, and nothing is created. That is the bar the class
-    * note states, and this call meets it where [[edit]] does not.
+    * '''Retried''', unlike a partial-update `PATCH` such as [[com.worxbend.codeberg4s.issues.IssueApi.edit]], whose
+    * body is applied to whatever the resource has become, so a repeat can overwrite somebody else's change. This one
+    * carries '''no body at all''': the whole request is a URL naming one issue and one absolute position, so the state
+    * after N attempts is the state after one, and nothing is created.
     *
     * '''One-based''', because Forgejo's own `pin_order` is `0` for an unpinned issue; see [[PinPosition]].
     *

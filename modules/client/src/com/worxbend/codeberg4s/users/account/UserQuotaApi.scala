@@ -5,7 +5,14 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.quota.{QuotaInfo, QuotaSubject, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
+import com.worxbend.codeberg4s.quota.{
+  QuotaDecoders,
+  QuotaInfo,
+  QuotaSubject,
+  QuotaUsedArtifact,
+  QuotaUsedAttachment,
+  QuotaUsedPackage
+}
 import com.worxbend.codeberg4s.users.account.wire.AccountQueries
 
 import scala.concurrent.Future
@@ -14,7 +21,8 @@ import scala.concurrent.Future
   *
   * Reached as `client.users.account.quota`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserQuotaApi.attempt]]
-  * never fail and return an `Either` instead. The typed rail is derived from this one by
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Every operation here is a read, so the whole class is retried==
@@ -72,7 +80,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def get(): Future[QuotaInfo] =
-    pipeline.call(UserQuotaApi.getRequest, RetryEligibility.IdempotentOnly)(using UserAccountDecoders.quota)
+    pipeline.call(UserQuotaApi.getRequest, RetryEligibility.IdempotentOnly)(using QuotaDecoders.info)
 
   /** Asks whether one more action of a given kind would fit — `GET /user/quota/check`.
     *
@@ -91,8 +99,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     *   what to ask about, in Forgejo's own dotted vocabulary such as `size:repos:public`
     */
   def check(subject: QuotaSubject): Future[Boolean] =
-    pipeline.call(UserQuotaApi.checkRequest(subject), RetryEligibility.IdempotentOnly)(using
-      UserAccountDecoders.quotaVerdict)
+    pipeline.call(UserQuotaApi.checkRequest(subject), RetryEligibility.IdempotentOnly)(using QuotaDecoders.check)
 
   /** Lists the Actions artifacts counting towards the account's quota — `GET /user/quota/artifacts`.
     *
@@ -108,7 +115,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def artifacts(params: PageParams): Future[Page[QuotaUsedArtifact]] =
-    pipeline.callPage(UserQuotaApi.artifactsRequest(params), params)(using UserAccountDecoders.quotaArtifacts)
+    pipeline.callPage(UserQuotaApi.artifactsRequest(params), params)(using QuotaDecoders.artifacts)
 
   /** Lists the attachments counting towards the account's quota — `GET /user/quota/attachments`.
     *
@@ -117,7 +124,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def attachments(params: PageParams): Future[Page[QuotaUsedAttachment]] =
-    pipeline.callPage(UserQuotaApi.attachmentsRequest(params), params)(using UserAccountDecoders.quotaAttachments)
+    pipeline.callPage(UserQuotaApi.attachmentsRequest(params), params)(using QuotaDecoders.attachments)
 
   /** Lists the package versions counting towards the account's quota — `GET /user/quota/packages`.
     *
@@ -129,7 +136,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def packages(params: PageParams): Future[Page[QuotaUsedPackage]] =
-    pipeline.callPage(UserQuotaApi.packagesRequest(params), params)(using UserAccountDecoders.quotaPackages)
+    pipeline.callPage(UserQuotaApi.packagesRequest(params), params)(using QuotaDecoders.packages)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object UserQuotaApi:

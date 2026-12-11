@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.pulls
 
+import com.worxbend.codeberg4s.client.StatusProbe
 import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
@@ -20,8 +21,9 @@ import scala.concurrent.Future
 /** Pull-request endpoints, together with the commits and changed files that hang off them.
   *
   * Reached as `client.pulls`. Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[PullRequestApi.attempt]] never fail and
-  * return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[PullRequestApi.attempt]] return library
+  * failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Failures==
@@ -75,13 +77,6 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** The reviews of a pull request, their inline comments, and the people asked to write them. */
   val reviews: PullRequestReviewApi = PullRequestReviewApi(pipeline)
-
-  /** The status `GET /pulls/{index}/merge` answers with when the pull request is '''not''' merged.
-    *
-    * A `404` from that one endpoint is an answer rather than a failure, and [[isMerged]] is the only place in this
-    * library that reads a status that way. Named rather than written inline so the pattern below says why it exists.
-    */
-  private val NotMerged: Int = 404
 
   /** Lists a repository's pull requests — `GET /repos/{owner}/{repo}/pulls`.
     *
@@ -341,9 +336,10 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
   /** Asks whether a pull request has been merged — `GET /repos/{owner}/{repo}/pulls/{index}/merge`.
     *
     * '''This endpoint answers with a status, not a body.''' `204` means merged and `404` means not merged, and there is
-    * no payload either way. So this is the one operation in the library that reads a `404` as an answer rather than as
-    * a failure: it is turned into `false` on the success channel, and every other status keeps travelling on the error
-    * channel exactly as it would elsewhere.
+    * no payload either way. So this is one of several status-as-answer probes in the library, all sharing
+    * [[com.worxbend.codeberg4s.client.StatusProbe]], that read a `404` as an answer rather than as a failure: it is
+    * turned into `false` on the success channel without reaching telemetry as an error, and every other status keeps
+    * travelling on the error channel exactly as it would elsewhere.
     *
     * '''The `404` is genuinely ambiguous, and the ambiguity is Forgejo's.''' The same status answers "this pull request
     * is open", "there is no pull request with that number" and "there is no such repository". A caller who needs to
@@ -359,15 +355,7 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     * masquerade as an unmerged pull request.
     */
   def isMerged(owner: Owner, name: RepoName, number: PullRequestNumber): Future[Boolean] =
-    val probe = pipeline.callUnit(
-      PullRequestApi.mergeStatusRequest(owner, name, number),
-      RetryEligibility.IdempotentOnly,
-    )
-
-    exec.flatMap(exec.attempt(probe)):
-      case Right(_)                                    => exec.pure(true)
-      case Left(CodebergError.Api(_, NotMerged, _, _)) => exec.pure(false)
-      case Left(error)                                 => exec.raise(error)
+    StatusProbe.ask(pipeline, PullRequestApi.mergeStatusRequest(owner, name, number))
 
   /** Cancels a merge that was scheduled but has not happened — `DELETE /repos/{owner}/{repo}/pulls/{index}/merge`.
     *

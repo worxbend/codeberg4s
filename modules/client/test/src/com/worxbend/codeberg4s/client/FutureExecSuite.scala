@@ -85,20 +85,43 @@ final class FutureExecSuite extends FunSuite:
     assertEquals(settled(first, context), Success(1))
     assertEquals(settled(second, context), Success(2))
 
-  for suppressed <- List(false, true) do
-    test(
-      s"attempt does not hide a fatal ${if suppressed then "suppressed" else "cause"} on a library exception wrapper"
-    ):
+  /** What `attempt` must deliver for `primary` once `attached` hangs off it: the `Left` for an ordinary attachment, the
+    * same failed primary for a fatal or interrupt one.
+    */
+  private enum Expected:
+    case Materialised, KeepsFailure
+
+  for
+    (label, attached, expected) <- List[(String, () => Throwable, Expected)](
+                                     (
+                                       "an ordinary",
+                                       ()                => java.io.IOException("connection reset"),
+                                       Expected.Materialised
+                                     ),
+                                     (
+                                       "a fatal",
+                                       ()                =>
+                                         LinkageError("synthetic only; fatal state is not an ordinary library failure"),
+                                       Expected.KeepsFailure
+                                     ),
+                                     ("an interrupt", () => InterruptedException("cancelled"), Expected.KeepsFailure)
+                                   )
+    suppressed                  <- List(false, true)
+  do
+    test(s"attempt with $label ${if suppressed then "suppressed" else "cause"} on a library exception wrapper"):
       val context = QueuedExecutionContext()
       val primary = CodebergException(Failed)
-      val unsafe  = LinkageError("synthetic only; fatal state is not an ordinary library failure")
+      val unsafe  = attached()
       if suppressed then primary.addSuppressed(unsafe)
       else
-        val attached = primary.initCause(unsafe)
-        assert(attached.eq(primary))
-      settled(execOn(context).attempt(Future.failed[Int](primary)), context) match
-        case Failure(delivered) => assert(delivered.eq(primary), "materialization changed or hid the unsafe wrapper")
-        case other              => fail(s"fatal wrapper was converted into an ordinary Left: $other")
+        val linked = primary.initCause(unsafe)
+        assert(linked.eq(primary))
+      (expected, settled(execOn(context).attempt(Future.failed[Int](primary)), context)) match
+        case (Expected.Materialised, outcome)         => assertEquals(outcome, Success(Left(Failed)))
+        case (Expected.KeepsFailure, Failure(thrown)) =>
+          assert(thrown.eq(primary), "materialization changed or hid the unsafe wrapper")
+        case (Expected.KeepsFailure, other)           =>
+          fail(s"an unsafe wrapper was converted into an ordinary Left: $other")
 
   // --- fixtures -------------------------------------------------------------
 

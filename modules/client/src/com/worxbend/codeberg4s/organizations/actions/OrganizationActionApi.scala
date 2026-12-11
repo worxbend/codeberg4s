@@ -13,6 +13,7 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
 }
 import com.worxbend.codeberg4s.repositories.actions.{
   ActionDecoders,
+  ActionRetries,
   ActionRunJob,
   ActionRunner,
   ActionSecret,
@@ -35,8 +36,9 @@ import scala.concurrent.Future
 /** An organisation's Actions surface: the runners it owns, and the secrets and variables its repositories inherit.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationActionApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationActionApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the repository Actions surface with one path segment changed==
@@ -313,7 +315,7 @@ final class OrganizationActionApi private[codeberg4s] (pipeline: ApiPipeline[Fut
   def updateVariable(org: OrgName, name: VariableName, command: UpdateVariable): Future[Unit] =
     pipeline.callUnit(
       OrganizationActionApi.updateVariableRequest(org, name, command),
-      OrganizationActionApi.updateVariableEligibility(command),
+      ActionRetries.updateVariable(command),
     )
 
   /** Deletes an organisation variable — `DELETE /orgs/{org}/actions/variables/{variablename}`.
@@ -447,15 +449,6 @@ object OrganizationActionApi:
     /** [[OrganizationActionApi.deleteVariable]] with its failure as a value. */
     def deleteVariable(org: OrgName, name: VariableName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(org, name))
-
-  /** Whether an update may be repeated, which depends on whether it moves the variable; see
-    * [[OrganizationActionApi.updateVariable]].
-    *
-    * The same decision `RepositoryActionApi` makes for the repository-scoped endpoint, restated rather than shared
-    * because that method is private to the repository group's own package.
-    */
-  private[actions] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
-    if command.renamedTo.isEmpty then RetryEligibility.AlwaysRetry else RetryEligibility.Never
 
   private def runnersRequest(org: OrgName, visibility: RunnerVisibility, params: PageParams): CodebergRequest =
     read(ListRunnersOperation, runnersPath(org), ActionQueries.runners(visibility) ++ PagingQuery.window(params))

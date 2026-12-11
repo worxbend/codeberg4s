@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s
 
-/** How the free-text `q` parameter of a search endpoint is checked, once, for every search this library offers.
+/** How the free-text `q` parameter of a search endpoint is checked, once, for the query-object searches (repository,
+  * user and issue search).
   *
   * Forgejo's search endpoints all take the keyword under the same name and give it the same non-treatment: it is
   * matched against whatever that endpoint considers searchable and never validated. Two things are still worth catching

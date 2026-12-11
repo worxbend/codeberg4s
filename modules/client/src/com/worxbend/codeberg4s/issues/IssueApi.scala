@@ -24,9 +24,10 @@ import java.time.Instant
   * of its own.
   *
   * Reached as `client.issues`. Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssueApi.attempt]] never fail and return
-  * an `Either` instead. The typed rail is derived from this one by [[com.worxbend.codeberg4s.core.Exec.attempt]], so
-  * the two cannot disagree about what an operation does.
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssueApi.attempt]] return library
+  * failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Failures==
   *
@@ -57,16 +58,17 @@ import java.time.Instant
   * The `PUT` and `DELETE` operations added later are decided per endpoint and each decision is justified where it is
   * made; the rule they are measured against is that [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]
   * requires the request to name exactly which object it acts on, by an identifier the instance never reuses, so that
-  * the state after N attempts is the state after one and nothing is created. [[IssueApi.movePin]] is the one `PATCH` in
-  * this class that meets that bar, and it says why.
+  * the state after N attempts is the state after one and nothing is created. [[IssuePinApi.movePin]], in the
+  * [[IssueApi.pins]] group, is the one `PATCH` on the issue surface that meets that bar, and it says why.
   *
   * ==The rest of the issue surface==
   *
-  * Seven sub-APIs hang off this class, each owning one concept and each with its own `attempt` rail:
-  * [[IssueApi.comments]], [[IssueApi.attachments]], [[IssueApi.reactions]], [[IssueApi.labels]],
-  * [[IssueApi.milestones]], [[IssueApi.times]] and [[IssueApi.subscriptions]]. They are separate classes rather than
-  * ninety more methods here for the reason [[com.worxbend.codeberg4s.repositories.RepositoryApi]] splits actions, Git
-  * and publishing out: a class nobody can read is a class nobody can review.
+  * Nine sub-APIs hang off this class, each owning one concept and each with its own `attempt` rail:
+  * [[IssueApi.comments]], [[IssueApi.dependencies]], [[IssueApi.pins]], [[IssueApi.attachments]],
+  * [[IssueApi.reactions]], [[IssueApi.labels]], [[IssueApi.milestones]], [[IssueApi.times]] and
+  * [[IssueApi.subscriptions]]. They are separate classes rather than ninety more methods here for the reason
+  * [[com.worxbend.codeberg4s.repositories.RepositoryApi]] splits actions, Git and publishing out: a class nobody can
+  * read is a class nobody can review.
   */
 final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 

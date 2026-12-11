@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationOptionDto, OrganizationQueries}
@@ -19,8 +19,9 @@ import java.time.LocalDate
 /** Organisation endpoints, together with the teams and the repositories that hang off them.
   *
   * Reached as `client.organizations`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==What is here, and what is on a neighbour==
@@ -75,9 +76,6 @@ import java.time.LocalDate
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
   * an already-validated type — [[OrgName]], [[TeamId]], [[com.worxbend.codeberg4s.users.Username]] — so a value that
   * would forge a path is rejected by its own smart constructor before a client is ever involved.
-  *
-  * [[isMember]] and [[isPublicMember]] are the two exceptions to the failure contract above, and they are exceptions in
-  * one direction only: for those two, and only those two, a `404` is an answer rather than a failure. Each says so.
   *
   * ==Retries: what creates, renames or destroys by handle is never repeated; what asserts a state is==
   *
@@ -595,7 +593,7 @@ object OrganizationApi:
     )
 
   private def deleteRequest(org: OrgName): CodebergRequest =
-    bodiless(DeleteOperation, HttpMethod.Delete, OrganizationRequests.organizationPath(org))
+    remove(DeleteOperation, OrganizationRequests.organizationPath(org))
 
   private def renameRequest(org: OrgName, newName: OrgName): CodebergRequest =
     write(
@@ -614,7 +612,7 @@ object OrganizationApi:
     )
 
   private def deleteAvatarRequest(org: OrgName): CodebergRequest =
-    bodiless(DeleteAvatarOperation, HttpMethod.Delete, avatarPath(org))
+    remove(DeleteAvatarOperation, avatarPath(org))
 
   private def repositoriesRequest(org: OrgName, params: PageParams): CodebergRequest =
     read(RepositoriesOperation, reposPath(org), PagingQuery.window(params))

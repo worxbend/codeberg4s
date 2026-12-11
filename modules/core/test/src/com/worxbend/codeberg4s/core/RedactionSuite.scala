@@ -50,6 +50,18 @@ final class RedactionSuite extends FunSuite:
     assertEquals(rendered, "https://forge.example/api/v1/repos")
     assert(!rendered.contains("hunter2"), s"the password survived in: $rendered")
 
+  test("user information ends at the last '@' of the authority, so an '@' in the password is stripped too"):
+    val rendered = Redaction.uri("https://u:p@ss@forge.example/api/v1", Nil, Nil)
+
+    assertEquals(rendered, "https://forge.example/api/v1")
+    assert(!rendered.contains("ss@"), s"part of the password survived in: $rendered")
+
+  test("an '@' in a path segment of the base uri is not mistaken for user information"):
+    assertEquals(Redaction.uri("https://forge.example/api/v1/@me", Nil, Nil), "https://forge.example/api/v1/@me")
+
+  test("a base uri without a scheme separator has no authority to trim and is kept verbatim"):
+    assertEquals(Redaction.uri("forge.example/api", Nil, Nil), "forge.example/api")
+
   test("a query already on the base uri is dropped rather than rendered"):
     assertEquals(Redaction.uri(s"$base?token=s3cret", List("repos"), Nil), s"$base/repos")
 
@@ -66,3 +78,18 @@ final class RedactionSuite extends FunSuite:
 
   test("cookies are masked too"):
     assertEquals(Redaction.headers(List("cookie" -> "i_like_gitea=abc")), List("cookie" -> "***"))
+
+  test("the sudo and one-time-password headers are masked"):
+    val sent   =
+      List("Sudo" -> "root", "X-Forgejo-OTP" -> "123456", "X-GITEA-OTP" -> "654321", "Accept" -> "application/json")
+    val masked = Redaction.headers(sent)
+
+    assertEquals(
+      masked,
+      List(
+        "Sudo"          -> Redaction.Mask,
+        "X-Forgejo-OTP" -> Redaction.Mask,
+        "X-GITEA-OTP"   -> Redaction.Mask,
+        "Accept"        -> "application/json"
+      )
+    )

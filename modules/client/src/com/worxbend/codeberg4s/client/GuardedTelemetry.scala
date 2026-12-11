@@ -57,22 +57,17 @@ private[codeberg4s] final class GuardedTelemetry(sink: Telemetry[Future])(using 
     try callback.transform(GuardedTelemetry.swallowed)
     catch
       case NonFatal(error) =>
-        if GuardedTelemetry.isFatal(error) then Future.failed(error) else Future.unit
+        if FailureCauses.mustPropagate(error) then Future.failed(error) else Future.unit
 
 private[codeberg4s] object GuardedTelemetry:
 
   /** The one outcome a guarded callback reports. Held as a value so that no callback allocates it. */
   private val Observed: Try[Unit] = Success(())
 
-  /** Turns any hideable outcome into success, and leaves a fatal one exactly as it was. */
-  private val swallowed: Try[Unit] => Try[Unit] =
-    case failure @ Failure(error) if isFatal(error) => failure
-    case _                                          => Observed
-
-  /** Inspect every cause, not just the ExecutionException box Scala Futures use for fatal failures. Identity tracking
-    * makes ordinary cycles finite; a small budget prevents hostile deep chains from overflowing a continuation and
-    * leaving its Future pending. An unseen tail is uncertain, so preserve the original failure rather than swallow it.
-    * Interrupts remain fatal here, independently of the transport's interrupt classification policy.
+  /** Turns any hideable outcome into success, and leaves a fatal one exactly as it was. Every cause is inspected, not
+    * just the ExecutionException box Scala Futures use for fatal failures; interrupts stay fatal here, and an unseen
+    * tail is preserved rather than swallowed.
     */
-  private def isFatal(error: Throwable): Boolean =
-    FailureCauses.inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))
+  private val swallowed: Try[Unit] => Try[Unit] =
+    case failure @ Failure(error) if FailureCauses.mustPropagate(error) => failure
+    case _                                                              => Observed

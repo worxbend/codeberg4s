@@ -131,17 +131,57 @@ final class PageWalkSuite extends FunSuite:
 
     assertEquals(result.value.flatMap(_.failed.toOption), Some(boom))
 
-  test("a step that throws fails the Future on the attempt rail rather than yielding a Left"):
-    // A defect in the caller's fold is not a failure of the listing, so it is
-    // not laundered into a CodebergError nobody can act on.
-    val listing = Listing(count = 3, size = 2)
-    val boom    = IllegalStateException("the fold cannot cope")
+  // A defect in the caller's step or onPage is not a failure of the listing, so
+  // neither rail launders it into a CodebergError nobody can act on.
+  for (entryPoint, walk) <- List[(String, (Listing, Throwable) => Future[?])](
+                              "PageWalk.fold"    ->
+                                ((listing, boom) =>
+                                  PageWalk.fold(PageParams.First, 0)(listing.fetch)((_, _) => throw boom)
+                                ),
+                              "PageWalk.foreach" ->
+                                ((listing, boom) => PageWalk.foreach(PageParams.First)(listing.fetch)(_ => throw boom)),
+                              "attempt.fold"     ->
+                                ((listing, boom) =>
+                                  PageWalk.attempt.fold(PageParams.First, 0)(rightFetch(listing))((_, _) => throw boom)
+                                ),
+                              "attempt.foreach"  ->
+                                ((listing, boom) =>
+                                  PageWalk.attempt.foreach(PageParams.First)(rightFetch(listing))(_ => throw boom)
+                                )
+                            )
+  do
+    test(s"$entryPoint: a step that throws fails the Future and requests no further page"):
+      val listing = Listing(count = 3, size = 2)
+      val boom    = IllegalStateException("the fold cannot cope")
 
-    val result = PageWalk.attempt.fold(PageParams.First, 0)(params => listing.fetch(params).map(Right(_))): (_, _) =>
-      throw boom
+      val result = walk(listing, boom)
 
-    assertEquals(result.value.flatMap(_.failed.toOption), Some(boom))
-    assertEquals(listing.requested, List(1), "no further page is requested once the step has failed")
+      assertEquals(result.value.flatMap(_.failed.toOption), Some(boom))
+      assertEquals(listing.requested, List(1), "no further page is requested once the step has failed")
+
+  for (variant, fetch) <- List[(String, Throwable => PageParams => Future[Either[CodebergError, Page[Int]]])](
+                            "throws"                              -> (boom => _ => throw boom),
+                            "returns a failed Future on page two" ->
+                              (boom =>
+                                params =>
+                                  if params.page.value >= 2 then Future.failed(boom)
+                                  else
+                                    Future.successful(Right(Page(
+                                      Vector(1),
+                                      params,
+                                      None,
+                                      PageNumber.from(2).toOption,
+                                      None
+                                    )))
+                              )
+                          )
+  do
+    test(s"attempt.all: a fetch that $variant fails the Future rather than yielding a Left"):
+      val boom = IllegalStateException("client has been closed")
+
+      val result = PageWalk.attempt.all(PageParams.First)(fetch(boom))
+
+      assertEquals(result.value.flatMap(_.failed.toOption), Some(boom))
 
   test("the page size the caller chose is carried to every page"):
     val requested = ListBuffer.empty[PageParams]
@@ -202,31 +242,23 @@ final class PageWalkSuite extends FunSuite:
 
     assertEquals(result.value.flatMap(_.failed.toOption), Some(boom))
 
-  test("a server that always offers a next page cannot spin forever"):
+  test("hitting the page cap fails rather than returning the pages gathered so far"):
     // Bounded rather than trusted: a misbehaving or misconfigured instance that
-    // never stops offering rel="next" must not hang the caller's process.
+    // never stops offering rel="next" must not hang the caller's process. The
+    // defect this replaced: the cap returned the accumulated state, which is the
+    // same shape a complete walk returns. A caller could not tell a listing of
+    // ten thousand pages from one of ten thousand and one.
     val visited = ListBuffer.empty[Int]
 
     def fetch(params: PageParams): Future[Page[Int]] =
       visited.append(params.page.value)
       Future.successful(Page(Vector(1), params, None, PageNumber.from(params.page.value + 1).toOption, None))
 
-    val result = PageWalk.fold(PageParams.First, 0)(fetch)((count, page) => count + page.items.size)
-
-    assertEquals(visited.size, PageWalk.MaxPages)
-    assert(result.value.exists(_.isFailure), "the walk should not have returned a value")
-
-  test("hitting the page cap fails rather than returning the pages gathered so far"):
-    // The defect this replaced: the cap returned the accumulated state, which is
-    // the same shape a complete walk returns. A caller could not tell a listing
-    // of ten thousand pages from one of ten thousand and one.
-    def fetch(params: PageParams): Future[Page[Int]] =
-      Future.successful(Page(Vector(1), params, None, PageNumber.from(params.page.value + 1).toOption, None))
-
     val result              = PageWalk.fold(PageParams.First, 0)(fetch)((count, page) => count + page.items.size)
     val expected: Throwable =
       CodebergException(CodebergError.WalkTruncated(PageWalk.MaxPages, PageParams(cappedPage, PageSize.Default)))
 
+    assertEquals(visited.size, PageWalk.MaxPages)
     assertEquals(result.value.flatMap(_.failed.toOption), Some(expected))
 
   test("the truncation error resumes at the page the walk refused, keeping the caller's page size"):
@@ -304,6 +336,10 @@ final class PageWalkSuite extends FunSuite:
 
     assertEquals(result, Right(()))
     assertEquals(sizes.toList, List(2, 2, 2))
+
+  /** `listing` served on the `.attempt` rail, every page a `Right`. */
+  private def rightFetch(listing: Listing)(params: PageParams): Future[Either[CodebergError, Page[Int]]] =
+    listing.fetch(params).map(Right(_))
 
   /** The page a capped walk is offered and declines: one past the last it fetched. */
   private val cappedPage: PageNumber =

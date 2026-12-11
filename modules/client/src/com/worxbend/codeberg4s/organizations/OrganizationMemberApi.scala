@@ -1,7 +1,8 @@
 package com.worxbend.codeberg4s.organizations
 
+import com.worxbend.codeberg4s.client.StatusProbe
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read}
+import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.social.BlockedUser
@@ -17,8 +18,9 @@ import scala.concurrent.Future
   * decisions are unchanged by the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationMemberApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationMemberApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Membership read from both ends==
@@ -53,6 +55,9 @@ import scala.concurrent.Future
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
   * an already-validated type, so a value that would forge a path or a query parameter is rejected by its own smart
   * constructor before a client is ever involved.
+  *
+  * [[isMember]] and [[isPublicMember]] are the two exceptions to the failure contract above, and they are exceptions in
+  * one direction only: for those two, and only those two, a `404` is an answer rather than a failure. Each says so.
   *
   * ==Retries==
   *
@@ -124,25 +129,24 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     * '''This endpoint answers with a status, not a body.''' `204` means member, `404` means not a member, and there is
     * no payload either way. So this is one of two operations in this class that read a `404` as an answer rather than
     * as a failure — it becomes `false` on the success channel, and every other status keeps travelling on the error
-    * channel exactly as it would elsewhere. [[com.worxbend.codeberg4s.pulls.PullRequestApi.isMerged]] is the pattern.
+    * channel exactly as it would elsewhere, without reaching telemetry as an error.
+    * [[com.worxbend.codeberg4s.client.StatusProbe]] holds the shared `404`.
     *
     * '''The `404` is genuinely ambiguous, and the ambiguity is Forgejo's.''' The same status answers "not a member",
-    * "no such organisation" and "no such account". A caller who needs to tell them apart reads [[get]], which
-    * distinguishes the middle one.
+    * "no such organisation" and "no such account". A caller who needs to tell them apart reads [[OrganizationApi.get]],
+    * which distinguishes the middle one.
     *
     * '''There is a `303` in the spec, and it is not a failure either.''' Forgejo redirects a caller who may not see the
     * full membership to `/orgs/{org}/public_members/{username}`, which then answers the narrower question — meaning a
     * `true` from this method can mean "a public member" rather than "a member", when the credentials could not see
     * more. [[isPublicMember]] asks the narrow question deliberately.
     *
-    * '''Whether the redirect is followed depends on the backend, so this method does not rely on it.''' A client built
-    * by `CodebergClient.apply` sits on sttp's default backend, which follows redirects, and the `204` or `404` that
-    * arrives here is the redirected answer. A client built by `CodebergClient.usingBackend` sits on whatever the caller
-    * supplied, and a bare backend — a `BackendStub`, or a backend deliberately built without `FollowRedirectsBackend` —
-    * hands the `303` itself back. This method treats any `3xx` as "not determinable from here" and asks
-    * [[isPublicMember]] instead, which is exactly the question the redirect would have asked, so the answer is the same
-    * on either kind of backend. A backend that follows redirects never shows a `3xx` here at all, and the fallback
-    * costs nothing.
+    * '''The redirect is not followed, so this method answers it itself.''' Redirects are disabled for every backend
+    * this library builds, so the `303` arrives here as a status, without reaching telemetry as an error. This method
+    * treats any `3xx` as "not determinable from here" and asks [[isPublicMember]] instead, which is exactly the
+    * question the redirect would have asked, at the cost of one extra `GET`. Only a caller-supplied backend that
+    * ignores sttp's request-level `followRedirects(false)` could hand back the redirected `204` or `404`, and then the
+    * answer is the same.
     *
     * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]] like any other `GET`. A `404`
     * is not a retryable status, so the `false` answer is never reached by way of an exhausted retry budget.
@@ -157,13 +161,17 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     *   the account handle
     */
   def isMember(org: OrgName, username: Username): Future[Boolean] =
-    val asked = OrganizationMemberApi.probe(pipeline, OrganizationMemberApi.isMemberRequest(org, username))
+    val asked = pipeline.callStatus(
+      OrganizationMemberApi.isMemberRequest(org, username),
+      RetryEligibility.IdempotentOnly,
+      Some(true),
+    ):
+      case StatusProbe.Absent                                 => Some(false)
+      case status if OrganizationMemberApi.isRedirect(status) => None
 
-    exec.flatMap(exec.attempt(asked)):
-      case Right(answer)                                                                        => exec.pure(answer)
-      case Left(CodebergError.Api(_, status, _, _)) if OrganizationMemberApi.isRedirect(status) =>
-        isPublicMember(org, username)
-      case Left(error)                                                                          => exec.raise(error)
+    exec.flatMap(asked):
+      case Some(answer) => exec.pure(answer)
+      case None         => isPublicMember(org, username)
 
   /** Asks whether an account is a '''public''' member — `GET /orgs/{org}/public_members/{username}`.
     *
@@ -179,12 +187,12 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     *   the account handle
     */
   def isPublicMember(org: OrgName, username: Username): Future[Boolean] =
-    OrganizationMemberApi.probe(pipeline, OrganizationMemberApi.isPublicMemberRequest(org, username))
+    StatusProbe.ask(pipeline, OrganizationMemberApi.isPublicMemberRequest(org, username))
 
   /** Removes an account from the organisation — `DELETE /orgs/{org}/members/{username}`.
     *
     * '''This removes them from every team as well''', because team membership is a subset of organisation membership.
-    * Removing someone from one team is [[teamAdmin]]'s `removeMember`.
+    * Removing someone from one team is [[OrganizationApi.teamAdmin]]'s `removeMember`.
     *
     * '''Retried''', under the class-level rule: a `DELETE` membership toggle keyed by a username asserts "this account
     * is not a member", a repeat after a lost success finds that already true, and nothing is created. The cost is the
@@ -251,7 +259,8 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
   /** Lists the accounts an organisation has blocked — `GET /orgs/{org}/list_blocked`.
     *
     * '''The entries do not name the accounts.''' Forgejo's `BlockedUser` model declares `block_id` and `created_at` and
-    * nothing else; see [[BlockedUser]] for why that is reported as-is rather than patched over with a guessed field.
+    * nothing else; see [[com.worxbend.codeberg4s.users.social.BlockedUser]] for why that is reported as-is rather than
+    * patched over with a guessed field.
     *
     * '''Failures.''' The group contract above. The spec declares only a `200` for this operation, which means nothing:
     * `docs/HAZARDS.md` §2 measured the spec's error coverage to be decorative, and a `404` for an organisation that
@@ -293,8 +302,8 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
   /** Lifts a block — `PUT /orgs/{org}/unblock/{username}`.
     *
     * '''A `PUT`, not a `DELETE`, and that is the API's own shape.''' The block is lifted by naming the account at a
-    * second path rather than by deleting the record [[blockedUsers]] reports — which is why [[BlockId]] is never handed
-    * to anything.
+    * second path rather than by deleting the record [[blockedUsers]] reports — which is why
+    * [[com.worxbend.codeberg4s.users.social.BlockId]] is never handed to anything.
     *
     * '''Retried''', for [[blockUser]]'s reason, with the mirror-image cost: `422` is what an account that is not
     * blocked produces, so a lost success followed by a retry can surface `Api(422)` for an unblock that did take.
@@ -488,14 +497,6 @@ object OrganizationMemberApi:
     ): Future[Either[CodebergError, OrganizationPermissions]] =
       exec.attempt(rail.userPermissions(username, org))
 
-  /** The status Forgejo answers when the subject of a membership probe is not a member.
-    *
-    * A `404` from those two endpoints is an answer rather than a failure, and they are the only place in this group
-    * that reads a status that way. Named rather than written inline so the pattern below says why it exists;
-    * [[com.worxbend.codeberg4s.pulls.PullRequestApi]] does the same for its merge probe.
-    */
-  private val NotAMember: Int = 404
-
   /** Whether `status` is the redirect Forgejo issues from the full membership probe to the public one.
     *
     * The spec declares a `303`; the range is accepted rather than the one code because a reverse proxy may rewrite it,
@@ -505,21 +506,6 @@ object OrganizationMemberApi:
   private def isRedirect(status: Int): Boolean =
     status >= 300 && status < 400
 
-  /** Runs a status-only membership probe: `204` is `true`, `404` is `false`, everything else fails.
-    *
-    * Written once because [[OrganizationMemberApi.isMember]] and [[OrganizationMemberApi.isPublicMember]] are the same
-    * shape, and a second copy that quietly widened the accepted status would be indistinguishable from one that did
-    * not.
-    */
-  private def probe(pipeline: ApiPipeline[Future], request: CodebergRequest)(using
-      exec: Exec[Future]): Future[Boolean] =
-    val asked = pipeline.callUnit(request, RetryEligibility.IdempotentOnly)
-
-    exec.flatMap(exec.attempt(asked)):
-      case Right(_)                                     => exec.pure(true)
-      case Left(CodebergError.Api(_, NotAMember, _, _)) => exec.pure(false)
-      case Left(error)                                  => exec.raise(error)
-
   private def membersRequest(org: OrgName, params: PageParams): CodebergRequest =
     read(MembersOperation, membersPath(org), PagingQuery.window(params))
 
@@ -527,7 +513,7 @@ object OrganizationMemberApi:
     read(IsMemberOperation, memberPath(org, username), Nil)
 
   private def removeMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    bodiless(RemoveMemberOperation, HttpMethod.Delete, memberPath(org, username))
+    remove(RemoveMemberOperation, memberPath(org, username))
 
   private def publicMembersRequest(org: OrgName, params: PageParams): CodebergRequest =
     read(PublicMembersOperation, publicMembersPath(org), PagingQuery.window(params))
@@ -539,7 +525,7 @@ object OrganizationMemberApi:
     bodiless(PublicizeMemberOperation, HttpMethod.Put, publicMemberPath(org, username))
 
   private def concealMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    bodiless(ConcealMemberOperation, HttpMethod.Delete, publicMemberPath(org, username))
+    remove(ConcealMemberOperation, publicMemberPath(org, username))
 
   private def blockedUsersRequest(org: OrgName, params: PageParams): CodebergRequest =
     read(

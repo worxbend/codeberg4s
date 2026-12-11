@@ -6,7 +6,14 @@ import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.wire.OrganizationQueries
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.quota.{QuotaInfo, QuotaSubject, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
+import com.worxbend.codeberg4s.quota.{
+  QuotaDecoders,
+  QuotaInfo,
+  QuotaSubject,
+  QuotaUsedArtifact,
+  QuotaUsedAttachment,
+  QuotaUsedPackage
+}
 
 import scala.concurrent.Future
 
@@ -14,8 +21,9 @@ import scala.concurrent.Future
   *
   * Reached as `client.organizations.quota`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
-  * [[OrganizationQuotaApi.attempt]] never fail and return an `Either` instead. The typed rail is derived from this one
-  * by [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
+  * [[OrganizationQuotaApi.attempt]] return library failures as an `Either` instead; defects and lifecycle failures
+  * still fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Every operation here is a `GET`==
   *
@@ -78,8 +86,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the organisation handle
     */
   def get(org: OrgName): Future[QuotaInfo] =
-    pipeline.call(OrganizationQuotaApi.getRequest(org), RetryEligibility.IdempotentOnly)(using
-      OrganizationDecoders.quotaInfo)
+    pipeline.call(OrganizationQuotaApi.getRequest(org), RetryEligibility.IdempotentOnly)(using QuotaDecoders.info)
 
   /** Asks whether the organisation is still within quota for one subject — `GET /orgs/{org}/quota/check`.
     *
@@ -103,7 +110,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     */
   def check(org: OrgName, subject: QuotaSubject): Future[Boolean] =
     pipeline.call(OrganizationQuotaApi.checkRequest(org, subject), RetryEligibility.IdempotentOnly)(using
-      OrganizationDecoders.quotaCheck)
+      QuotaDecoders.check)
 
   /** Lists the Actions artifacts counting towards the quota — `GET /orgs/{org}/quota/artifacts`.
     *
@@ -120,8 +127,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def artifacts(org: OrgName, params: PageParams): Future[Page[QuotaUsedArtifact]] =
-    pipeline.callPage(OrganizationQuotaApi.artifactsRequest(org, params), params)(using
-      OrganizationDecoders.quotaArtifacts)
+    pipeline.callPage(OrganizationQuotaApi.artifactsRequest(org, params), params)(using QuotaDecoders.artifacts)
 
   /** Lists the attachments counting towards the quota — `GET /orgs/{org}/quota/attachments`.
     *
@@ -136,8 +142,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def attachments(org: OrgName, params: PageParams): Future[Page[QuotaUsedAttachment]] =
-    pipeline.callPage(OrganizationQuotaApi.attachmentsRequest(org, params), params)(using
-      OrganizationDecoders.quotaAttachments)
+    pipeline.callPage(OrganizationQuotaApi.attachmentsRequest(org, params), params)(using QuotaDecoders.attachments)
 
   /** Lists the package versions counting towards the quota — `GET /orgs/{org}/quota/packages`.
     *
@@ -152,8 +157,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def packages(org: OrgName, params: PageParams): Future[Page[QuotaUsedPackage]] =
-    pipeline.callPage(OrganizationQuotaApi.packagesRequest(org, params), params)(using
-      OrganizationDecoders.quotaPackages)
+    pipeline.callPage(OrganizationQuotaApi.packagesRequest(org, params), params)(using QuotaDecoders.packages)
 
 /** The requests [[OrganizationQuotaApi]] issues, its operation ids, and its typed rail. */
 object OrganizationQuotaApi:

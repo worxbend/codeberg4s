@@ -7,18 +7,9 @@ import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.issues.Label
 import com.worxbend.codeberg4s.issues.wire.LabelDto
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationDto, OrganizationPermissionsDto, TeamDto}
-import com.worxbend.codeberg4s.quota.wire.{
-  QuotaInfoDto,
-  QuotaUsedArtifactDto,
-  QuotaUsedAttachmentDto,
-  QuotaUsedPackageDto
-}
-import com.worxbend.codeberg4s.quota.{QuotaInfo, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
 import com.worxbend.codeberg4s.repositories.Repository
 import com.worxbend.codeberg4s.repositories.admin.RepositoryActivity
 import com.worxbend.codeberg4s.repositories.admin.wire.ActivityDto
-import com.worxbend.codeberg4s.repositories.hooks.Webhook
-import com.worxbend.codeberg4s.repositories.hooks.wire.WebhookDto
 import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
 import com.worxbend.codeberg4s.users.User
 import com.worxbend.codeberg4s.users.social.BlockedUser
@@ -52,6 +43,10 @@ import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
   * one `Activity` model. That last name reads oddly on an organisation feed; it is still the right type, because the
   * payload is identical and a second copy of a twenty-seven-case action vocabulary is precisely the defect the ledger
   * names.
+  *
+  * Webhooks and quota are not decoded here at all: their decoders live in
+  * [[com.worxbend.codeberg4s.repositories.hooks.WebhookDecoders]] and [[com.worxbend.codeberg4s.quota.QuotaDecoders]],
+  * shared with the repository and account surfaces, so the sensitive marking on webhooks holds on every route at once.
   */
 private[organizations] object OrganizationDecoders:
 
@@ -92,20 +87,6 @@ private[organizations] object OrganizationDecoders:
     WireDecode.single(Json.decoder[SearchEnvelopeDto[TeamDto]]): envelope =>
       WireModel.all(JsonPath.Root.field("data"), envelope.data)
 
-  /** One webhook object, as the organisation hook routes return it. Marked
-    * [[com.worxbend.codeberg4s.core.Decode.sensitive]]: the `Hook` payload carries `authorization_header`, a bearer
-    * credential replayed on every delivery, so a body that does not decode must not be quoted into
-    * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] or handed to a telemetry sink.
-    */
-  val webhook: Decode[Webhook] =
-    Decode.sensitive(WireDecode.single(Json.decoder[WebhookDto])(_.toDomain))
-
-  /** A bare array of webhook objects, as `GET /orgs/{org}/hooks` returns it. Sensitive for the reason [[webhook]]
-    * gives.
-    */
-  val webhooks: Decode[Vector[Webhook]] =
-    Decode.sensitive(WireDecode.vector(Json.decoder[Vector[WebhookDto]]))
-
   /** One label object, as the organisation label routes return it. */
   val label: Decode[Label] =
     WireDecode.single(Json.decoder[LabelDto])(_.toDomain)
@@ -125,28 +106,3 @@ private[organizations] object OrganizationDecoders:
   /** The five effective permission flags, as `GET /users/{username}/orgs/{org}/permissions` returns them. */
   val permissions: Decode[OrganizationPermissions] =
     WireDecode.single(Json.decoder[OrganizationPermissionsDto])(_.toDomain)
-
-  /** The quota tree, as `GET /orgs/{org}/quota` returns it. */
-  val quotaInfo: Decode[QuotaInfo] =
-    WireDecode.single(Json.decoder[QuotaInfoDto])(_.toDomain)
-
-  /** The bare JSON boolean `GET /orgs/{org}/quota/check` answers with.
-    *
-    * The only decoder in this package with no DTO behind it, because there is no object: the spec types the `200` as
-    * `{"type": "boolean"}` and the body really is the literal `true` or `false`. A body that is neither becomes a
-    * [[com.worxbend.codeberg4s.core.DecodeFailure]] at the root, like any other shape mismatch.
-    */
-  val quotaCheck: Decode[Boolean] =
-    Json.decoder[Boolean]
-
-  /** A bare array of artifact usage entries. */
-  val quotaArtifacts: Decode[Vector[QuotaUsedArtifact]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedArtifactDto]])(QuotaUsedArtifactDto.toDomainAll(JsonPath.Root, _))
-
-  /** A bare array of attachment usage entries. */
-  val quotaAttachments: Decode[Vector[QuotaUsedAttachment]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedAttachmentDto]])(QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, _))
-
-  /** A bare array of package usage entries. */
-  val quotaPackages: Decode[Vector[QuotaUsedPackage]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedPackageDto]])(QuotaUsedPackageDto.toDomainAll(JsonPath.Root, _))

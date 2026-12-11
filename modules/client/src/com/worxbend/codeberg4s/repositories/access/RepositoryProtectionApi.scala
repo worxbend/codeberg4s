@@ -20,8 +20,9 @@ import scala.concurrent.Future
   * the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryProtectionApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryProtectionApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Branch and tag protections are not the same shape==
@@ -150,12 +151,12 @@ final class RepositoryProtectionApi private[codeberg4s] (pipeline: ApiPipeline[F
 
   /** Removes a branch protection rule — `DELETE /repos/{owner}/{repo}/branch_protections/{name}`.
     *
-    * '''Never retried, unlike every other delete in this library.''' The bar for repeating a delete is that the request
-    * names an identifier the instance never reuses, and a rule '''name''' is not one: a rule called `main` can be
-    * deleted and another created under the same name a second later. If the first attempt succeeded and its response
-    * was lost, a retry would delete whatever now answers to that name — which on this endpoint means silently
-    * unprotecting a branch someone had just protected. [[deleteTagProtection]] is addressed by a number and is retried;
-    * the difference between the two is exactly that.
+    * '''Never retried, unlike an id-addressed delete such as [[deleteTagProtection]].''' The bar for repeating a delete
+    * is that the request names an identifier the instance never reuses, and a rule '''name''' is not one: a rule called
+    * `main` can be deleted and another created under the same name a second later. If the first attempt succeeded and
+    * its response was lost, a retry would delete whatever now answers to that name — which on this endpoint means
+    * silently unprotecting a branch someone had just protected. [[deleteTagProtection]] is addressed by a number and is
+    * retried; the difference between the two is exactly that.
     *
     * '''Answers `204`.'''
     *

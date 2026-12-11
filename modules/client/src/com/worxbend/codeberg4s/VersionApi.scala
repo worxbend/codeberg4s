@@ -11,8 +11,9 @@ import scala.concurrent.Future
 /** `GET /version` — what software the instance is running.
   *
   * Reached as `client.version`. Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[CodebergException]], and the same operations on [[VersionApi.attempt]] never fail and return an `Either` instead.
-  * The typed rail is derived from this one by [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree
+  * [[CodebergException]], and the same operations on [[VersionApi.attempt]] return library failures as an `Either`
+  * instead; defects and lifecycle failures still fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The
+  * typed rail is derived from this one by [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree
   * about what an operation does.
   */
 final class VersionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):

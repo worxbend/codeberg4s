@@ -261,6 +261,28 @@ final class ApiPipelineSuite extends FunSuite:
     assertEquals(result, Left(CodebergError.Transport(contextOf("issues.list", HttpMethod.Get, None), cause)))
     assertEquals(http.sends, 1)
 
+  test("a transport detail already clipped to the bound keeps its truncation marker"):
+    given Decode[String] = body => Right(body.text)
+    val clipped          = "y".repeat(DiagnosticRedaction.MaxCauseDetailLength - 3) + "..."
+    val cause            = TransportCause.Tls(clipped)
+    val http             = FakeHttpPort.broken(TransportFailure(cause))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.IdempotentOnly)
+
+    assertEquals(clipped.length, DiagnosticRedaction.MaxCauseDetailLength)
+    assertEquals(result, Left(CodebergError.Transport(contextOf("issues.list", HttpMethod.Get, None), cause)))
+
+  test("a transport detail beyond the bound is clipped to it"):
+    given Decode[String] = body => Right(body.text)
+    val http             = FakeHttpPort.broken(TransportFailure(TransportCause.Tls("y".repeat(300))))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.IdempotentOnly)
+
+    val clipped = TransportCause.Tls("y".repeat(DiagnosticRedaction.MaxCauseDetailLength))
+    assertEquals(result, Left(CodebergError.Transport(contextOf("issues.list", HttpMethod.Get, None), clipped)))
+
   test("a transport failure that keeps recurring ends as RetriesExhausted preserving the last failure"):
     given Decode[String] = body => Right(body.text)
     val cause            = TransportCause.Timeout("read timed out")
@@ -397,6 +419,31 @@ final class ApiPipelineSuite extends FunSuite:
         )
       ),
     )
+
+  test("callStatus answers a status it was told to, as a success that reports no error and is not retried"):
+    val http      = FakeHttpPort.always(responseOf(404, forgejoErrorBody))
+    val telemetry = RecordingTelemetry(failing = false)
+
+    val result = pipelineOf(http, FakeTimer(0L), telemetry, stubErrorBody)
+      .callStatus(listing, RetryEligibility.IdempotentOnly, true):
+        case 404 => false
+
+    assertEquals(result, Right(false))
+    assertEquals(telemetry.events, Vector("request issues.list", "response 404"))
+    assertEquals(http.sends, 1)
+
+  test("callStatus still fails an unanswered status, final telemetry report included"):
+    val http      = FakeHttpPort.always(responseOf(403, forgejoErrorBody))
+    val telemetry = RecordingTelemetry(failing = false)
+
+    val result = pipelineOf(http, FakeTimer(0L), telemetry, stubErrorBody)
+      .callStatus(listing, RetryEligibility.IdempotentOnly, true):
+        case 404 => false
+
+    result match
+      case Left(CodebergError.Api(_, status, _, _)) => assertEquals(status, 403)
+      case other                                    => fail(s"expected an Api failure, got $other")
+    assertEquals(telemetry.events, Vector("request issues.list", "response 403", "error Api", "error Api"))
 
   test("callPage assembles a page from the response headers, not from the item count"):
     given Decode[Vector[Int]] = _ => Right(Vector(1, 2, 3))

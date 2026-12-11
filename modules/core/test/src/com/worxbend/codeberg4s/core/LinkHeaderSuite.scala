@@ -26,6 +26,9 @@ final class LinkHeaderSuite extends FunSuite:
   test("a relation type is matched case-insensitively"):
     assertEquals(LinkHeader.parse("<a?page=2>; rel=\"NEXT\""), Map("next" -> "a?page=2"))
 
+  test("the rel parameter name is matched case-insensitively"):
+    assertEquals(LinkHeader.parse("<x?page=2>; REL=\"next\""), Map("next" -> "x?page=2"))
+
   test("one element declaring several relation types contributes one entry each"):
     assertEquals(LinkHeader.parse("<a?page=1>; rel=\"first prev\""), Map("first" -> "a?page=1", "prev" -> "a?page=1"))
 

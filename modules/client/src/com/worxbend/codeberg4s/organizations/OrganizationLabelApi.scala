@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.{CreateLabelOptionDto, EditLabelOptionDto}
 import com.worxbend.codeberg4s.issues.{CreateLabel, EditLabel, Label, LabelId}
@@ -14,8 +14,9 @@ import scala.concurrent.Future
   *
   * Reached as `client.organizations.labels`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
-  * [[OrganizationLabelApi.attempt]] never fail and return an `Either` instead. The typed rail is derived from this one
-  * by [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
+  * [[OrganizationLabelApi.attempt]] return library failures as an `Either` instead; defects and lifecycle failures
+  * still fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the repository label model, and there is a capture proving it==
   *
@@ -247,7 +248,7 @@ object OrganizationLabelApi:
     )
 
   private def deleteRequest(org: OrgName, id: LabelId): CodebergRequest =
-    bodiless(DeleteOperation, HttpMethod.Delete, labelPath(org, id))
+    remove(DeleteOperation, labelPath(org, id))
 
   private def labelsPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ LabelsSegment

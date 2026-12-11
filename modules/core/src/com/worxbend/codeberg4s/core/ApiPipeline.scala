@@ -8,8 +8,6 @@ import com.worxbend.codeberg4s.{ApiErrorBody, CallContext, CodebergConfig, Codeb
 import scala.concurrent.duration.FiniteDuration
 import scala.util.Try
 
-import java.util.Locale
-
 /** The single path every API call takes: send, retry, classify, decode, observe.
   *
   * Endpoints describe *what* to call by building a [[CodebergRequest]]; this class owns *how* a call is made. Keeping
@@ -81,8 +79,8 @@ final class ApiPipeline[F[_]](
     *   the decoded value, or a [[com.worxbend.codeberg4s.CodebergError]] in `F`'s error channel
     */
   def call[A](request: CodebergRequest, eligibility: RetryEligibility)(using decode: Decode[A]): F[A] =
-    perform(request, eligibility, config.maxResponseBodyBytes, decode.sensitive)((ctx, response) =>
-      decoded[A](ctx, response.body)
+    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.of(decode), ApiPipeline.Unanswered)(
+      (ctx, response) => decoded[A](ctx, response.body)
     )
 
   /** As [[call]], withholding payload-derived diagnostics when the request carries a secret. */
@@ -96,11 +94,38 @@ final class ApiPipeline[F[_]](
     * call. Non-2xx statuses are classified exactly as in [[call]].
     */
   def callUnit(request: CodebergRequest, eligibility: RetryEligibility): F[Unit] =
-    perform(request, eligibility, config.maxResponseBodyBytes, false)((_, _) => Right(()))
+    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Ordinary, ApiPipeline.Unanswered)(
+      (_, _) => Right(())
+    )
 
   /** As [[callUnit]], withholding response and transport diagnostics for a secret-bearing request. */
   private[codeberg4s] def callUnitSensitive(request: CodebergRequest, eligibility: RetryEligibility): F[Unit] =
-    perform(request, eligibility, config.maxResponseBodyBytes, true)((_, _) => Right(()))
+    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Withheld, ApiPipeline.Unanswered)(
+      (_, _) => Right(())
+    )
+
+  /** As [[callUnit]], for an endpoint whose status is the whole answer: a yes/no probe.
+    *
+    * A 2xx status gives `onSuccess`, and the body is ignored as in [[callUnit]]. A status `answer` is defined at is a
+    * successful attempt carrying that value: it gets [[Telemetry.onRequest]] and [[Telemetry.onResponse]], never
+    * [[Telemetry.onError]] (per attempt or final), and it is not retried. `answer` is consulted before the 2xx check,
+    * so it should cover only non-2xx statuses. Any other status is classified exactly as in [[callUnit]].
+    *
+    * @param request
+    *   the call to make
+    * @param eligibility
+    *   whether repeating this call is acceptable at all
+    * @param onSuccess
+    *   the value a 2xx status answers
+    * @param answer
+    *   the non-2xx statuses that are answers rather than failures, and the value each answers
+    */
+  private[codeberg4s] def callStatus[A](request: CodebergRequest, eligibility: RetryEligibility, onSuccess: A)(
+      answer: PartialFunction[Int, A]
+  ): F[A] =
+    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Ordinary, answer.lift)((_, _) =>
+      Right(onSuccess)
+    )
 
   /** As [[call]], but assembles a [[com.worxbend.codeberg4s.paging.Page]] from the response's paging headers.
     *
@@ -114,7 +139,13 @@ final class ApiPipeline[F[_]](
     *   the window that was requested; it is kept on the returned page
     */
   def callPage[A](request: CodebergRequest, params: PageParams)(using decode: Decode[Vector[A]]): F[Page[A]] =
-    perform(request, RetryEligibility.IdempotentOnly, config.maxResponseBodyBytes, decode.sensitive): (ctx, response) =>
+    perform(
+      request,
+      RetryEligibility.IdempotentOnly,
+      config.maxResponseBodyBytes,
+      ApiPipeline.Disclosure.of(decode),
+      ApiPipeline.Unanswered,
+    ): (ctx, response) =>
       decoded[Vector[A]](ctx, response.body).map(items => Pages.from(response, params, items))
 
   /** As [[callPage]], withholding diagnostics for a secret-bearing request independently of the decoder. */
@@ -135,7 +166,13 @@ final class ApiPipeline[F[_]](
     */
   def callEnvelopePage[A](request: CodebergRequest, params: PageParams)(using
       decode: Decode[ListEnvelope[A]]): F[Page[A]] =
-    perform(request, RetryEligibility.IdempotentOnly, config.maxResponseBodyBytes, decode.sensitive): (ctx, response) =>
+    perform(
+      request,
+      RetryEligibility.IdempotentOnly,
+      config.maxResponseBodyBytes,
+      ApiPipeline.Disclosure.of(decode),
+      ApiPipeline.Unanswered,
+    ): (ctx, response) =>
       decoded[ListEnvelope[A]](ctx, response.body).map(envelope => Pages.fromEnvelope(response, params, envelope))
 
   /** As [[callEnvelopePage]], withholding diagnostics for a secret-bearing request. */
@@ -151,8 +188,9 @@ final class ApiPipeline[F[_]](
     *
     * The body bound is [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]] rather than the smaller
     * [[com.worxbend.codeberg4s.CodebergConfig.maxResponseBodyBytes]] every other call reads under, because a CI
-    * artifact is legitimately far larger than any JSON document Forgejo will produce. Choosing that bound is the only
-    * thing that makes this method different from [[call]].
+    * artifact is legitimately far larger than any JSON document Forgejo will produce. The bound is what this method
+    * changes about reading the body; the other differences from [[call]] are that a successful body is returned
+    * undecoded and the eligibility is always [[RetryEligibility.IdempotentOnly]].
     *
     * Retry, telemetry, status mapping and `CallContext` behave exactly as they do everywhere else. An error body is
     * still JSON text even on an endpoint whose success body is an archive, so a non-2xx response is parsed the usual
@@ -161,13 +199,23 @@ final class ApiPipeline[F[_]](
     * Always [[RetryEligibility.IdempotentOnly]] — every endpoint that answers an archive in this API is a `GET`.
     */
   def callDownload(request: CodebergRequest): F[CodebergResponse] =
-    perform(request, RetryEligibility.IdempotentOnly, config.maxDownloadBodyBytes, false)((_, response) =>
-      Right(response)
-    )
+    perform(
+      request,
+      RetryEligibility.IdempotentOnly,
+      config.maxDownloadBodyBytes,
+      ApiPipeline.Disclosure.Ordinary,
+      ApiPipeline.Unanswered,
+    )((_, response) => Right(response))
 
   /** As [[callDownload]], withholding diagnostics without changing the successful bytes or headers. */
   private[codeberg4s] def callDownloadSensitive(request: CodebergRequest): F[CodebergResponse] =
-    perform(request, RetryEligibility.IdempotentOnly, config.maxDownloadBodyBytes, true)((_, response) => Right(response))
+    perform(
+      request,
+      RetryEligibility.IdempotentOnly,
+      config.maxDownloadBodyBytes,
+      ApiPipeline.Disclosure.Withheld,
+      ApiPipeline.Unanswered,
+    )((_, response) => Right(response))
 
   /** Runs one call to completion: retry the attempts, then report and raise whatever the engine gave up with.
     *
@@ -175,19 +223,21 @@ final class ApiPipeline[F[_]](
     * mapping and `CallContext` from drifting between one kind of call and another. `onSuccess` is the only thing that
     * differs between them: it turns a 2xx response into whatever the caller asked for — a decoded model, a page,
     * `Unit`, or the response itself when the body is an archive nobody should decode. `maxBodyBytes` is the bound this
-    * call reads its body under; see [[callDownload]] for why that is a per-call decision.
+    * call reads its body under; see [[callDownload]] for why that is a per-call decision. `answered` names the non-2xx
+    * statuses that settle the call successfully instead of failing it; see [[callStatus]].
     */
   private def perform[A](
       request: CodebergRequest,
       eligibility: RetryEligibility,
       maxBodyBytes: Long,
-      sensitive: Boolean,
+      disclosure: ApiPipeline.Disclosure,
+      answered: Int => Option[A],
   )(
       onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A]
   ): F[A] =
     val uri      = redactedUri(request)
     val attempts = engine.runWith(diagnostics.text(request.operation), request.method, eligibility)(_ =>
-      attemptOnce(request, uri, maxBodyBytes, sensitive, onSuccess)
+      attemptOnce(request, uri, maxBodyBytes, disclosure, answered, onSuccess)
     )
     exec.attempt(attempts).flatMap:
       case Right(value) => exec.pure(value)
@@ -203,7 +253,7 @@ final class ApiPipeline[F[_]](
   private def redactedUri(request: CodebergRequest): String =
     val query = request.query.map: (name, value) =>
       val safeValue =
-        if Redaction.SensitiveQueryParameters.contains(name.toLowerCase(Locale.ROOT)) then Redaction.Mask
+        if Redaction.isSensitiveParameter(name) then Redaction.Mask
         else diagnostics.text(value)
       (diagnostics.text(name), safeValue)
     diagnostics.text(Redaction.uri(
@@ -216,38 +266,46 @@ final class ApiPipeline[F[_]](
       request: CodebergRequest,
       uri: String,
       maxBodyBytes: Long,
-      sensitive: Boolean,
+      disclosure: ApiPipeline.Disclosure,
+      answered: Int => Option[A],
       onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
   ): F[AttemptOutcome[A]] =
     timer.nowMillis.flatMap: started =>
-      observe(telemetry.onRequest(contextOf(request, uri, None, 0L, sensitive))).flatMap: _ =>
+      observe(telemetry.onRequest(contextOf(request, uri, None, 0L, disclosure))).flatMap: _ =>
         http.send(request, uri, maxBodyBytes).flatMap: sent =>
           timer.nowMillis.flatMap: finished =>
-            settle(request, uri, finished - started, sent, sensitive, onSuccess)
+            settle(request, uri, finished - started, sent, disclosure, answered, onSuccess)
 
   private def settle[A](
       request: CodebergRequest,
       uri: String,
       elapsedMs: Long,
       sent: Either[TransportFailure, CodebergResponse],
-      sensitive: Boolean,
+      disclosure: ApiPipeline.Disclosure,
+      answered: Int => Option[A],
       onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
   ): F[AttemptOutcome[A]] =
     sent match
       case Left(failure)   =>
-        val ctx   = contextOf(request, uri, None, elapsedMs, sensitive)
-        val cause = if sensitive then diagnostics.withheldCause(failure.cause) else diagnostics.cause(failure.cause)
+        val ctx   = contextOf(request, uri, None, elapsedMs, disclosure)
+        val cause = disclosure match
+          case ApiPipeline.Disclosure.Ordinary => diagnostics.cause(failure.cause)
+          case ApiPipeline.Disclosure.Withheld => diagnostics.withheldCause(failure.cause)
         failedWith(ctx, CodebergError.Transport(ctx, cause), None)
       case Right(response) =>
-        val ctx    = contextOf(request, uri, response.rawRequestId, elapsedMs, sensitive)
+        val ctx    = contextOf(request, uri, response.rawRequestId, elapsedMs, disclosure)
         val status = response.status
         observe(telemetry.onResponse(ctx, status)).flatMap: _ =>
-          if StatusMapping.isSuccess(status) then succeed(ctx, response, onSuccess)
-          else
-            val retryAfter = response.retryAfter
-            val body       = if sensitive then ApiErrorBody.Empty else parsedErrorBody(response.body)
-            val error      = StatusMapping.toError(ctx, status, body, retryAfter)
-            failedWith(ctx, error, retryAfter)
+          answered(status) match
+            case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
+            case None if StatusMapping.isSuccess(status) => succeed(ctx, response, onSuccess)
+            case None                                    =>
+              val retryAfter = response.retryAfter
+              val body       = disclosure match
+                case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
+                case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
+              val error      = StatusMapping.toError(ctx, status, body, retryAfter)
+              failedWith(ctx, error, retryAfter)
 
   private def succeed[A](
       ctx: CallContext,
@@ -277,19 +335,21 @@ final class ApiPipeline[F[_]](
       uri: String,
       requestId: Option[String],
       elapsedMs: Long,
-      sensitive: Boolean,
+      disclosure: ApiPipeline.Disclosure,
   ): CallContext =
-    val safeId =
-      if sensitive then None
-      else requestId.flatMap(value => diagnostics.prefixHeader(value, CodebergError.MaxSnippetLength))
+    val safeId = disclosure match
+      case ApiPipeline.Disclosure.Ordinary =>
+        requestId.flatMap(value => diagnostics.prefixHeader(value, CodebergError.MaxSnippetLength))
+      case ApiPipeline.Disclosure.Withheld => None
     CallContext(diagnostics.text(request.operation), request.method, uri, safeId, elapsedMs)
 
+  // The sensitive decision is made here, inside the pipeline, so Telemetry.onError sees the withheld snippet too.
   private def decoded[A](ctx: CallContext, body: ResponseBody)(using decode: Decode[A]): Either[CodebergError, A] =
     decode(body).left.map: failure =>
       if decode.sensitive then
         CodebergError.DecodingFailed(
           ctx,
-          diagnostics.text(ApiPipeline.snippetOf(body, true)),
+          diagnostics.text(ApiPipeline.redactedSnippet(body.size)),
           JsonPath.Root,
           diagnostics.text("sensitive response could not be decoded")
         )
@@ -350,22 +410,13 @@ object ApiPipeline:
   def redactedSnippet(bytes: Int): String =
     s"${Redaction.Mask} ($bytes bytes withheld)"
 
-  /** What [[com.worxbend.codeberg4s.CodebergError.DecodingFailed.snippet]] carries for `body`.
-    *
-    * Ordinarily an excerpt no longer than [[com.worxbend.codeberg4s.CodebergError.MaxSnippetLength]] '''characters'''.
-    * Bounding happens here, once, rather than at each call site: a decoding failure on a 40 MB repository listing must
-    * not put 40 MB into an error value that an application is about to log. [[ResponseBody.excerpt]] does the work,
-    * because bounding a body that is now bytes at a number of characters is a job with a trap in it — see its own
-    * documentation for why slicing the bytes and decoding the slice is not the same thing.
-    *
-    * When `sensitive` is set, the excerpt is replaced by [[redactedSnippet]] and no part of the body is quoted. That is
-    * decided here rather than by the endpoint that made the call, so it holds for the failure a caller receives
-    * '''and''' for the one [[Telemetry.onError]] observes — the hook fires inside the pipeline, so anything an endpoint
-    * scrubbed afterwards would already have been handed to a telemetry sink that logs what it is given.
-    *
-    * @param sensitive
-    *   [[Decode.sensitive]] of the instance that read this body
-    */
-  private[core] def snippetOf(body: ResponseBody, sensitive: Boolean): String =
-    if sensitive then redactedSnippet(body.size)
-    else body.excerpt(CodebergError.MaxSnippetLength)
+  /** The `answered` function of every call that reads no status as an answer; shared so those calls allocate none. */
+  private val Unanswered: Int => Option[Nothing] = _ => None
+
+  /** Whether a call's payload-derived diagnostics may be reported or must be withheld. */
+  private[core] enum Disclosure:
+    case Ordinary
+    case Withheld
+
+  private[core] object Disclosure:
+    def of(decode: Decode[?]): Disclosure = if decode.sensitive then Withheld else Ordinary

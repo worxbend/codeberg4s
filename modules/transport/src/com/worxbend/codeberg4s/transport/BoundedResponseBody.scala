@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.transport
 
 import com.worxbend.codeberg4s.TransportCause
-import com.worxbend.codeberg4s.core.TransportFailure
+import com.worxbend.codeberg4s.core.{FailureCauses, TransportFailure}
 
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
@@ -11,13 +11,17 @@ import java.io.{ByteArrayOutputStream, InputStream}
 /** The adapter's incremental decoded-byte allocation boundary. */
 private[transport] object BoundedResponseBody:
 
+  /** The largest array the JDK grows a buffer to (the `ArraysSupport` soft maximum), not `Int.MaxValue`. */
+  private[transport] val MaxArrayBytes: Long = Int.MaxValue.toLong - 8L
+
   /** Reads decoded bytes incrementally, including one probe byte at the bound. The remaining Long is narrowed only
     * after capping it to the fixed buffer. Never allocate from a peer Content-Length or from the configured limit.
     * Closure is on reader exit (also with BackendStub), not at logical timeout; native sttp additionally owns
     * acquisition/decompression-failure cleanup. Nonfatal close failures cannot replace an established refusal or read
     * throwable (secondary exceptions are suppressed onto a primary throwable, with self-suppression avoided). Close
     * failure after successful bytes is a failure. Fatal/interrupt cleanup causes, including boxed causes, always
-    * escape; an over-budget cause chain is preserved rather than discarded.
+    * escape, carrying any primary read throwable as suppressed; an over-budget cause chain is preserved rather than
+    * discarded.
     */
   def read(stream: InputStream, limit: Long): Either[TransportFailure, Array[Byte]] =
     // Capture even raw fatal read failures solely to attempt cleanup and rethrow;
@@ -30,8 +34,13 @@ private[transport] object BoundedResponseBody:
       case Left(primary) =>
         try stream.close()
         catch
-          case NonFatal(secondary) if !SttpHttpPort.mustPropagateCleanupFailure(secondary) =>
-            if !secondary.eq(primary) then primary.addSuppressed(secondary)
+          case secondary: Throwable if secondary.eq(primary)                  => ()
+          case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => primary.addSuppressed(secondary)
+          case secondary: Throwable                                           =>
+            // An escaping fatal/interrupt cleanup cause carries the primary, so
+            // a fatal read failure stays visible in the delivered graph.
+            secondary.addSuppressed(primary)
+            throw secondary // scalafix:ok DisableSyntax
         // Foreign throwable identity, including fatal identity, is the contract.
         throw primary // scalafix:ok DisableSyntax
       case Right(result) =>
@@ -40,16 +49,16 @@ private[transport] object BoundedResponseBody:
             // A structured refusal has no throwable to suppress onto. Discard
             // only nonfatal cleanup failures; raw fatal cleanup always escapes.
             try stream.close()
-            catch case NonFatal(secondary) if !SttpHttpPort.mustPropagateCleanupFailure(secondary) => ()
+            catch case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => ()
           case Right(_) => stream.close()
         result
 
   private def readOpen(stream: InputStream, limit: Long): Either[TransportFailure, Array[Byte]] =
     val output                                                       = ByteArrayOutputStream()
     val buffer                                                       = new Array[Byte](8192)
-    // An Array[Byte] cannot represent more than Int.MaxValue bytes even if the
-    // caller's Long limit is larger. Small bodies under such limits still work.
-    val effectiveLimit                                               = math.min(limit, Int.MaxValue.toLong)
+    // ByteArrayOutputStream cannot grow past MaxArrayBytes even if the caller's
+    // Long limit is larger. Small bodies under such limits still work.
+    val effectiveLimit                                               = math.min(limit, MaxArrayBytes)
     @tailrec
     def read(remaining: Long): Either[TransportFailure, Array[Byte]] =
       if remaining <= 0L then

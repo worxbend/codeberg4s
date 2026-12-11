@@ -21,8 +21,9 @@ import scala.concurrent.Future
   * head. What each operation calls, returns and retries is unchanged by that move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryAdminApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryAdminApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Evidence==
@@ -276,8 +277,8 @@ final class RepositoryAdminApi private[codeberg4s] (pipeline: ApiPipeline[Future
     *
     * '''Never retried, unlike most deletes in this library.''' A branch name is '''reused''': the instant this succeeds
     * the name is free, and a fork sync, a merge or another client may put a new branch there. A retry after a lost
-    * success would delete that one. [[MirrorName]] and an artifact id are not reused, which is why [[deletePushMirror]]
-    * is retried and this is not.
+    * success would delete that one. [[MirrorName]] and an artifact id are not reused, which is why
+    * [[RepositoryMirrorApi.deletePushMirror]] is retried and this is not.
     *
     * '''Answers `204`''', with no body. The commits that were only on this branch become unreachable and are removed by
     * Forgejo's garbage collection in due course; recovering one before then means finding its id in the reflog, which

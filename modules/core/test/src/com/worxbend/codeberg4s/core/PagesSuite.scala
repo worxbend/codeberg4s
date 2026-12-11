@@ -111,6 +111,13 @@ final class PagesSuite extends FunSuite:
 
     assertEquals(built.nextPage, Some(page(5)))
 
+  test("the served-so-far product is computed in Long, so a far page cannot wrap round and offer a next page"):
+    // 2^30 × 4 is 2^32, which wraps to 0 as an Int and would read as "far short of the total".
+    val params = PageParams(page(1 << 30), size(4))
+    val built  = Pages.from(responseWith("x-total-count" -> List("100")), params, Vector.fill(4)(1))
+
+    assertEquals(built.nextPage, None)
+
   test("an empty page never offers a next page, whatever the total says"):
     val built = Pages.from(responseWith("x-total-count" -> List("100")), PageParams(page(5), size(50)), Vector.empty[Int])
 
@@ -119,12 +126,30 @@ final class PagesSuite extends FunSuite:
   test("a page with no total and no Link header is the last page, however full"):
     assertEquals(Pages.from(responseWith(), PageParams.First, Vector.fill(50)(1)).nextPage, None)
 
-  test("a Link header carrying any relation is authoritative, even when the total would say otherwise"):
+  test("a pagination relation is authoritative, even when the total would say otherwise"):
     // A last page from an instance that sends Link: rel="prev" is there,
     // rel="next" is not. The total is stale or the page size is odd; either
     // way the server said the collection ends here, and it is believed.
     val headers = List(linkHeader("<x?page=1>; rel=\"prev\""), "x-total-count" -> List("100"))
     val built   = Pages.from(responseWith(headers*), PageParams(page(2), size(50)), Vector.fill(3)(1))
+
+    assertEquals(built.nextPage, None)
+
+  test("a relation that has nothing to do with paging leaves the decision to the total"):
+    val headers = List(linkHeader("</s.css>; rel=preload"), "x-total-count" -> List("100"))
+    val built   = Pages.from(responseWith(headers*), PageParams.First, Vector.fill(30)(1))
+
+    assertEquals(built.nextPage, Some(page(2)))
+
+  test("a next relation without a readable page leaves the decision to the total"):
+    val headers = List(linkHeader("<https://x/api?cursor=abc>; rel=\"next\""), "x-total-count" -> List("100"))
+    val built   = Pages.from(responseWith(headers*), PageParams.First, Vector.fill(30)(1))
+
+    assertEquals(built.nextPage, Some(page(2)))
+
+  test("a next relation without a readable page and no total ends the walk"):
+    val headers = List(linkHeader("<https://x/api?cursor=abc>; rel=\"next\""))
+    val built   = Pages.from(responseWith(headers*), PageParams.First, Vector.fill(30)(1))
 
     assertEquals(built.nextPage, None)
 

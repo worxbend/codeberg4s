@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.repositories.actions.ActionRetries
 import com.worxbend.codeberg4s.repositories.actions.CreateVariable
 import com.worxbend.codeberg4s.repositories.actions.RegisterRunner
 import com.worxbend.codeberg4s.repositories.actions.RunnerId
@@ -199,12 +200,12 @@ final class UserActionApiSuite extends AccountApiSuite:
 
   test("the retry decision is a function of the command, and is stated where it can be read"):
     assertEquals(
-      UserActionApi.updateVariableEligibility(UpdateVariable.of("production")).allows(methodPut),
+      ActionRetries.updateVariable(UpdateVariable.of("production")).allows(methodPut),
       true,
     )
     assertEquals(
-      UserActionApi
-        .updateVariableEligibility(UpdateVariable.of("production").movedTo(orFail(VariableName.from("STAGE"))))
+      ActionRetries
+        .updateVariable(UpdateVariable.of("production").movedTo(orFail(VariableName.from("STAGE"))))
         .allows(methodPut),
       false,
     )

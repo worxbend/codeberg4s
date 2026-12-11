@@ -14,14 +14,16 @@ import scala.concurrent.Future
 /** An account's personal access tokens: listing them, minting one, and revoking one.
   *
   * Reached as `client.users.tokens`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserTokenApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserTokenApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the most dangerous surface in the library, and the rules are not conventions==
   *
-  * [[create]] is the only operation in codeberg4s whose success carries a working credential. Everything about how that
-  * value is modelled is a defence rather than a style choice:
+  * [[create]] is the only operation in codeberg4s whose success carries a working personal access token. (The other
+  * credential-bearing results are a runner registration token and an OAuth2 application client secret.) Everything
+  * about how that value is modelled is a defence rather than a style choice:
   *
   *   - the material comes back as [[com.worxbend.codeberg4s.auth.ApiToken]], which renders itself as `***` from
   *     `toString`, from string interpolation, and therefore from the generated `toString` of [[CreatedAccessToken]] and
@@ -79,8 +81,9 @@ import scala.concurrent.Future
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
-  *
-  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here.
+  *   - [[com.worxbend.codeberg4s.CodebergError.Validation]] on the field `"auth"`, before dialling, from all three
+  *     operations when the configured credentials are not [[com.worxbend.codeberg4s.auth.Auth.Basic]]; see the note
+  *     above.
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -177,7 +180,7 @@ final class UserTokenApi private[codeberg4s] (pipeline: ApiPipeline[Future], aut
   private def basicOnly[A](call: => Future[A]): Future[A] =
     auth match
       case _: Auth.Basic => call
-      case _             => exec.raise(CodebergError.Validation("auth", UserTokenApi.BasicOnlyMessage))
+      case Auth.Anonymous | _: Auth.Token => exec.raise(CodebergError.Validation("auth", UserTokenApi.BasicOnlyMessage))
 
 /** The requests this group issues, its typed rail, and the one retry decision it makes from an argument. */
 object UserTokenApi:

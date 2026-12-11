@@ -226,14 +226,36 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
 
     for
       _ <- onApi(plain)(api =>
-             api.mirrors.forkSyncInfo(Handle, Name).map(_ => assertEquals(pathOf(plain), s"$Endpoint/sync_fork"))
+             api.mirrors.forkSyncInfo(Handle, Name).map: _ =>
+               assertEquals(methodOf(plain), "GET")
+               assertEquals(pathOf(plain), s"$Endpoint/sync_fork")
            )
       _ <- onApi(branched)(api =>
              api.mirrors
                .branchForkSyncInfo(Handle, Name, Branch)
-               .map(_ => assertEquals(pathOf(branched), s"$Endpoint/sync_fork/release%2Fv1"))
+               .map: _ =>
+                 assertEquals(methodOf(branched), "GET")
+                 assertEquals(pathOf(branched), s"$Endpoint/sync_fork/release%2Fv1")
            )
     yield ()
+
+  test("repos.admin.syncFork POSTs to the same path the fork-sync read GETs"):
+    val backend = RecordingBackend(responding(204, ""))
+
+    onApi(backend): api =>
+      api.mirrors.syncFork(Handle, Name).map: _ =>
+        assertEquals(methodOf(backend), "POST")
+        assertEquals(pathOf(backend), s"$Endpoint/sync_fork")
+
+  test("a fork sync is never retried, because this library repeats no POST"):
+    val backend = retryProbe(204, "")
+
+    onApi(backend): api =>
+      api.mirrors.attempt
+        .syncFork(Handle, Name)
+        .map: outcome =>
+          assert(outcome.isLeft, s"a 503 on a fork sync must not be retried into a success, got $outcome")
+          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
 
   test("a slashed branch name is one escaped segment, because sync_fork/{branch} is not a wildcard route"):
     val backend = RecordingBackend(responding(204, ""))

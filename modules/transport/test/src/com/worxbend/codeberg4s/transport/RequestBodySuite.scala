@@ -11,7 +11,9 @@ import com.worxbend.codeberg4s.core.RequestBody
 import com.worxbend.codeberg4s.core.Timer
 import com.worxbend.codeberg4s.core.TransportFailure
 
+import sttp.client4.ByteArrayBody
 import sttp.client4.GenericRequest
+import sttp.client4.GenericRequestBody
 import sttp.client4.MultipartBody
 import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
@@ -76,10 +78,26 @@ final class RequestBodySuite extends FunSuite:
   private def contentTypeOf(request: GenericRequest[?, ?]): Option[String] =
     request.header(HeaderNames.ContentType)
 
+  /** Asserts the port refused `body` with `detail` and that no request reached the backend. */
+  private def assertRefused(body: RequestBody, detail: String): Unit =
+    val (answer, seen) = attempt(body)
+
+    val expected: Either[TransportFailure, CodebergResponse] =
+      Left(TransportFailure(TransportCause.Unknown(detail)))
+
+    assertEquals(answer, expected)
+    assert(seen.isEmpty, s"the request was sent anyway: $seen")
+
+  private def bytesOf(body: GenericRequestBody[?]): List[Byte] =
+    body match
+      case ByteArrayBody(bytes, _) => bytes.toList
+      case other                   => fail(s"expected a byte array body, got $other")
+
   test("a JSON body is sent as application/json"):
     val request = send(RequestBody.Json("""{"a":1}"""))
 
-    assert(contentTypeOf(request).exists(_.startsWith("application/json")))
+    assertEquals(contentTypeOf(request), Some(RequestBody.JsonMediaType))
+    assert(request.body.show.contains("""{"a":1}"""), request.body.show)
 
   test("a text body keeps the media type the caller chose"):
     val request = send(RequestBody.Text("# heading", RequestBody.TextMediaType))
@@ -92,9 +110,10 @@ final class RequestBodySuite extends FunSuite:
     assert(request.body.show.contains("# heading"))
 
   test("a binary body keeps the media type the caller chose"):
-    val request = send(RequestBody.Binary("bytes".getBytes(StandardCharsets.UTF_8), "image/png"))
+    val request = send(RequestBody.Binary(Payload, "image/png"))
 
     assertEquals(contentTypeOf(request), Some("image/png"))
+    assertEquals(bytesOf(request.body), Payload.toList)
 
   test("a multipart body is sent as multipart/form-data"):
     val request =
@@ -113,6 +132,8 @@ final class RequestBodySuite extends FunSuite:
       case multipart: MultipartBody[?] =>
         assertEquals(multipart.parts.map(_.name).toList, List("attachment"))
         assertEquals(multipart.parts.map(_.fileName).toList, List(Some("notes.txt")))
+        assertEquals(multipart.parts.map(_.contentType).toList, List(Some("text/plain")))
+        assertEquals(multipart.parts.map(part => bytesOf(part.body)).toList, List(Payload.toList))
       case other                       => fail(s"expected a multipart body, got ${other.show}")
 
   test("a multipart media type carrying a line break is refused, and no request reaches the backend"):
@@ -121,23 +142,27 @@ final class RequestBodySuite extends FunSuite:
     // value would have become the part's own Content-Type header, and the CRLF
     // in it would have ended that header and opened one of the caller's
     // choosing.
-    val (answer, seen) =
-      attempt(RequestBody.Multipart("attachment", "notes.txt", Payload, "text/plain\r\nX-Injected: 1"))
-
-    val expected: Either[TransportFailure, CodebergResponse] =
-      Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafeMultipartMediaType)))
-
-    assertEquals(answer, expected)
-    assert(seen.isEmpty, s"the request was sent anyway: $seen")
+    assertRefused(
+      RequestBody.Multipart("attachment", "notes.txt", Payload, "text/plain\r\nX-Injected: 1"),
+      SttpHttpPort.UnsafeMultipartMediaType,
+    )
 
   test("a blank multipart media type is refused for the same reason"):
-    val (answer, seen) = attempt(RequestBody.Multipart("attachment", "notes.txt", Payload, "   "))
+    assertRefused(
+      RequestBody.Multipart("attachment", "notes.txt", Payload, "   "),
+      SttpHttpPort.UnsafeMultipartMediaType
+    )
 
-    val expected: Either[TransportFailure, CodebergResponse] =
-      Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafeMultipartMediaType)))
+  test("a text media type carrying a line break is refused, and no request reaches the backend"):
+    // Text and Binary are public case classes with a bare String media type,
+    // which sttp would otherwise write straight into the Content-Type header.
+    assertRefused(RequestBody.Text("x", "text/plain\r\nX-Injected: 1"), SttpHttpPort.UnsafeMediaType)
 
-    assertEquals(answer, expected)
-    assert(seen.isEmpty, s"the request was sent anyway: $seen")
+  test("a binary media type carrying a line break is refused, and no request reaches the backend"):
+    assertRefused(RequestBody.Binary(Payload, "image/png\r\nX: 1"), SttpHttpPort.UnsafeMediaType)
+
+  test("a blank binary media type is refused for the same reason"):
+    assertRefused(RequestBody.Binary(Payload, "   "), SttpHttpPort.UnsafeMediaType)
 
   test("an empty body sends no content"):
     val request = send(RequestBody.Empty)

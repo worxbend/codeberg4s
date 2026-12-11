@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationQueries, TeamOptionDto}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -21,8 +21,9 @@ import java.time.LocalDate
   * with a write.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationTeamApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[OrganizationTeamApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Two roots, and which one a call uses decides whether it may be retried==
@@ -120,7 +121,9 @@ final class OrganizationTeamApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * @param org
     *   the organisation whose teams are searched
     * @param text
-    *   what to match against the team name, absent to match everything
+    *   what to match against the team name, absent to match everything. Not validated or normalised by
+    *   [[com.worxbend.codeberg4s.SearchKeyword]]: it is sent verbatim as a query parameter, URL-encoded by the
+    *   transport
     * @param includeDescription
     *   whether descriptions are searched as well as names. Absent sends nothing and leaves the instance's default,
     *   which the spec does not state
@@ -475,7 +478,7 @@ object OrganizationTeamApi:
     )
 
   private def deleteRequest(id: TeamId): CodebergRequest =
-    bodiless(DeleteOperation, HttpMethod.Delete, OrganizationRequests.teamPath(id))
+    remove(DeleteOperation, OrganizationRequests.teamPath(id))
 
   private def activitiesRequest(id: TeamId, date: Option[LocalDate], params: PageParams): CodebergRequest =
     read(
@@ -491,7 +494,7 @@ object OrganizationTeamApi:
     bodiless(AddMemberOperation, HttpMethod.Put, memberPath(id, username))
 
   private def removeMemberRequest(id: TeamId, username: Username): CodebergRequest =
-    bodiless(RemoveMemberOperation, HttpMethod.Delete, memberPath(id, username))
+    remove(RemoveMemberOperation, memberPath(id, username))
 
   private def repositoryRequest(id: TeamId, org: OrgName, name: RepoName): CodebergRequest =
     read(RepositoryOperation, repositoryPath(id, org, name), Nil)
@@ -500,7 +503,7 @@ object OrganizationTeamApi:
     bodiless(AddRepositoryOperation, HttpMethod.Put, repositoryPath(id, org, name))
 
   private def removeRepositoryRequest(id: TeamId, org: OrgName, name: RepoName): CodebergRequest =
-    bodiless(RemoveRepositoryOperation, HttpMethod.Delete, repositoryPath(id, org, name))
+    remove(RemoveRepositoryOperation, repositoryPath(id, org, name))
 
   private def memberPath(id: TeamId, username: Username): List[String] =
     OrganizationRequests.teamPath(id) ++ List(MembersSegment, username.value)

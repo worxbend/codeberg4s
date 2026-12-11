@@ -12,6 +12,7 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
 }
 import com.worxbend.codeberg4s.repositories.actions.{
   ActionDecoders,
+  ActionRetries,
   ActionRunJob,
   ActionRunner,
   ActionVariable,
@@ -34,7 +35,8 @@ import scala.concurrent.Future
   *
   * Reached as `client.users.account.actions`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserActionApi.attempt]]
-  * never fail and return an `Either` instead. The typed rail is derived from this one by
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the repository Actions surface, scoped to an account==
@@ -270,7 +272,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
   def updateVariable(name: VariableName, command: UpdateVariable): Future[Unit] =
     pipeline.callUnit(
       UserActionApi.updateVariableRequest(name, command),
-      UserActionApi.updateVariableEligibility(command),
+      ActionRetries.updateVariable(command),
     )
 
   /** Deletes one of the account's variables — `DELETE /user/actions/variables/{variablename}`.
@@ -383,16 +385,6 @@ object UserActionApi:
     /** [[UserActionApi.deleteVariable]] with its failure as a value. */
     def deleteVariable(name: VariableName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(name))
-
-  /** Whether an update may be repeated, which depends on whether it moves the variable; see
-    * [[UserActionApi.updateVariable]].
-    *
-    * The same two-line policy `RepositoryActionApi` applies to the repository-scoped endpoint, restated rather than
-    * shared because that one is `private[actions]` and widening another group's internal to reach it would be a worse
-    * coupling than repeating a conditional. It is a decision, not a model — nothing here forks a type.
-    */
-  private[account] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
-    if command.renamedTo.isEmpty then RetryEligibility.AlwaysRetry else RetryEligibility.Never
 
   private def runnersRequest(visibility: RunnerVisibility, params: PageParams): CodebergRequest =
     read(

@@ -21,8 +21,9 @@ import java.time.LocalDate
   * models and the retry decisions are unchanged by the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryInsightApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryInsightApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Reads only==
@@ -45,9 +46,9 @@ import java.time.LocalDate
   *     names the offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
-  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
-  * an already-validated type, so a value that would forge a path or a query parameter is rejected by its own smart
-  * constructor before a client is ever involved.
+  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument
+  * except [[searchTopics]]' raw `keyword` is an already-validated type, so a value that would forge a path or a query
+  * parameter is rejected by its own smart constructor before a client is ever involved.
   *
   * ==Retries==
   *
@@ -69,7 +70,7 @@ final class RepositoryInsightApi private[codeberg4s] (pipeline: ApiPipeline[Futu
 
   /** Lists the repository's activity feed — `GET /repos/{owner}/{repo}/activities/feeds`.
     *
-    * '''Paging.''' As [[pushMirrors]]: the `Link` header decides.
+    * '''Paging.''' As [[RepositoryMirrorApi.pushMirrors]]: the `Link` header decides.
     *
     * '''Failures.''' The group contract above.
     *
@@ -139,7 +140,7 @@ final class RepositoryInsightApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * `404` here, which is indistinguishable from a missing repository; [[EditRepository.trackingIssuesWith]] is what
     * turns it on.
     *
-    * '''Paging.''' As [[pushMirrors]].
+    * '''Paging.''' As [[RepositoryMirrorApi.pushMirrors]].
     *
     * '''Failures.''' The group contract above. `403` is what filtering by another account produces when the caller is
     * not an issue manager — see [[com.worxbend.codeberg4s.issues.TrackedTimeQuery]].
@@ -164,12 +165,14 @@ final class RepositoryInsightApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * '''The body is a `{"topics": [...]}` envelope''', the third envelope shape in this library; see
     * [[com.worxbend.codeberg4s.repositories.admin.wire.TopicSearchEnvelopeDto]].
     *
-    * '''Paging.''' As [[pushMirrors]].
+    * '''Paging.''' As [[RepositoryMirrorApi.pushMirrors]].
     *
     * '''Failures.''' The group contract above.
     *
     * @param keyword
-    *   the search term, which the spec marks required
+    *   the search term, which the spec marks required. Not validated or normalised by
+    *   [[com.worxbend.codeberg4s.SearchKeyword]]: it is sent verbatim as a query parameter, URL-encoded by the
+    *   transport
     */
   def searchTopics(keyword: String, params: PageParams): Future[Page[TopicSummary]] =
     pipeline.callPage(RepositoryInsightApi.searchTopicsRequest(keyword, params), params)(using

@@ -18,8 +18,9 @@ import scala.concurrent.Future
   * move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[ReleaseAssetApi.attempt]] never fail and
-  * return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[ReleaseAssetApi.attempt]] return library
+  * failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==An asset hangs off a release, and the release must exist first==
@@ -120,8 +121,8 @@ final class ReleaseAssetApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
     *
     * '''This never replaces the bytes''', only the metadata; see [[EditAsset]].
     *
-    * '''Never retried''', for the reason [[editRelease]] gives: a partial update is applied to whatever the resource
-    * has become.
+    * '''Never retried''', for the reason [[RepositoryPublishingApi.editRelease]] gives: a partial update is applied to
+    * whatever the resource has become.
     *
     * '''Failures.''' The group contract above. Setting [[EditAsset.browserDownloadUrl]] on an ordinary uploaded
     * attachment is rejected, since the spec allows it only for an external one. Success is `201` here rather than `200`

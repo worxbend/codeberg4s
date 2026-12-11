@@ -5,7 +5,9 @@ import scala.util.control.NonFatal
 
 /** Bounded snapshots of foreign failure graphs, shared by transport adaptation and telemetry guards. Primary cause
   * ordering remains separate from suppressed cleanup branches: ordinary suppressed diagnoses must not replace the
-  * primary transport category. Policy for fatal errors and interrupts stays with each boundary.
+  * primary transport category. [[mustPropagate]] is the one shared rule for cleanup, telemetry and the Future rail. The
+  * transport's own classification (`isFatal`/`suppressedInterrupt` in `SttpHttpPort`, where an interrupt is a transport
+  * category) stays with the adapter.
   */
 private[codeberg4s] object FailureCauses:
   private val MaxNodes: Int = 64
@@ -35,3 +37,9 @@ private[codeberg4s] object FailureCauses:
 
     try capture(List(error), Nil).map(nodes => Graph(primary(Some(error), nodes, Nil), nodes.map(_.error)))
     catch case NonFatal(_) => None
+
+  /** Whether `error` must stay a failed effect: a fatal error or interrupt anywhere in its bounded graph (including one
+    * boxed in a nonfatal wrapper), or a graph too large or too odd to inspect fully. Interrupts count as fatal here.
+    */
+  def mustPropagate(error: Throwable): Boolean =
+    inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))

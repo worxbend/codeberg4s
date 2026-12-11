@@ -29,7 +29,7 @@ import sttp.client4.{
   basicRequest,
   multipart
 }
-import sttp.model.{Header, HeaderNames, MediaType, Method, Uri}
+import sttp.model.{Header, HeaderNames, Method, Uri}
 
 import scala.concurrent.duration.{FiniteDuration, MILLISECONDS}
 import scala.concurrent.{ExecutionContext, Future, Promise}
@@ -41,7 +41,7 @@ import java.io.IOException
 import java.net.http.{HttpClient, HttpTimeoutException}
 import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, UnknownHostException}
 import java.util.Locale
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{Executor, Executors, RejectedExecutionException, TimeoutException}
 
 /** The sttp implementation of [[com.worxbend.codeberg4s.core.HttpPort]] for `Future`.
@@ -69,9 +69,10 @@ import java.util.concurrent.{Executor, Executors, RejectedExecutionException, Ti
   * millisecond resolution (saturated at FiniteDuration's extreme representability edge). Native timeouts can abort a
   * header wait, but the logical timeout '''abandons, does not cancel''' the underlying Future/body read. An abandoned
   * read retains its connection and owned I/O worker until eventual reader exit. Completed sends also leave their unused
-  * timer sleep armed until it elapses: Timer has no cancellation capability. Connect timeout is backend-wide and
-  * therefore applies only to defaultBackend or a correctly configured injection. This is a per-exchange bound, not a
-  * total call/walk deadline or aggregate outstanding-send budget.
+  * timer sleep armed until it elapses: Timer has no cancellation capability. That armed sleep no longer retains the
+  * completed response. Connect timeout is backend-wide and therefore applies only to defaultBackend or a correctly
+  * configured injection. This is a per-exchange bound, not a total call/walk deadline or aggregate outstanding-send
+  * budget.
   *
   * '''Response size.''' Every status uses InputStream acquisition after decompression and a response-description map.
   * The reader owns decoded-stream closure, avoiding a native callback finalizer that could replace a primary failure.
@@ -158,18 +159,24 @@ final class SttpHttpPort(
     * failed effect. The tiny race callbacks never wait on the caller execution context.
     */
   private def bounded[A](sending: => Future[Either[TransportFailure, A]]): Future[Either[TransportFailure, A]] =
-    val outcome  = Promise[Either[TransportFailure, A]]()
+    val outcome = Promise[Either[TransportFailure, A]]()
+    // Whichever side settles first takes the promise out of the slot, so the
+    // still-armed sleep's callback no longer reaches a completed response.
+    val slot    = AtomicReference[Option[Promise[Either[TransportFailure, A]]]](Some(outcome))
+    def settle(result: Try[Either[TransportFailure, A]]): Unit =
+      slot.getAndSet(None).foreach(_.tryComplete(result).discard)
+
     val deadline = SttpHttpPort.guarded(timer.sleep(config.readTimeout))
     deadline.onComplete {
-      case Success(())    => outcome.trySuccess(Left(TransportFailure(SttpHttpPort.exchangeTimedOut(config)))).discard
-      case Failure(error) => outcome.tryFailure(error).discard
+      case Success(())    => settle(Success(Left(TransportFailure(SttpHttpPort.exchangeTimedOut(config)))))
+      case Failure(error) => settle(Failure(error))
     }(using ExecutionContext.parasitic)
 
     // A refused (or already elapsed) deadline cannot admit an unbounded exchange.
     // Refusal concurrent with admission can still abandon a physical Future; it
     // always settles the logical wrapper, and never becomes a retryable failure.
     if !outcome.isCompleted then
-      sending.onComplete(result => outcome.tryComplete(result).discard)(using ExecutionContext.parasitic)
+      sending.onComplete(settle)(using ExecutionContext.parasitic)
     outcome.future
 
   /** Builds the sttp request, reading '''every''' response body as bytes, or refuses to build it at all.
@@ -224,11 +231,22 @@ object SttpHttpPort:
     */
   val UnsafeMultipartMediaType: String = "the multipart part's media type is blank or contains a control character"
 
-  /** The longest exception message copied into a [[com.worxbend.codeberg4s.TransportCause]].
+  /** The detail reported when a text or binary body's media type cannot be written as a header. Never echoes the value.
+    *
+    * The library itself only builds a [[com.worxbend.codeberg4s.core.RequestBody.Text]] with
+    * [[com.worxbend.codeberg4s.core.RequestBody.TextMediaType]] and never builds a
+    * [[com.worxbend.codeberg4s.core.RequestBody.Binary]], so reaching this means one was built from a raw string. The
+    * request is not sent.
+    */
+  val UnsafeMediaType: String = "the body's media type is blank or contains a control character"
+
+  /** The longest detail copied into a [[com.worxbend.codeberg4s.TransportCause]], the '...' truncation marker included.
     *
     * A misbehaving proxy can fail with a multi-kilobyte message, and a transport detail is meant to fit in a log line.
     */
-  val MaxDetailLength: Int = 200
+  val MaxDetailLength: Int = DiagnosticRedaction.MaxCauseDetailLength
+
+  private val TruncationMarker: String = "..."
 
   /** The cause reported when the whole exchange — headers and body — did not finish within `config.readTimeout`.
     *
@@ -418,9 +436,10 @@ object SttpHttpPort:
     * [[com.worxbend.codeberg4s.issues.UploadAttachment.as]] and
     * [[com.worxbend.codeberg4s.repositories.publishing.UploadAsset.as]] refuse such a value at construction, and that
     * is the check a caller should ever see, because it names the field and happens before a request exists. This one
-    * exists because [[com.worxbend.codeberg4s.core.RequestBody.Multipart]] is a plain case class that any code inside
-    * the library can build with a bare `String`, and this method is the last point at which that string is still a
-    * Scala value rather than wire bytes.
+    * exists because [[com.worxbend.codeberg4s.core.RequestBody.Multipart]],
+    * [[com.worxbend.codeberg4s.core.RequestBody.Text]] and [[com.worxbend.codeberg4s.core.RequestBody.Binary]] are
+    * plain public case classes that any code can build with a bare `String` media type, and this method is the last
+    * point at which that string is still a Scala value rather than wire bytes.
     *
     * A refusal is a [[TransportFailure]] and not an exception: a request that was never sent is exactly what
     * [[com.worxbend.codeberg4s.TransportCause]] describes, and the pipeline above already knows how to report one.
@@ -432,6 +451,10 @@ object SttpHttpPort:
     body match
       case Some(RequestBody.Multipart(_, _, _, mediaType)) if !ContentType.isSafe(mediaType) =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMultipartMediaType)))
+      case Some(RequestBody.Text(_, mediaType)) if !ContentType.isSafe(mediaType)            =>
+        Left(TransportFailure(TransportCause.Unknown(UnsafeMediaType)))
+      case Some(RequestBody.Binary(_, mediaType)) if !ContentType.isSafe(mediaType)          =>
+        Left(TransportFailure(TransportCause.Unknown(UnsafeMediaType)))
       case other => Right(attach(other, request))
 
   private def attach(
@@ -441,7 +464,7 @@ object SttpHttpPort:
     body match
       case None                                       => request
       case Some(RequestBody.Empty)                    => request.body("")
-      case Some(RequestBody.Json(value))              => request.body(value).contentType(MediaType.ApplicationJson)
+      case Some(RequestBody.Json(value))              => request.body(value).contentType(RequestBody.JsonMediaType)
       case Some(RequestBody.Text(value, mediaType))   => request.body(value).contentType(mediaType)
       case Some(RequestBody.Binary(bytes, mediaType)) => request.body(bytes).contentType(mediaType)
       case Some(RequestBody.Multipart(fieldName, fileName, bytes, mediaType)) =>
@@ -494,12 +517,6 @@ object SttpHttpPort:
           case _ => failure // fatal/unsafe cleanup or an unseen tail is never a retryable library failure
       case success                  => success
 
-  /** Cleanup may preserve an ordinary primary failure, but must not hide fatal/interrupt causes inside a nonfatal box.
-    * An unseen over-budget tail remains a failed effect, matching the adapter's conservative cause policy.
-    */
-  private[transport] def mustPropagateCleanupFailure(error: Throwable): Boolean =
-    FailureCauses.inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))
-
   private def isFatal(error: Throwable): Boolean =
     error match
       case _: InterruptedException => false // intentional transport classification, not VM failure
@@ -529,22 +546,24 @@ object SttpHttpPort:
         ioFailure.getOrElse(TransportCause.Unknown(detail(causes.lastOption.getOrElse(original), redaction)))
 
   private def specific(error: Throwable, redaction: DiagnosticRedaction): Option[TransportCause] =
-    error match
-      case _: UnknownHostException             => Some(TransportCause.Dns(detail(error, redaction)))
-      case _: SocketTimeoutException           => Some(TransportCause.Timeout(detail(error, redaction)))
-      case _: HttpTimeoutException             => Some(TransportCause.Timeout(detail(error, redaction)))
-      case _: javax.net.ssl.SSLException       => Some(TransportCause.Tls(detail(error, redaction)))
-      case _: InterruptedException             => Some(TransportCause.Interrupted(detail(error, redaction)))
-      case _: StreamMaxLengthExceededException => Some(TransportCause.ResponseTooLarge(detail(error, redaction)))
-      case _: TimeoutException                 => Some(TransportCause.Timeout(detail(error, redaction)))
+    val make: Option[String => TransportCause] = error match
+      case _: UnknownHostException             => Some(TransportCause.Dns(_))
+      case _: SocketTimeoutException           => Some(TransportCause.Timeout(_))
+      case _: HttpTimeoutException             => Some(TransportCause.Timeout(_))
+      case _: javax.net.ssl.SSLException       => Some(TransportCause.Tls(_))
+      case _: InterruptedException             => Some(TransportCause.Interrupted(_))
+      case _: StreamMaxLengthExceededException => Some(TransportCause.ResponseTooLarge(_))
+      case _: TimeoutException                 => Some(TransportCause.Timeout(_))
       case _                                   => None
+    make.map(_(detail(error, redaction)))
 
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =
     val message = Option(error.getMessage).filter(_.trim.nonEmpty).getOrElse(error.getClass.getName)
     // Redact the complete message before clipping; a secret straddling the
     // excerpt boundary must not leave its unmatched prefix in diagnostics.
     val safe    = redaction.text(message).trim
-    if safe.length <= MaxDetailLength then safe else s"${safe.take(MaxDetailLength)}..."
+    if safe.length <= MaxDetailLength then safe
+    else s"${safe.take(MaxDetailLength - TruncationMarker.length)}$TruncationMarker"
 
   /** Pinned sttp converts toMillis with truncation. Preserve the exact logical timer duration, rounding only the native
     * option up. FiniteDuration cannot represent the final partial millisecond at Long.MaxValue nanoseconds; that edge

@@ -32,6 +32,7 @@ import sttp.model.Uri
 import munit.FunSuite
 
 import scala.collection.mutable.ListBuffer
+import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.Promise
@@ -39,6 +40,7 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.FiniteDuration
 
 import java.io.{ByteArrayInputStream, EOFException}
+import java.lang.ref.WeakReference
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -333,8 +335,10 @@ final class SttpHttpPortSuite extends FunSuite:
       assertEquals(cause, TransportCause.Unknown("something else entirely"))
 
   test("a very long failure message is truncated"):
+    val clipped = s"${"x".repeat(SttpHttpPort.MaxDetailLength - 3)}..."
+    assertEquals(clipped.length, SttpHttpPort.MaxDetailLength)
     causeOf(new IllegalStateException("x".repeat(500))).map: cause =>
-      assertEquals(cause, TransportCause.Unknown(s"${"x".repeat(SttpHttpPort.MaxDetailLength)}..."))
+      assertEquals(cause, TransportCause.Unknown(clipped))
 
   test("the token reaches the Authorization header and nothing else this adapter produces"):
     val backend = recording(failingWith(new IllegalStateException("boom")))
@@ -382,6 +386,20 @@ final class SttpHttpPortSuite extends FunSuite:
 
       assertEquals(result.map(_.status), Right(200))
 
+  test("a completed response is not retained by the deadline sleep that is still armed"):
+    // The Timer cannot cancel a sleep, so the armed one outlives the call. Its
+    // callback must not keep the finished response, body and all, reachable.
+    val timer    = ManualTimer()
+    val port     = SttpHttpPort(responding(200, Nil, "x".repeat(4096)), configFor(Auth.Anonymous), timer)
+    val response = weaklyHeldResponse(port)
+
+    val cleared = Iterator.range(0, 50).exists: _ =>
+      System.gc()
+      Option(response.get()).isEmpty
+
+    assert(cleared, "the armed deadline sleep still retains the completed response")
+    assertEquals(timer.requested.size, 1)
+
   test("a refused required deadline fails an answered call rather than silently sending without its bound"):
     val port = SttpHttpPort(respondingOk, configFor(Auth.Anonymous), ClosedTimer)
 
@@ -425,6 +443,12 @@ final class SttpHttpPortSuite extends FunSuite:
       maxBodyBytes: Long = CodebergConfig.DefaultMaxResponseBodyBytes,
   ): Future[Either[TransportFailure, CodebergResponse]] =
     port.send(request, "https://forge.example/api/v1/repos/ow%20ner", maxBodyBytes)
+
+  /** Sends once, waits for the response and keeps only a weak reference to it, so no local in a caller pins it. */
+  private def weaklyHeldResponse(port: SttpHttpPort): WeakReference[CodebergResponse] =
+    Await.result(send(port, awkwardRequest), 5.seconds) match
+      case Right(response) => WeakReference(response)
+      case Left(failure)   => fail(s"expected a response, got $failure")
 
   private def causeOf(error: Throwable): Future[TransportCause] =
     val port = SttpHttpPort(failingWith(error), configFor(Auth.Anonymous), Idle)

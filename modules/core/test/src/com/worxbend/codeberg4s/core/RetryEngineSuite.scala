@@ -265,6 +265,24 @@ final class RetryEngineSuite extends FunSuite:
     assertEquals(attempts.toList, List(1))
     assertEquals(timer.sleeps, Vector.empty[FiniteDuration])
 
+  test("a saturated Retry-After of Int.MaxValue seconds ends the call at once with the failure unwrapped"):
+    // What an overflowing delta-seconds header parses to; it must end the call,
+    // not fall back to the engine's own short backoff.
+    val timer     = FakeTimer(0L)
+    val attempts  = ListBuffer.empty[Int]
+    val hint      = Int.MaxValue.seconds
+    val error     = CodebergError.Api(context, 503, ApiErrorBody.Empty, Some(hint))
+    val throttled = AttemptOutcome[String](Left(error), Some(hint))
+
+    val result = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly): number =>
+        attempts.append(number).discard
+        Right(throttled)
+
+    assertEquals(result, Left(error))
+    assertEquals(attempts.toList, List(1))
+    assertEquals(timer.sleeps, Vector.empty[FiniteDuration])
+
   test("a Retry-After beyond the ceiling on a later attempt is still reported unwrapped, not as exhaustion"):
     // The budget did not run out; the server's hint ended the loop. Wrapping it
     // in RetriesExhausted would claim otherwise.

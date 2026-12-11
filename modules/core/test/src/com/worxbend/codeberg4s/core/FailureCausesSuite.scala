@@ -56,3 +56,10 @@ final class FailureCausesSuite extends FunSuite:
     val broken = new IOException("synthetic accessor"):
       override def getCause: Throwable = throw IllegalStateException("synthetic accessor defect")
     assertEquals(FailureCauses.inspect(broken), None)
+
+  test("mustPropagate keeps boxed interrupts and uninspectable graphs, and releases ordinary failures"):
+    assert(FailureCauses.mustPropagate(IOException("synthetic box", InterruptedException("synthetic interrupt"))))
+    assert(!FailureCauses.mustPropagate(IOException("synthetic ordinary")))
+    val nodes = Vector.fill(70)(Node())
+    nodes.zip(nodes.tail).foreach((left, right) => left.pointsTo(right))
+    assert(FailureCauses.mustPropagate(nodes.head))

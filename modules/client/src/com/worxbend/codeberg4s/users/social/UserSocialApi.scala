@@ -1,7 +1,8 @@
 package com.worxbend.codeberg4s.users.social
 
+import com.worxbend.codeberg4s.client.StatusProbe
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.TrackedTime
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -16,8 +17,9 @@ import scala.concurrent.Future
 /** An account's social graph: whom it follows, what it stars and watches, whom it blocks, and what it has been doing.
   *
   * Reached as `client.users.social`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserSocialApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserSocialApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Two families of path==
@@ -81,7 +83,8 @@ import scala.concurrent.Future
   * `404` for no. They are exposed as `Future[Boolean]` rather than as a `Future[Unit]` that throws on a negative
   * answer, because "I do not follow this account" is not an error. `401` and `403` still arrive as
   * [[com.worxbend.codeberg4s.CodebergError.Api]], so an account the credentials cannot see does not masquerade as an
-  * account they do not follow.
+  * account they do not follow. All three go through [[com.worxbend.codeberg4s.client.StatusProbe]], so they cannot
+  * drift from each other or from the library's other status-as-answer probes.
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -153,7 +156,7 @@ final class UserSocialApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * safe, so the call is retried under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
     */
   def isFollowing(username: Username): Future[Boolean] =
-    probe(UserSocialApi.isFollowingRequest(username))
+    StatusProbe.ask(pipeline, UserSocialApi.isFollowingRequest(username))
 
   /** Whether `username` follows `target` — `GET /users/{username}/following/{target}`.
     *
@@ -168,7 +171,7 @@ final class UserSocialApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
     */
   def follows(username: Username, target: Username): Future[Boolean] =
-    probe(UserSocialApi.followsRequest(username, target))
+    StatusProbe.ask(pipeline, UserSocialApi.followsRequest(username, target))
 
   /** Follows an account on another instance — `POST /user/activitypub/follow`.
     *
@@ -243,7 +246,7 @@ final class UserSocialApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * safe, so the call is retried under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
     */
   def isStarred(owner: Owner, name: RepoName): Future[Boolean] =
-    probe(UserSocialApi.isStarredRequest(owner, name))
+    StatusProbe.ask(pipeline, UserSocialApi.isStarredRequest(owner, name))
 
   /** Lists the repositories the credentials' own account watches — `GET /user/subscriptions`.
     *
@@ -375,24 +378,8 @@ final class UserSocialApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
   def heatmap(username: Username): Future[Vector[HeatmapEntry]] =
     pipeline.call(UserSocialApi.heatmapRequest(username), RetryEligibility.IdempotentOnly)(using SocialDecoders.heatmap)
 
-  /** Sends a status-only `GET` and reads its status as a yes or a no.
-    *
-    * `204` is yes and `404` is no; every other failure is raised unchanged, so an unreadable subject cannot masquerade
-    * as a negative answer. Written once here rather than three times, so the three checks cannot drift.
-    */
-  private def probe(request: CodebergRequest): Future[Boolean] =
-    val sent = pipeline.callUnit(request, RetryEligibility.IdempotentOnly)
-
-    exec.flatMap(exec.attempt(sent)):
-      case Right(_)                                               => exec.pure(true)
-      case Left(CodebergError.Api(_, UserSocialApi.Absent, _, _)) => exec.pure(false)
-      case Left(error)                                            => exec.raise(error)
-
 /** The requests this group issues and its typed rail. */
 object UserSocialApi:
-
-  /** The status Forgejo answers a status-only `GET` with when the answer is no. */
-  private val Absent: Int = 404
 
   /** The stable operation id [[UserSocialApi.followers]] copies into every failure's
     * [[com.worxbend.codeberg4s.CallContext]]. Safe to alert on.
@@ -569,7 +556,7 @@ object UserSocialApi:
     bodiless(FollowOperation, HttpMethod.Put, followingPath(username))
 
   private def unfollowRequest(username: Username): CodebergRequest =
-    bodiless(UnfollowOperation, HttpMethod.Delete, followingPath(username))
+    remove(UnfollowOperation, followingPath(username))
 
   private def isFollowingRequest(username: Username): CodebergRequest =
     read(IsFollowingOperation, followingPath(username), Nil)
@@ -595,7 +582,7 @@ object UserSocialApi:
     bodiless(StarOperation, HttpMethod.Put, starredPath(owner, name))
 
   private def unstarRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(UnstarOperation, HttpMethod.Delete, starredPath(owner, name))
+    remove(UnstarOperation, starredPath(owner, name))
 
   private def isStarredRequest(owner: Owner, name: RepoName): CodebergRequest =
     read(IsStarredOperation, starredPath(owner, name), Nil)

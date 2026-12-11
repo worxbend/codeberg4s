@@ -16,8 +16,9 @@ import scala.concurrent.Future
   * models and the retry decisions are unchanged by the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryWatcherApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryWatcherApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Two kinds of question==
@@ -94,8 +95,8 @@ final class RepositoryWatcherApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *
     * '''Retried''', for the reason [[watch]] gives and with one difference: what is being removed is the subscription
     * of the account holding the token, which is not a name anybody else can take. A repeat therefore cannot reach a
-    * different subject the way [[deleteBranch]] can, and Forgejo answers `204` whether or not there was a subscription
-    * to remove — so there is not even a `404`-after-success cost.
+    * different subject the way [[RepositoryAdminApi.deleteBranch]] can, and Forgejo answers `204` whether or not there
+    * was a subscription to remove — so there is not even a `404`-after-success cost.
     *
     * '''Answers `204`''', with no body.
     *
@@ -131,7 +132,7 @@ final class RepositoryWatcherApi private[codeberg4s] (pipeline: ApiPipeline[Futu
 
   /** Lists the accounts that starred the repository — `GET /repos/{owner}/{repo}/stargazers`.
     *
-    * '''Paging.''' As [[pushMirrors]]: the `Link` header decides, not the number of items.
+    * '''Paging.''' As [[RepositoryMirrorApi.pushMirrors]]: the `Link` header decides, not the number of items.
     *
     * '''Failures.''' The group contract above.
     */
@@ -143,7 +144,7 @@ final class RepositoryWatcherApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *
     * The other side of [[subscription]]: this is everyone watching, that is whether one particular account does.
     *
-    * '''Paging.''' As [[pushMirrors]].
+    * '''Paging.''' As [[RepositoryMirrorApi.pushMirrors]].
     *
     * '''Failures.''' The group contract above.
     */

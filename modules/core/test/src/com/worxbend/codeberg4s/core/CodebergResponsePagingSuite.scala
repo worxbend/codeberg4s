@@ -41,6 +41,13 @@ final class CodebergResponsePagingSuite extends FunSuite:
 
     assertEquals(response.prevPage, Some(page(3)))
 
+  test("prev wins over previous when the instance sends both, in either order"):
+    val prev     = "<x?page=3>; rel=\"prev\""
+    val previous = "<x?page=8>; rel=\"previous\""
+
+    assertEquals(responseWith("link" -> List(s"$prev, $previous")).prevPage, Some(page(3)))
+    assertEquals(responseWith("link" -> List(s"$previous, $prev")).prevPage, Some(page(3)))
+
   test("several link headers are read as one, as if joined with commas"):
     val response = responseWith(
       "link" -> List("<https://x/api?page=2>; rel=\"next\"", "<https://x/api?page=9>; rel=\"last\"")

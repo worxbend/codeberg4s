@@ -89,6 +89,15 @@ final class CodebergResponseSuite extends FunSuite:
   test("a Retry-After of zero is honoured as no wait at all"):
     assertEquals(headers("retry-after" -> "0").retryAfter, Some(0.seconds))
 
+  test("a Retry-After too large for an Int saturates at Int.MaxValue seconds, as RFC 9111 requires"):
+    assertEquals(headers("retry-after" -> "99999999999").retryAfter, Some(Int.MaxValue.seconds))
+
+  test("a negative Retry-After is rejected"):
+    assertEquals(headers("retry-after" -> "-5").retryAfter, None)
+
+  test("a fractional Retry-After is rejected"):
+    assertEquals(headers("retry-after" -> "1.5").retryAfter, None)
+
   test("the HTTP-date form of Retry-After is treated as absent"):
     assertEquals(headers("retry-after" -> "Wed, 21 Oct 2015 07:28:00 GMT").retryAfter, None)
 

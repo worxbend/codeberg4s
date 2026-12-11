@@ -1,21 +1,11 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.organizations.Team
 import com.worxbend.codeberg4s.organizations.wire.TeamDto
-import com.worxbend.codeberg4s.quota.wire.{
-  QuotaInfoDto,
-  QuotaUsedArtifactDto,
-  QuotaUsedAttachmentDto,
-  QuotaUsedPackageDto
-}
-import com.worxbend.codeberg4s.quota.{QuotaInfo, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
 import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.repositories.hooks.Webhook
-import com.worxbend.codeberg4s.repositories.hooks.wire.WebhookDto
 import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
 import com.worxbend.codeberg4s.users.account.wire.{EmailDto, OAuth2ApplicationDto, UserSettingsDto}
 
@@ -26,17 +16,16 @@ import com.worxbend.codeberg4s.users.account.wire.{EmailDto, OAuth2ApplicationDt
   *
   * ==Most of these read someone else's model, on purpose==
   *
-  * `/user/hooks` answers the same `Hook` as the repository-scoped route, `/user/repos` answers `Repository` and
-  * `/user/teams` answers `Team`. Only the path differs, so this object reaches for the existing DTOs rather than
-  * defining a second set — `docs/LEDGER.md` treats a fork of a shared model as a review-blocking defect, and two
-  * decoders for one payload would drift the first time Forgejo added a field. The `/user/actions` routes go one step
-  * further: their runner, variable, job and registration payloads are decoded by
-  * [[com.worxbend.codeberg4s.repositories.actions.ActionDecoders]], which all three Actions surfaces share, so they
-  * appear nowhere below.
+  * `/user/repos` answers the same `Repository` as the repository-scoped routes and `/user/teams` answers `Team`. Only
+  * the path differs, so this object reaches for the existing DTOs rather than defining a second set — `docs/LEDGER.md`
+  * treats a fork of a shared model as a review-blocking defect, and two decoders for one payload would drift the first
+  * time Forgejo added a field. Three groups go one step further and are decoded by an object every surface shares, so
+  * they appear nowhere below: `/user/hooks` by [[com.worxbend.codeberg4s.repositories.hooks.WebhookDecoders]],
+  * `/user/quota` by [[com.worxbend.codeberg4s.quota.QuotaDecoders]], and the `/user/actions` runner, variable, job and
+  * registration payloads by [[com.worxbend.codeberg4s.repositories.actions.ActionDecoders]].
   *
-  * The five shapes that genuinely are new to this group — an OAuth2 application, an email address, the account's
-  * settings, its quota, and the three quota usage listings — live in [[com.worxbend.codeberg4s.users.account.wire]]
-  * and, for the quota shapes the organisation routes answer identically, in [[com.worxbend.codeberg4s.quota.wire]].
+  * The shapes that genuinely are new to this group — an OAuth2 application, an email address and the account's settings
+  * — live in [[com.worxbend.codeberg4s.users.account.wire]].
   */
 private[account] object UserAccountDecoders:
 
@@ -67,32 +56,6 @@ private[account] object UserAccountDecoders:
   val settings: Decode[UserSettings] =
     WireDecode.single(Json.decoder[UserSettingsDto])(_.toDomain)
 
-  /** The account's quota report, with its nested `used` tree already flattened. */
-  val quota: Decode[QuotaInfo] =
-    WireDecode.single(Json.decoder[QuotaInfoDto])(_.toDomain)
-
-  /** A bare array of quota-counting artifacts. */
-  val quotaArtifacts: Decode[Vector[QuotaUsedArtifact]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedArtifactDto]])(QuotaUsedArtifactDto.toDomainAll(JsonPath.Root, _))
-
-  /** A bare array of quota-counting attachments. */
-  val quotaAttachments: Decode[Vector[QuotaUsedAttachment]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedAttachmentDto]])(QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, _))
-
-  /** A bare array of quota-counting package versions. */
-  val quotaPackages: Decode[Vector[QuotaUsedPackage]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedPackageDto]])(QuotaUsedPackageDto.toDomainAll(JsonPath.Root, _))
-
-  /** The bare JSON boolean `GET /user/quota/check` answers.
-    *
-    * '''The whole body is the value.''' This is the only endpoint in the group whose response is not an object or an
-    * array, and there is nothing to convert: `true` means the instance would accept the action, `false` that it would
-    * refuse it for quota reasons. A body that is neither becomes
-    * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] at `$`, like any other payload that does not fit.
-    */
-  val quotaVerdict: Decode[Boolean] =
-    Json.decoder[Boolean]
-
   /** One repository object, as the creation returns it. */
   val repository: Decode[Repository] =
     WireDecode.single(Json.decoder[RepositoryDto])(_.toDomain)
@@ -104,16 +67,3 @@ private[account] object UserAccountDecoders:
   /** A bare array of team objects, as the account's team listing returns it. */
   val teams: Decode[Vector[Team]] =
     WireDecode.vector(Json.decoder[Vector[TeamDto]])
-
-  /** One webhook object. Marked [[com.worxbend.codeberg4s.core.Decode.sensitive]]: the `Hook` payload carries
-    * `authorization_header`, a bearer credential replayed on every delivery, so a body that does not decode must not be
-    * quoted into [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] or handed to a telemetry sink.
-    */
-  val webhook: Decode[Webhook] =
-    Decode.sensitive(WireDecode.single(Json.decoder[WebhookDto])(_.toDomain))
-
-  /** A bare array of webhook objects, as the account's hook listing returns it. Sensitive for the reason [[webhook]]
-    * gives.
-    */
-  val webhooks: Decode[Vector[Webhook]] =
-    Decode.sensitive(WireDecode.vector(Json.decoder[Vector[WebhookDto]]))

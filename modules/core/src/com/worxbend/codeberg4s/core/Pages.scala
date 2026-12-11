@@ -13,8 +13,10 @@ import com.worxbend.codeberg4s.paging.{Page, PageNumber, PageParams}
   *
   * ==Two signals, in a fixed order==
   *
-  * '''`Link` is authoritative when it is there.''' A response carrying at least one readable RFC 5988 relation has said
-  * where the collection ends: `rel="next"` present means another page, absent means this was the last. That is the only
+  * '''`Link` is authoritative when it is there.''' A response carrying at least one readable pagination relation
+  * (`next`, `prev`, `previous`, `first` or `last`) has said where the collection ends: `rel="next"` present means
+  * another page, absent means this was the last. A `rel="next"` whose target has no readable page, or a relation that
+  * has nothing to do with paging (a proxy's `preload`, say), does not count, and the total decides. That is the only
   * signal most Forgejo listings need, and `docs/HAZARDS.md` §5 has the measured evidence for it.
   *
   * '''The total count stands in when `Link` is not.''' Several Forgejo handlers set `X-Total-Count` and never a `Link`
@@ -87,13 +89,13 @@ object Pages:
       prevPage   = response.prevPage.orElse(params.page.previous),
     )
 
-  /** The two-signal rule: `rel="next"` when the response carried any readable relation, else the page synthesised from
-    * the total, else none.
+  /** The two-signal rule: a readable `rel="next"` when there is one, none when the response carried a readable
+    * pagination relation but no `rel="next"`, else the page synthesised from the total, else none.
     *
-    * "Carried any readable relation" rather than "carried a `Link` header" is deliberate. A `Link` header a proxy
-    * mangled into something unreadable yields no relations, and a response like that is better served by the total than
-    * by the assumption that the collection ended — the synthesised path terminates by itself on the empty page past the
-    * end, so leaning on it can cost a request but cannot loop.
+    * "Carried a readable pagination relation" rather than "carried a `Link` header" is deliberate. A `Link` header a
+    * proxy mangled into something unreadable yields no relations, and a response like that is better served by the
+    * total than by the assumption that the collection ended — the synthesised path terminates by itself on the empty
+    * page past the end, so leaning on it can cost a request but cannot loop.
     *
     * @param served
     *   how many items this page holds — the effective page size, whatever `limit` was asked for
@@ -104,5 +106,12 @@ object Pages:
       served: Int,
       totalCount: Option[Int],
   ): Option[PageNumber] =
-    if response.links.nonEmpty then response.nextPage
-    else totalCount.filter(total => served > 0 && page.value.toLong * served.toLong < total.toLong).map(_ => page.next)
+    response.nextPage.orElse:
+      val pagingSaidLast =
+        !response.links.contains(LinkHeader.Next) && response.links.keySet.exists(PagingRelations.contains)
+      if pagingSaidLast then None
+      else totalCount.filter(total => served > 0 && page.value.toLong * served.toLong < total.toLong).map(_ => page.next)
+
+  /** The relations that describe a position in a paged collection; any other relation says nothing about its end. */
+  private val PagingRelations: Set[String] =
+    Set(LinkHeader.Next, LinkHeader.Prev, LinkHeader.Previous, LinkHeader.First, LinkHeader.Last)

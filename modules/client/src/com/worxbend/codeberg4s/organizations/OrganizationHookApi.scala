@@ -1,11 +1,11 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.hooks.wire.HookOptionDto
-import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook}
+import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookDecoders}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
@@ -14,8 +14,9 @@ import scala.concurrent.Future
   *
   * Reached as `client.organizations.hooks`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
-  * [[OrganizationHookApi.attempt]] never fail and return an `Either` instead. The typed rail is derived from this one
-  * by [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
+  * [[OrganizationHookApi.attempt]] return library failures as an `Either` instead; defects and lifecycle failures still
+  * fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the repository hook model, not a second one==
   *
@@ -101,7 +102,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the page to fetch and how many hooks it may hold
     */
   def list(org: OrgName, params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(OrganizationHookApi.listRequest(org, params), params)(using OrganizationDecoders.webhooks)
+    pipeline.callPage(OrganizationHookApi.listRequest(org, params), params)(using WebhookDecoders.webhooks)
 
   /** Reads one webhook — `GET /orgs/{org}/hooks/{id}`.
     *
@@ -115,7 +116,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     */
   def get(org: OrgName, id: HookId): Future[Webhook] =
     pipeline.call(OrganizationHookApi.getRequest(org, id), RetryEligibility.IdempotentOnly)(using
-      OrganizationDecoders.webhook)
+      WebhookDecoders.webhook)
 
   /** Creates a webhook on the organisation — `POST /orgs/{org}/hooks`.
     *
@@ -137,8 +138,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the hook to create; its secret, if any, travels once and never comes back
     */
   def create(org: OrgName, command: CreateHook): Future[Webhook] =
-    pipeline.call(OrganizationHookApi.createRequest(org, command), RetryEligibility.Never)(using
-      OrganizationDecoders.webhook)
+    pipeline.call(OrganizationHookApi.createRequest(org, command), RetryEligibility.Never)(using WebhookDecoders.webhook)
 
   /** Edits a webhook — `PATCH /orgs/{org}/hooks/{id}`.
     *
@@ -164,7 +164,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     */
   def edit(org: OrgName, id: HookId, command: EditHook): Future[Webhook] =
     pipeline.call(OrganizationHookApi.editRequest(org, id, command), RetryEligibility.Never)(using
-      OrganizationDecoders.webhook)
+      WebhookDecoders.webhook)
 
   /** Deletes a webhook — `DELETE /orgs/{org}/hooks/{id}`.
     *
@@ -248,7 +248,7 @@ object OrganizationHookApi:
     write(EditOperation, HttpMethod.Patch, hookPath(org, id), HookOptionDto.renderEdit(command))
 
   private def deleteRequest(org: OrgName, id: HookId): CodebergRequest =
-    bodiless(DeleteOperation, HttpMethod.Delete, hookPath(org, id))
+    remove(DeleteOperation, hookPath(org, id))
 
   private def hooksPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ HooksSegment

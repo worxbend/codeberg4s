@@ -4,7 +4,6 @@ import com.worxbend.codeberg4s.core.{Exec, FailureCauses}
 import com.worxbend.codeberg4s.{CodebergError, CodebergException}
 
 import scala.concurrent.{ExecutionContext, Future}
-import scala.util.control.NonFatal
 import scala.util.{Failure, Success}
 
 /** The [[com.worxbend.codeberg4s.core.Exec]] instance the published client runs on.
@@ -60,7 +59,7 @@ final class FutureExec(using executionContext: ExecutionContext) extends Exec[Fu
     * because its root happens to be this library's wrapper; unknown tails also retain their failed outcome.
     */
   private def safeLibraryFailure(error: CodebergException): Boolean =
-    FailureCauses.inspect(error).exists(_.all.forall(NonFatal.apply))
+    !FailureCauses.mustPropagate(error)
 
   /** Defers `thunk` until the returned effect is composed, so each retry issues a fresh request. See the class note. */
   override def suspend[A](thunk: () => Future[A]): Future[A] = Future.delegate(thunk())

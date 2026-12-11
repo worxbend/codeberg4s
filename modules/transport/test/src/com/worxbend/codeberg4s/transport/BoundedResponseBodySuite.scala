@@ -149,6 +149,58 @@ final class BoundedResponseBodySuite extends FunSuite:
         case other              => fail(s"boxed fatal close became an ordinary result: $other")
       assertEquals(stream.closes.get(), 1)
 
+  for (label, closing) <- List(
+                            "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
+                            "a raw interrupted close" -> (() => InterruptedException("close")),
+                          )
+  do
+    test(s"$label escapes carrying a fatal primary read throwable as suppressed"):
+      val primary   = LinkageError("synthetic fatal primary read failure")
+      val secondary = closing()
+      val stream    = ClosingFailureStream(failingRead(primary), secondary)
+      assertEscapesWithSuppressed(stream, secondary, primary)
+
+  test("a boxed fatal close escapes carrying an ordinary primary read throwable as suppressed"):
+    val primary   = IOException("ordinary primary read failure")
+    val secondary = ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+    val stream    = ClosingFailureStream(failingRead(primary), secondary)
+    assertEscapesWithSuppressed(stream, secondary, primary)
+
+  test("MaxArrayBytes is the JDK array growth limit, not Int.MaxValue"):
+    assertEquals(BoundedResponseBody.MaxArrayBytes, Int.MaxValue.toLong - 8L)
+
+  for
+    size              <- List(8191, 8192, 8193, 16384, 20000)
+    limit             <- List(size - 1, size, size + 1).map(_.toLong)
+    (shape, delegate) <- List[(String, Array[Byte] => InputStream)](
+                           "whole buffers"    -> (body => ByteArrayInputStream(body)),
+                           "1000-byte chunks" -> (body => ChunkedStream(ByteArrayInputStream(body), 1000)),
+                         )
+  do
+    test(s"a $size-byte body under limit $limit read in $shape is exact, bounded and closed"):
+      val body   = Array.tabulate[Byte](size)(_.toByte)
+      val stream = Probe(delegate(body))
+      val result = BoundedResponseBody.read(stream, limit)
+      if size.toLong <= limit then assertEquals(result.map(_.toList), Right(body.toList))
+      else assertTooLarge(result)
+      assert(stream.consumed.get().toLong <= limit + 1L)
+      assert(stream.closed.get())
+
+  private def assertEscapesWithSuppressed(stream: InputStream, secondary: Throwable, primary: Throwable): Unit =
+    val caught =
+      try
+        BoundedResponseBody.read(stream, 4L).discard
+        None
+      catch
+        case error: Throwable => Some(error)
+    assert(caught.exists(_.eq(secondary)), s"close failure did not escape: $caught")
+    assert(secondary.getSuppressed.exists(_.eq(primary)), "primary read throwable was lost")
+
+  private final class ChunkedStream(delegate: InputStream, chunk: Int) extends FilterInputStream(delegate):
+
+    override def read(buffer: Array[Byte], offset: Int, length: Int): Int =
+      in.read(buffer, offset, math.min(length, chunk))
+
   private def failingRead(error: Throwable): InputStream = new InputStream:
     override def read(): Int                                              = throw error
     override def read(buffer: Array[Byte], offset: Int, length: Int): Int = throw error

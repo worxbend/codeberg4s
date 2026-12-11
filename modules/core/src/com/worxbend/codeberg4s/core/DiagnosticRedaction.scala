@@ -22,7 +22,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     Option(scrub(value, headerSecrets).trim.take(math.max(0, maxChars))).filter(_.nonEmpty)
 
   private def scrub(value: String, matches: Vector[String]): String =
-    if matches.isEmpty || value.isEmpty then value
+    if matches.isEmpty || value.isEmpty || !matches.exists(secret => value.contains(secret)) then value
     else
       val result                                                = StringBuilder(value.length)
       @tailrec def append(index: Int, withheldUntil: Int): Unit =
@@ -45,7 +45,8 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     if secrets.isEmpty then body.excerpt(maxChars) else prefix(body.text, maxChars)
 
   /** Keeps the transport category while scrubbing and bounding its free-form detail. */
-  def cause(value: TransportCause): TransportCause = mapDetail(value)(detail => prefix(detail, 200))
+  def cause(value: TransportCause): TransportCause =
+    mapDetail(value)(detail => prefix(detail, DiagnosticRedaction.MaxCauseDetailLength))
 
   private[core] def withheldCause(value: TransportCause): TransportCause = mapDetail(value)(_ => text(Redaction.Mask))
 
@@ -60,19 +61,17 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
 
 private[codeberg4s] object DiagnosticRedaction:
 
+  /** The longest transport detail the pipeline reports, a transport adapter's truncation marker included. */
+  val MaxCauseDetailLength: Int = 200
+
   def apply(auth: Auth): DiagnosticRedaction =
-    val secrets     = auth match
-      case Auth.Anonymous                 => Vector.empty
-      case Auth.Token(token)              => Vector(token.reveal)
+    val (secrets, headerEdges) = auth match
+      case Auth.Anonymous                 => (Vector.empty[String], Vector.empty[String])
+      case Auth.Token(token)              => (Vector(token.reveal), Vector.empty[String])
       case Auth.Basic(username, password) =>
         val raw  = password.reveal
         val wire = Base64.getEncoder.encodeToString(s"$username:$raw".getBytes(StandardCharsets.UTF_8))
-        Vector(raw, wire)
-    val headerEdges = auth match
-      case Auth.Basic(_, password) =>
-        val raw = password.reveal
-        Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim)
-      case _                       => Vector.empty
+        (Vector(raw, wire), Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim))
     new DiagnosticRedaction(
       secrets.filter(_.nonEmpty).distinct,
       (secrets ++ headerEdges).filter(_.nonEmpty).distinct,

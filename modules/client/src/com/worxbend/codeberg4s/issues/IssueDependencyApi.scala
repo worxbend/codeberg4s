@@ -16,8 +16,9 @@ import scala.concurrent.Future
   * are unchanged by the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssueDependencyApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[IssueDependencyApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==One edge, read from both ends==
@@ -62,7 +63,7 @@ final class IssueDependencyApi private[codeberg4s] (pipeline: ApiPipeline[Future
     * relation — what this issue is waiting on — is [[dependencies]]. Forgejo stores one relation and serves both ends
     * of it, so adding a block here is the same edge as adding a dependency there, seen from the other side.
     *
-    * '''Paging.''' As [[list]]: the `Link` header decides, not the number of items.
+    * '''Paging.''' As [[IssueApi.list]]: the `Link` header decides, not the number of items.
     *
     * '''Failures.''' The group contract above.
     */
@@ -126,7 +127,7 @@ final class IssueDependencyApi private[codeberg4s] (pipeline: ApiPipeline[Future
     *
     * The other end of the relation [[blocks]] reports; see that method for the direction.
     *
-    * '''Paging.''' As [[list]]: the `Link` header decides, not the number of items.
+    * '''Paging.''' As [[IssueApi.list]]: the `Link` header decides, not the number of items.
     *
     * '''Failures.''' The group contract above.
     */

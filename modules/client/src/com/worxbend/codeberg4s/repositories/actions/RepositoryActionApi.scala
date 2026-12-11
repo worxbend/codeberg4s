@@ -16,8 +16,9 @@ import scala.concurrent.Future
   * exist before a run does and outlive it, while everything here is the record of runs that happened.
   *
   * Reached as `client.repos.actions`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryActionApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryActionApi.attempt]]
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Evidence==
@@ -66,9 +67,9 @@ import scala.concurrent.Future
   *
   * ==Secrets==
   *
-  * A secret's value goes in and never comes out. [[setSecret]] takes a [[SecretValue]], which masks itself in every
-  * rendering path, and the read model [[ActionSecret]] has no value field at all — see both types for why that is
-  * modelled rather than documented.
+  * A secret's value goes in and never comes out. [[RepositoryActionConfigApi.setSecret]] takes a [[SecretValue]], which
+  * masks itself in every rendering path, and the read model [[ActionSecret]] has no value field at all — see both types
+  * for why that is modelled rather than documented.
   *
   * ==The two archive endpoints==
   *

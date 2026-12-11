@@ -100,7 +100,11 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
       number: Int,
       error: CodebergError,
   ): Boolean =
-    number < policy.maxAttempts && eligibility.allows(method) && RetryEngine.isRetryable(error)
+    number < policy.maxAttempts && repeatable(method, eligibility, error)
+
+  /** Whether the engine would repeat a call that failed with `error`, attempts permitting. */
+  private def repeatable(method: HttpMethod, eligibility: RetryEligibility, error: CodebergError): Boolean =
+    eligibility.allows(method) && RetryEngine.isRetryable(error)
 
   /** Whether the server asked for a longer wait than the policy allows — tested before anything else, because such a
     * hint ends the call whatever attempts remain. See the class note. Only a policy that honours `Retry-After` reads
@@ -125,7 +129,7 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
       attempts: Int,
       error: CodebergError,
   ): CodebergError =
-    if attempts > 1 && eligibility.allows(method) && RetryEngine.isRetryable(error) then
+    if attempts > 1 && repeatable(method, eligibility, error) then
       CodebergError.RetriesExhausted(RetryEngine.contextOf(operation, method, error), attempts, error)
     else error
 

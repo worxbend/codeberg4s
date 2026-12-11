@@ -22,9 +22,10 @@ import scala.concurrent.Future
 /** User endpoints — the current account, accounts by name, and what an account owns or follows.
   *
   * Reached as `client.users`. Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserApi.attempt]] never fail and return
-  * an `Either` instead. The typed rail is derived from this one by [[com.worxbend.codeberg4s.core.Exec.attempt]], so
-  * the two cannot disagree about what an operation does.
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserApi.attempt]] return library
+  * failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * '''Two families of path.''' `/user/…` means "whoever the configured credentials are" and needs a token;
   * `/users/{username}/…` names an account explicitly and the spec marks it anonymous. The spec is not to be trusted on
@@ -285,23 +286,16 @@ object UserApi:
     read(SearchOperation, List("users", "search"), UserQueries.search(query, params))
 
   private def repositoriesRequest(username: Username, params: PageParams): CodebergRequest =
-    read(RepositoriesOperation, List("users", username.value, "repos"), pageQuery(params))
+    read(RepositoriesOperation, List("users", username.value, "repos"), PagingQuery.window(params))
 
   private def followersRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowersOperation, List("users", username.value, "followers"), pageQuery(params))
+    read(FollowersOperation, List("users", username.value, "followers"), PagingQuery.window(params))
 
   private def followingRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowingOperation, List("users", username.value, "following"), pageQuery(params))
+    read(FollowingOperation, List("users", username.value, "following"), PagingQuery.window(params))
 
   private def currentKeysRequest(params: PageParams): CodebergRequest =
-    read(CurrentKeysOperation, List("user", "keys"), pageQuery(params))
+    read(CurrentKeysOperation, List("user", "keys"), PagingQuery.window(params))
 
   private def keysRequest(username: Username, params: PageParams): CodebergRequest =
-    read(KeysOperation, List("users", username.value, "keys"), pageQuery(params))
-
-  /** A `GET` with no body and no extra headers, which is every operation in this group. */
-  /** The `page` and `limit` window every listing here sends, rendered by
-    * [[com.worxbend.codeberg4s.codec.PagingQuery.window]].
-    */
-  private def pageQuery(params: PageParams): List[(String, String)] =
-    PagingQuery.window(params)
+    read(KeysOperation, List("users", username.value, "keys"), PagingQuery.window(params))

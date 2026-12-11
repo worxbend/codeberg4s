@@ -18,7 +18,9 @@ import java.util.Locale
   * @param headers
   *   response headers keyed by '''lowercased''' name; a key maps to every value the server sent for it, in order.
   *   [[CodebergResponse.apply]] lowercases whatever keys it is given, so an adapter may hand over names as they arrived
-  *   on the wire and every accessor here still matches case-insensitively. Only `copy` bypasses that normalisation
+  *   on the wire and every accessor here still matches case-insensitively. Only `CodebergResponse(...)` (that is,
+  *   [[CodebergResponse.apply]]) normalises; `new CodebergResponse(...)` and `copy` keep keys exactly as given, so a
+  *   caller using either must pass lowercase names
   * @param body
   *   the response body as the bytes that arrived, with the charset the response declared for them; empty for a `204`.
   *   See [[ResponseBody]] for why this is not a `String`
@@ -51,10 +53,11 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     * Only the delta-seconds form is understood; the HTTP-date form is treated as absent, because honouring it needs a
     * trustworthy clock on both ends and Forgejo sends seconds. What the retry engine does with the value depends on the
     * policy's maximum delay — see [[RetryEngine]]: a hint within it is waited for exactly, and a hint beyond it ends
-    * the call so the caller can schedule the wait themselves.
+    * the call so the caller can schedule the wait themselves. A delta-seconds too large for an `Int` is read as
+    * `Int.MaxValue` seconds, as RFC 9111 §1.2.2 requires, so it lands beyond any maximum delay and ends the call.
     */
   def retryAfter: Option[FiniteDuration] =
-    header(CodebergResponse.RetryAfterHeader).flatMap(CodebergResponse.nonNegativeInt).map(_.seconds)
+    header(CodebergResponse.RetryAfterHeader).flatMap(CodebergResponse.delaySeconds).map(_.seconds)
 
   /** The instance's correlation id, from `x-request-id`, when it sent one. Copied into every failure's call context. */
   def requestId: Option[String] =
@@ -133,6 +136,10 @@ object CodebergResponse:
 
   private def nonNegativeInt(value: String): Option[Int] =
     value.toIntOption.filter(_ >= 0)
+
+  /** Delta-seconds per RFC 9111 §1.2.2: an all-digit value too large for an `Int` saturates rather than vanishing. */
+  private def delaySeconds(value: String): Option[Int] =
+    nonNegativeInt(value).orElse(Option.when(value.nonEmpty && value.forall(c => c >= '0' && c <= '9'))(Int.MaxValue))
 
   /** `headers` with every key lowercased, merging keys that differed only in case. Left untouched when nothing needs
     * lowercasing, which is the common case and costs one pass over the keys rather than a rebuilt map.

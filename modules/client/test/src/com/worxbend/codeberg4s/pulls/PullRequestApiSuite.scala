@@ -1,16 +1,22 @@
 package com.worxbend.codeberg4s.pulls
 
+import com.worxbend.codeberg4s.CallContext
 import com.worxbend.codeberg4s.ClientSuiteHarness
+import com.worxbend.codeberg4s.CodebergClient
+import com.worxbend.codeberg4s.CodebergConfig
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
+import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.core.Telemetry
 import com.worxbend.codeberg4s.issues.LabelId
 import com.worxbend.codeberg4s.issues.StateFilter
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.CommitSha
+import com.worxbend.codeberg4s.syntax.discard
 
 import sttp.client4.Backend
 import sttp.client4.testing.BackendStub
@@ -22,6 +28,9 @@ import sttp.model.StatusCode
 import munit.FunSuite
 
 import scala.concurrent.Future
+import scala.jdk.CollectionConverters.*
+
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** [[PullRequestApi]] over a `BackendStub`: nothing in this suite opens a socket.
   *
@@ -281,7 +290,49 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].state")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  // --- the merge probe and telemetry ---------------------------------------
+
+  test("a 404 from the merge probe answers false without reporting an error to telemetry"):
+    val observed = Observed()
+
+    onClient(responding(404, PullRequestApiSuite.NotFoundBody), observed): client =>
+      client.pulls.isMerged(Handle, Name, Number).map: merged =>
+        assertEquals(merged, false)
+        assertEquals(observed.events, Vector("request", "response 404"))
+
+  test("a 403 from the merge probe is still reported to telemetry as an error"):
+    val observed = Observed()
+
+    onClient(responding(403, PullRequestApiSuite.NotFoundBody), observed): client =>
+      client.pulls.isMerged(Handle, Name, Number).failed.map: _ =>
+        assert(observed.events.contains("error"), s"no error was reported: ${observed.events}")
+
   // --- harness --------------------------------------------------------------
+
+  /** Records the kind of every telemetry callback, in order; safe to call from any thread. */
+  private final class Observed extends Telemetry[Future]:
+    private val recorded = CopyOnWriteArrayList[String]()
+
+    override def onRequest(ctx: CallContext): Future[Unit]                     = record("request")
+    override def onResponse(ctx: CallContext, status: Int): Future[Unit]       = record(s"response $status")
+    override def onError(ctx: CallContext, error: CodebergError): Future[Unit] = record("error")
+
+    def events: Vector[String] = recorded.asScala.toVector
+
+    private def record(kind: String): Future[Unit] =
+      recorded.add(kind).discard
+      Future.unit
+
+  /** Builds a whole client over `backend` reporting to `telemetry`, closing it whatever happens. */
+  private def onClient[A](backend: Backend[Future], telemetry: Telemetry[Future])(
+      use: CodebergClient => Future[A]
+  ): Future[A] =
+    val config = CodebergConfig(Auth.Anonymous).copy(baseUri = Instance, retry = ClientSuiteHarness.PromptRetry)
+    val client = CodebergClient.usingBackend(config, backend, telemetry)
+
+    use(client).transform: outcome =>
+      client.close()
+      outcome
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: PullRequestApi => Future[A]): Future[A] =

@@ -14,8 +14,9 @@ import java.time.Instant
 /** The notification inbox: listing threads, reading one, and marking threads read.
   *
   * Reached as `client.notifications`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[NotificationApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[NotificationApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This group is unverified, and that is not a formality==
@@ -61,13 +62,12 @@ import java.time.Instant
   * ==Retries==
   *
   * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. The three mutating operations use
-  * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], which is the only place in this library that does so,
-  * and it is a deliberate claim about these endpoints rather than a convenience: marking an already-read thread read
-  * again changes nothing observable, so repeating the call after a `503` cannot produce a second anything. Contrast
-  * [[com.worxbend.codeberg4s.issues.IssueApi.create]], where a repeat files a second issue, and
-  * [[com.worxbend.codeberg4s.issues.IssueApi.edit]], where a repeat re-applies a partial update against whatever the
-  * resource has become. Neither hazard exists here, because these calls carry no body and set a state that is already
-  * the state they set.
+  * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], and it is a deliberate claim about these endpoints
+  * rather than a convenience: marking an already-read thread read again changes nothing observable, so repeating the
+  * call after a `503` cannot produce a second anything. Contrast [[com.worxbend.codeberg4s.issues.IssueApi.create]],
+  * where a repeat files a second issue, and [[com.worxbend.codeberg4s.issues.IssueApi.edit]], where a repeat re-applies
+  * a partial update against whatever the resource has become. Neither hazard exists here, because these calls carry no
+  * body and set a state that is already the state they set.
   *
   * The claim survives the optional parameters, and it is worth saying why. A `last_read_at` cursor, when the caller
   * sends one, is a fixed instant the caller chose: every attempt of one call sends the same cursor and therefore
@@ -178,11 +178,12 @@ final class NotificationApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
 
   /** Marks one notification thread read — `PATCH /notifications/threads/{id}`, with the instance's default status.
     *
-    * '''Retried''', unlike every other `PATCH` in this library. The difference is real rather than stylistic:
-    * [[com.worxbend.codeberg4s.issues.IssueApi.edit]] sends a partial update whose repeat can overwrite somebody else's
-    * change, while this call sends no body at all and sets a state it may already have set. Forgejo's `to-status`
-    * parameter is not sent by this overload, so the instance's documented default of `read` applies and the operation
-    * stays the one this method's name promises; the other overload names a status.
+    * '''Retried''', unlike a partial-update `PATCH` such as [[com.worxbend.codeberg4s.issues.IssueApi.edit]]. The
+    * difference is real rather than stylistic: [[com.worxbend.codeberg4s.issues.IssueApi.edit]] sends a partial update
+    * whose repeat can overwrite somebody else's change, while this call sends no body at all and sets a state it may
+    * already have set. Forgejo's `to-status` parameter is not sent by this overload, so the instance's documented
+    * default of `read` applies and the operation stays the one this method's name promises; the other overload names a
+    * status.
     *
     * '''The response body is deliberately ignored''', for the reason [[markAllRead]] gives.
     *

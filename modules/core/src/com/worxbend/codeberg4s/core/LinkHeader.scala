@@ -157,12 +157,7 @@ object LinkHeader:
   private def parametersOf(element: String): List[(String, String)] =
     val end = element.indexOf('>')
     if end < 0 then Nil
-    else outsideQuotes(element.substring(end + 1), ';').flatMap(part => parameterOf(part).toList)
-
-  private def parameterOf(part: String): Option[(String, String)] =
-    val separator = part.indexOf('=')
-    if separator < 0 then None
-    else Some((part.take(separator).trim.toLowerCase(Locale.ROOT), part.drop(separator + 1).trim))
+    else outsideQuotes(element.substring(end + 1), ';').flatMap(part => pairOf(part).toList)
 
   private def unquote(value: String): String =
     if value.length >= 2 && value.startsWith("\"") && value.endsWith("\"") then value.substring(1, value.length - 1)

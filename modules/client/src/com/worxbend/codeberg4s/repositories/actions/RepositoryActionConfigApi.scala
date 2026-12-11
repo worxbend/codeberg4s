@@ -23,14 +23,15 @@ import scala.concurrent.Future
   * and artifacts are the record of runs that happened. The endpoints, the models and the retry decisions are unchanged
   * by the move.
   *
-  * These are the same fourteen operations [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi]]
+  * These are the same thirteen operations [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi]]
   * serves one path segment higher, with the same names and the same models; the difference is scope, and scope is what
   * these values mean. A secret set here is readable by the workflows of this repository, where the organisation-scoped
   * call of the same name reaches every repository the organisation owns.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
   * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryActionConfigApi.attempt]]
-  * never fail and return an `Either` instead. The typed rail is derived from this one by
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Secrets are write-only==
@@ -120,7 +121,8 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Deletes a runner — `DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}`.
     *
-    * '''Retried''', for the reason [[deleteArtifact]] gives, and with the same `404`-after-a-lost-success consequence.
+    * '''Retried''', for the reason [[RepositoryActionApi.deleteArtifact]] gives, and with the same
+    * `404`-after-a-lost-success consequence.
     *
     * '''Failures.''' The group contract above.
     */
@@ -129,7 +131,7 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Finds jobs waiting for a runner with the given labels — `GET /repos/{owner}/{repo}/actions/runners/jobs`.
     *
-    * '''Not paged''', for the reason [[runJobs]] gives: the spec declares no `page` or `limit`.
+    * '''Not paged''', for the reason [[RepositoryActionApi.runJobs]] gives: the spec declares no `page` or `limit`.
     *
     * '''Labels are comma-joined into one parameter''', which is the encoding Forgejo declares and which has no escape.
     * That is why the elements are [[RunnerLabel]], which rejects a comma at construction. An empty vector sends no
@@ -182,10 +184,14 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Deletes a secret — `DELETE /repos/{owner}/{repo}/actions/secrets/{secretname}`.
     *
-    * '''Retried''', for the reason [[deleteArtifact]] gives, and with the same `404`-after-a-lost-success consequence,
-    * spelled out: if the first attempt succeeded and its response was lost, the retry finds no secret of that name and
-    * Forgejo answers `404`, so a deletion that '''did''' happen surfaces as `Api(404)`. Read that `404` as "it is
-    * gone", not as "it was never there"; [[secrets]] settles it.
+    * '''Retried''', because N deletes of one name leave the instance as one delete does. Unlike the organisation and
+    * user scopes, which use `Never` (see
+    * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi.deleteSecret]]), a retry after a lost
+    * success here can delete a same-named secret recreated in between.
+    *
+    * The `404`-after-a-lost-success consequence, spelled out: if the first attempt succeeded and its response was lost,
+    * the retry finds no secret of that name and Forgejo answers `404`, so a deletion that '''did''' happen surfaces as
+    * `Api(404)`. Read that `404` as "it is gone", not as "it was never there"; [[secrets]] settles it.
     *
     * '''Failures.''' The group contract above.
     */
@@ -216,10 +222,10 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Creates a variable — `POST /repos/{owner}/{repo}/actions/variables/{variablename}`.
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one; see the class note. The practical
-    * effect of a repeat would be a `400` rather than a duplicate — the name is a path segment, so there is only ever
-    * one variable under it — but that is Forgejo's behaviour to change, not a promise this library makes on its behalf.
-    * [[updateVariable]] is the call that is safe to repeat.
+    * '''Never retried''', because it is a `POST` and this library never repeats one; see the retry note on
+    * [[RepositoryActionApi]]. The practical effect of a repeat would be a `400` rather than a duplicate — the name is a
+    * path segment, so there is only ever one variable under it — but that is Forgejo's behaviour to change, not a
+    * promise this library makes on its behalf. [[updateVariable]] is the call that is safe to repeat.
     *
     * '''Answers `201` or `204`, with no body either way''', so there is nothing to return; [[variable]] reads back what
     * was stored.
@@ -259,15 +265,19 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
   ): Future[Unit] =
     pipeline.callUnit(
       RepositoryActionConfigApi.updateVariableRequest(owner, name, variableName, command),
-      RepositoryActionConfigApi.updateVariableEligibility(command),
+      ActionRetries.updateVariable(command),
     )
 
   /** Deletes a variable — `DELETE /repos/{owner}/{repo}/actions/variables/{variablename}`.
     *
-    * '''Retried''', for the reason [[deleteArtifact]] gives, and with the same `404`-after-a-lost-success consequence,
-    * spelled out: if the first attempt succeeded and its response was lost, the retry finds no variable of that name
-    * and Forgejo answers `404`, so a deletion that '''did''' happen surfaces as `Api(404)`. Read that `404` as "it is
-    * gone", not as "it was never there"; [[variables]] settles it.
+    * '''Retried''', because N deletes of one name leave the instance as one delete does. Unlike the organisation and
+    * user scopes, which use `Never` (see
+    * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi.deleteVariable]]), a retry after a lost
+    * success here can delete a same-named variable recreated in between.
+    *
+    * The `404`-after-a-lost-success consequence, spelled out: if the first attempt succeeded and its response was lost,
+    * the retry finds no variable of that name and Forgejo answers `404`, so a deletion that '''did''' happen surfaces
+    * as `Api(404)`. Read that `404` as "it is gone", not as "it was never there"; [[variables]] settles it.
     *
     * '''Failures.''' The group contract above.
     */
@@ -285,7 +295,7 @@ object RepositoryActionConfigApi:
   /** The stable operation id of [[RepositoryActionConfigApi.runners]]. */
   val ListRunnersOperation: String = "repos.actions.runners.list"
 
-  /** The stable operation id of the single-runner read on [[RepositoryActionApi]]. */
+  /** The stable operation id of the single-runner read, [[RepositoryActionConfigApi.runner]]. */
   val GetRunnerOperation: String = "repos.actions.runners.get"
 
   /** The stable operation id of [[RepositoryActionConfigApi.registerRunner]]. */
@@ -309,7 +319,7 @@ object RepositoryActionConfigApi:
   /** The stable operation id of [[RepositoryActionConfigApi.variables]]. */
   val ListVariablesOperation: String = "repos.actions.variables.list"
 
-  /** The stable operation id of the single-variable read on [[RepositoryActionApi]]. */
+  /** The stable operation id of the single-variable read, [[RepositoryActionConfigApi.variable]]. */
   val GetVariableOperation: String = "repos.actions.variables.get"
 
   /** The stable operation id of [[RepositoryActionConfigApi.createVariable]]. */
@@ -339,7 +349,7 @@ object RepositoryActionConfigApi:
     ): Future[Either[CodebergError, Page[ActionRunner]]] =
       exec.attempt(rail.runners(owner, name, visibility, params))
 
-    /** The single-runner read on [[RepositoryActionApi]], with its failure as a value. */
+    /** The single-runner read, [[RepositoryActionConfigApi.runner]], with its failure as a value. */
     def runner(owner: Owner, name: RepoName, id: RunnerId): Future[Either[CodebergError, ActionRunner]] =
       exec.attempt(rail.runner(owner, name, id))
 
@@ -392,7 +402,7 @@ object RepositoryActionConfigApi:
     ): Future[Either[CodebergError, Page[ActionVariable]]] =
       exec.attempt(rail.variables(owner, name, params))
 
-    /** The single-variable read on [[RepositoryActionApi]], with its failure as a value. */
+    /** The single-variable read, [[RepositoryActionConfigApi.variable]], with its failure as a value. */
     def variable(
         owner: Owner,
         name: RepoName,
@@ -425,12 +435,6 @@ object RepositoryActionConfigApi:
         variableName: VariableName,
     ): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(owner, name, variableName))
-
-  /** Whether an update may be repeated, which depends on whether it moves the variable; see
-    * [[RepositoryActionConfigApi.updateVariable]].
-    */
-  private[actions] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
-    if command.renamedTo.isEmpty then RetryEligibility.AlwaysRetry else RetryEligibility.Never
 
   private def runnersRequest(
       owner: Owner,

@@ -25,8 +25,9 @@ import scala.concurrent.Future
   * it — and because keeping them in one class had grown a file no reader could hold in their head.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[PullRequestReviewApi.attempt]] never
-  * fail and return an `Either` instead.
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[PullRequestReviewApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]].
   *
   * ==Failures==
   *
@@ -215,8 +216,9 @@ final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Futu
 
   /** Submits a pending review — `POST /repos/{owner}/{repo}/pulls/{index}/reviews/{id}`.
     *
-    * Finishes the draft a reviewer built up with [[create]] and [[createComment]], turning it into a verdict everyone
-    * can see. [[SubmitReview]] makes the event mandatory, because a submission that says nothing is a `422`.
+    * Finishes the draft a reviewer built up with [[create]] and [[ReviewCommentApi.createComment]], turning it into a
+    * verdict everyone can see. [[SubmitReview]] makes the event mandatory, because a submission that says nothing is a
+    * `422`.
     *
     * '''Never retried, and this is a create in everything but name.''' A pending review is consumed by being submitted,
     * so a repeat after a lost response finds nothing to submit and answers `422` — which a caller would read as the
@@ -248,10 +250,10 @@ final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * row and its inline comments outright, and nothing undoes it.
     *
     * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], which is safe here for a reason
-    * that does not hold for [[merge]]: the request names one review by an instance-wide id, and Forgejo never reuses an
-    * id, so a repeat cannot reach a different review than the one the caller named. The end state is "that review is
-    * gone" however many attempts it took. A second attempt after a lost `204` answers `404`, which is by then a true
-    * statement.
+    * that does not hold for [[PullRequestApi.merge]]: the request names one review by an instance-wide id, and Forgejo
+    * never reuses an id, so a repeat cannot reach a different review than the one the caller named. The end state is
+    * "that review is gone" however many attempts it took. A second attempt after a lost `204` answers `404`, which is
+    * by then a true statement.
     *
     * '''Answers `204` with no body''', so nothing is decoded.
     *

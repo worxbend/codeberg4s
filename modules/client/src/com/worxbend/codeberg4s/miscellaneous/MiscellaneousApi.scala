@@ -12,8 +12,9 @@ import scala.concurrent.Future
   * and how it identifies itself to the rest of the fediverse.
   *
   * Reached as `client.misc`. Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
-  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[MiscellaneousApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[MiscellaneousApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * Nothing here takes a repository or a user, which is what makes the group unusual: every operation describes the
@@ -112,12 +113,11 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     * resolved by the same code that renders the web UI, against the repository named by
     * [[MarkdownRenderRequest.context]].
     *
-    * '''This POST is retried, and it is the only one in the library that is.''' Rendering has no effect on the instance
-    * — nothing is created, nothing is stored, and the same input always produces the same output — so repeating it
-    * after a `503` or a dropped connection costs a little CPU and cannot duplicate anything. It therefore runs under
-    * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] rather than the
-    * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] every other mutating method uses. The same reasoning
-    * applies to [[renderMarkdownRaw]] and to nothing else.
+    * '''This POST is retried.''' Rendering has no effect on the instance — nothing is created, nothing is stored, and
+    * the same input always produces the same output — so repeating it after a `503` or a dropped connection costs a
+    * little CPU and cannot duplicate anything. It therefore runs under
+    * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]. The same reasoning applies to
+    * [[renderMarkdownRaw]].
     *
     * '''Failures.''' The returned `Future` fails with [[com.worxbend.codeberg4s.CodebergException]] carrying
     * [[com.worxbend.codeberg4s.CodebergError.Api]] with status `422` when the instance rejects the body — an
@@ -285,9 +285,7 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     * '''Retried, and for exactly the reason [[renderMarkdown]] is.''' Rendering has no effect on the instance — nothing
     * is created, nothing is stored, and the same input always produces the same output — so repeating it after a `503`
     * or a dropped connection costs a little CPU and cannot duplicate anything. It therefore runs under
-    * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] rather than the
-    * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] every other mutating method uses. These three renderers
-    * are the only `POST`s in the library that are retried.
+    * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]].
     *
     * '''The result is a [[RenderedMarkdown]]''', which is the type the markdown renderers return, because the two are
     * the same thing: an HTML fragment the instance produced and sanitised, carrying the trust boundary that type

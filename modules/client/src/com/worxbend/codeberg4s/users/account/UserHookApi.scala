@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.hooks.wire.HookOptionDto
-import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook}
+import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookDecoders}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
@@ -14,7 +14,8 @@ import scala.concurrent.Future
   *
   * Reached as `client.users.account.hooks`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserHookApi.attempt]]
-  * never fail and return an `Either` instead. The typed rail is derived from this one by
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This is the repository hook surface, scoped to an account==
@@ -84,7 +85,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def list(params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(UserHookApi.listRequest(params), params)(using UserAccountDecoders.webhooks)
+    pipeline.callPage(UserHookApi.listRequest(params), params)(using WebhookDecoders.webhooks)
 
   /** Reads one of the account's webhooks — `GET /user/hooks/{id}`.
     *
@@ -94,7 +95,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def get(id: HookId): Future[Webhook] =
-    pipeline.call(UserHookApi.getRequest(id), RetryEligibility.IdempotentOnly)(using UserAccountDecoders.webhook)
+    pipeline.call(UserHookApi.getRequest(id), RetryEligibility.IdempotentOnly)(using WebhookDecoders.webhook)
 
   /** Creates a webhook on the account — `POST /user/hooks`.
     *
@@ -109,7 +110,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def create(command: CreateHook): Future[Webhook] =
-    pipeline.call(UserHookApi.createRequest(command), RetryEligibility.Never)(using UserAccountDecoders.webhook)
+    pipeline.call(UserHookApi.createRequest(command), RetryEligibility.Never)(using WebhookDecoders.webhook)
 
   /** Edits one of the account's webhooks — `PATCH /user/hooks/{id}`.
     *
@@ -130,7 +131,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def edit(id: HookId, command: EditHook): Future[Webhook] =
-    pipeline.call(UserHookApi.editRequest(id, command), RetryEligibility.Never)(using UserAccountDecoders.webhook)
+    pipeline.call(UserHookApi.editRequest(id, command), RetryEligibility.Never)(using WebhookDecoders.webhook)
 
   /** Deletes one of the account's webhooks — `DELETE /user/hooks/{id}`.
     *

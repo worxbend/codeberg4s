@@ -85,6 +85,11 @@ final class DiagnosticRedactionSuite extends FunSuite:
     assertEquals(token("diagnostic-only-token").text(""), "")
     assertEquals(token("diagnostic-only-token").text("ordinary reason"), "ordinary reason")
 
+  test("text without any configured credential is returned as the same instance"):
+    val value = "a value without it"
+    assert(token("diagnostic-only-token").text(value).eq(value))
+    assert(basic("u", " diagnostic-only-password ").prefixHeader(value, 200).exists(_.eq(value)))
+
   test("a credential matching the mask itself is withheld instead of reintroduced"):
     assertEquals(basic("u", "*").text("echo *"), "")
 

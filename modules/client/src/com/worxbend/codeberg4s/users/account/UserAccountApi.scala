@@ -14,8 +14,9 @@ import scala.concurrent.Future
 /** The authenticated account itself: its settings, its avatar, its email addresses, its repositories and its teams.
   *
   * Reached as `client.users.account`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserAccountApi.attempt]] never fail
-  * and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserAccountApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==Every path here is `/user/…`, and that is the whole distinction==
@@ -198,7 +199,7 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     *
     * '''This `DELETE` carries a body''', which is unusual and is the only one in the library: the addresses to remove
     * are named in a `DeleteEmailOption` and nowhere else, so there is no other way to issue the call. See
-    * [[removeWithBody]].
+    * [[com.worxbend.codeberg4s.core.CodebergRequest.removeWithBody]].
     *
     * '''Retried''', because the request is idempotent by address: it names the exact values to remove, and after any
     * number of attempts those addresses are not on the account. Nothing is created, and — unlike a delete addressed by

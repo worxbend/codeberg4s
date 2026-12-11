@@ -26,8 +26,13 @@ object Redaction:
     */
   val SensitiveQueryParameters: Set[String] = Set("token", "access_token", "private_token", "password", "sudo")
 
-  /** Header names whose value is credential material, compared case-insensitively. */
-  val SensitiveHeaders: Set[String] = Set("authorization", "proxy-authorization", "cookie", "set-cookie")
+  /** Header names whose value is credential material, compared case-insensitively.
+    *
+    * `sudo` names the account a request impersonates, masked for the same reason as the `sudo` query parameter.
+    * `x-forgejo-otp` carries a one-time password, and `x-gitea-otp` is its Gitea-era spelling.
+    */
+  val SensitiveHeaders: Set[String] =
+    Set("authorization", "proxy-authorization", "cookie", "set-cookie", "sudo", "x-forgejo-otp", "x-gitea-otp")
 
   /** Renders a request URI with every component percent-encoded and every credential masked.
     *
@@ -97,7 +102,7 @@ object Redaction:
   private def isSensitiveHeader(name: String): Boolean =
     SensitiveHeaders.contains(name.toLowerCase(Locale.ROOT))
 
-  private def isSensitiveParameter(name: String): Boolean =
+  private[core] def isSensitiveParameter(name: String): Boolean =
     SensitiveQueryParameters.contains(name.toLowerCase(Locale.ROOT))
 
   private def renderPath(path: List[String]): String =

@@ -68,6 +68,28 @@ final class IssueReactionApiSuite extends FunSuite with IssueLaneHarness:
           assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
           assertEquals(backend.allInteractions.size, 1, "the POST was retried")
 
+  test("adding a comment reaction POSTs the content to the comment's reactions"):
+    val backend = RecordingBackend(responding(201, ReactionBody))
+
+    onApi(backend): api =>
+      api.addToComment(Handle, Name, CommentRef, Rocket).map: _ =>
+        assertEquals(methodOf(backend), "POST")
+        assertEquals(
+          pathOf(backend),
+          "https://forge.example/api/v1/repos/Codeberg/Community/issues/comments/20366420/reactions",
+        )
+        assertEquals(bodyOf(backend), """{"content":"rocket"}""")
+
+  test("adding a comment reaction is never retried, because it is a POST"):
+    val backend = RecordingBackend(flakyThen(201, ReactionBody))
+
+    onApi(backend): api =>
+      api.attempt
+        .addToComment(Handle, Name, CommentRef, ThumbsUp)
+        .map: outcome =>
+          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
+          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+
   test("removing a reaction is a DELETE that carries the content in its body, because the URL cannot say which"):
     val backend = RecordingBackend(responding(200, ""))
 

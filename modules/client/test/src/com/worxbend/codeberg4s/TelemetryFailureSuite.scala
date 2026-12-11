@@ -19,7 +19,7 @@ import scala.concurrent.Future
   * A sink is application code the library agreed to run on its own request path, and there are two ways for that code
   * to go wrong — it throws where it stands, or it hands back a `Future` that later fails. Neither is a
   * [[CodebergError]], so neither is something the caller of `repos.get` can act on; both used to reach that caller
-  * anyway. Every test below asserts the same thing from a different angle: the response still arrives.
+  * anyway. Every test below asserts the same thing from a different angle: the call's own outcome still arrives.
   */
 final class TelemetryFailureSuite extends FunSuite:
 
@@ -49,6 +49,23 @@ final class TelemetryFailureSuite extends FunSuite:
         .get()
         .map(result => assertEquals(result.map(_.raw), Right(TelemetryFailureSuite.Version)))
 
+  for (form, sink) <- List(
+                        "throws inside onError"                 -> TelemetryFailureSuite.throwingOnError,
+                        "whose onError returns a failed Future" -> TelemetryFailureSuite.failingOnError
+                      )
+  do
+    test(s"a sink that $form does not replace the call's own failure"):
+      onClient(sink, missing): client =>
+        client.version.get().failed.map:
+          case CodebergException(error) => assertNotFound(error)
+          case other                    => fail(s"expected the call's CodebergException, got $other")
+
+    test(s"a sink that $form does not replace the call's own Left on the typed rail"):
+      onClient(sink, missing): client =>
+        client.version.attempt.get().map:
+          case Left(error) => assertNotFound(error)
+          case other       => fail(s"expected the call's Left, got $other")
+
   test("a fatal error from a sink is not swallowed"):
     val guarded = GuardedTelemetry(TelemetryFailureSuite.fatal)
 
@@ -73,12 +90,22 @@ final class TelemetryFailureSuite extends FunSuite:
       case Some(cause) => rootCause(cause)
       case None        => thrown
 
+  /** The failure the `404` backend produces: an [[CodebergError.Api]] with that status, whatever the sink did. */
+  private def assertNotFound(error: CodebergError): Unit =
+    error match
+      case CodebergError.Api(_, status, _, _) => assertEquals(status, 404)
+      case other                              => fail(s"expected an Api 404, got $other")
+
   // --- fixtures -------------------------------------------------------------
 
-  /** Runs `use` against a client that answers `200` with a version payload and reports to `telemetry`. */
-  private def onClient[A](telemetry: Telemetry[Future])(use: CodebergClient => Future[A]): Future[A] =
+  /** Runs `use` against a client that answers through `backend` (by default `200` with a version payload) and reports
+    * to `telemetry`.
+    */
+  private def onClient[A](telemetry: Telemetry[Future], backend: Backend[Future] = responding)(
+      use: CodebergClient => Future[A]
+  ): Future[A] =
     val config = CodebergConfig(Auth.Anonymous).copy(baseUri = Instance)
-    val client = CodebergClient.usingBackend(config, responding, telemetry)
+    val client = CodebergClient.usingBackend(config, backend, telemetry)
 
     use(client).transform: outcome =>
       client.close()
@@ -88,6 +115,10 @@ final class TelemetryFailureSuite extends FunSuite:
     BackendStub.asynchronousFuture.whenAnyRequest
       .thenRespond(ResponseStub.adjust(s"""{"version": "${TelemetryFailureSuite.Version}"}""", StatusCode(200)))
 
+  private def missing: Backend[Future] =
+    BackendStub.asynchronousFuture.whenAnyRequest
+      .thenRespond(ResponseStub.adjust("""{"message": "not found"}""", StatusCode(404)))
+
 object TelemetryFailureSuite:
 
   private val Version: String = "12.0.1+gitea-1.22.0"
@@ -95,25 +126,32 @@ object TelemetryFailureSuite:
   /** What an ordinarily broken sink reports. Not a [[CodebergError]], so nothing downstream can turn it into one. */
   private def boom: RuntimeException = IllegalStateException("the telemetry sink is broken")
 
-  /** A sink that does `request` when a call is announced and nothing at all afterwards.
+  /** A sink that does `request` when a call is announced, `failure` when a call fails, and nothing else.
     *
-    * The four sinks below break the same callback and differ only in how they break it, so they are one definition with
-    * four arguments rather than four near-identical anonymous classes. `request` is by-name because one of the four
-    * throws rather than returning.
+    * The sinks below differ only in which callback they break and how, so they are one definition with different
+    * arguments rather than near-identical anonymous classes. Both parameters are by-name because some sinks throw
+    * rather than return.
     */
-  private def brokenSink(request: => Future[Unit]): Telemetry[Future] = new Telemetry[Future]:
+  private def brokenSink(request: => Future[Unit] = Future.unit, failure: => Future[Unit] = Future.unit)
+      : Telemetry[Future] = new Telemetry[Future]:
 
     override def onRequest(ctx: CallContext): Future[Unit] = request
 
     override def onResponse(ctx: CallContext, status: Int): Future[Unit] = Future.unit
 
-    override def onError(ctx: CallContext, error: CodebergError): Future[Unit] = Future.unit
+    override def onError(ctx: CallContext, error: CodebergError): Future[Unit] = failure
 
   /** Throws where it stands, before any `Future` exists to carry the failure. */
   private def throwing: Telemetry[Future] = brokenSink(throw boom)
 
   /** Returns normally and fails afterwards. */
   private def failing: Telemetry[Future] = brokenSink(Future.failed(boom))
+
+  /** Throws from onError, while the call is already failing. */
+  private def throwingOnError: Telemetry[Future] = brokenSink(failure = throw boom)
+
+  /** Fails afterwards from onError, while the call is already failing. */
+  private def failingOnError: Telemetry[Future] = brokenSink(failure = Future.failed(boom))
 
   /** Reports that the process is no longer sound. The guard must let this through untouched. */
   private def fatal: Telemetry[Future] = brokenSink(Future.failed(OutOfMemoryError("the heap is gone")))

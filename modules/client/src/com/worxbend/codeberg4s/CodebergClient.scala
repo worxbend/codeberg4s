@@ -183,8 +183,7 @@ object CodebergClient:
     */
   def apply(config: CodebergConfig, telemetry: Telemetry[Future])(using
       executionContext: ExecutionContext): CodebergClient =
-    val backend = SttpHttpPort.defaultBackend(config.connectTimeout, executionContext)
-    build(config, backend, Some(backend), Some(telemetry))
+    owning(config, SttpHttpPort.defaultBackend(config.connectTimeout, executionContext), Some(telemetry))
 
   /** Builds a client on a backend the caller owns.
     *
@@ -212,13 +211,18 @@ object CodebergClient:
 
   /** Builds a client that takes ownership of `backend` and closes it in [[CodebergClient.close]].
     *
-    * Internal: this is what [[apply]] delegates to once it has created a backend, and it is what lets the ownership
-    * rule be tested without opening a real connection pool. Callers outside the library choose between [[apply]] and
-    * [[usingBackend]], which is the whole decision.
+    * Internal: both [[apply]] overloads delegate here once they have created a backend, and it is what lets the
+    * ownership rule be tested without opening a real connection pool. Callers outside the library choose between
+    * [[apply]] and [[usingBackend]], which is the whole decision.
     */
   private[codeberg4s] def owning(config: CodebergConfig, backend: Backend[Future])(using
       ExecutionContext): CodebergClient =
-    build(config, backend, Some(backend), None)
+    owning(config, backend, None)
+
+  /** [[owning]] with an optional observer; the single place that hands the client ownership of `backend`. */
+  private def owning(config: CodebergConfig, backend: Backend[Future], telemetry: Option[Telemetry[Future]])(using
+      ExecutionContext): CodebergClient =
+    build(config, backend, Some(backend), telemetry)
 
   private def build(
       config: CodebergConfig,

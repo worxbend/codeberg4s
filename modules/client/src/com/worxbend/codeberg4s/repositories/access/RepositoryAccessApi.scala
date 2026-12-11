@@ -17,8 +17,9 @@ import scala.concurrent.Future
   * own: this class answers who may reach the repository, and that one answers what they may do to a ref.
   *
   * Reached as `client.repos.access`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
-  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryAccessApi.attempt]] never
-  * fail and return an `Either` instead. The typed rail is derived from this one by
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[RepositoryAccessApi.attempt]]
+  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
   * ==This group decides who can do what, which changes what a bug costs==
@@ -76,13 +77,15 @@ import scala.concurrent.Future
   *   - every `PATCH` uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] as well. A `PATCH` is not safe in the
   *     RFC 9110 sense, and this library does not decide on a caller's behalf that a partial update to an access rule
   *     may be replayed;
-  *   - `DELETE` '''by numeric id''' — [[deleteTagProtection]], [[deleteDeployKey]] — uses
+  *   - `DELETE` '''by numeric id''' — [[deleteDeployKey]] — uses
   *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]: the instance never reuses those numbers, so a
   *     repeat can only address the thing the first attempt addressed;
   *   - `DELETE` '''by name''' is decided one endpoint at a time and comes out both ways. [[deleteCollaborator]] is
-  *     retried, [[deleteBranchProtection]] and [[deleteTeam]] are not. See each for why;
+  *     retried, [[deleteTeam]] is not. See each for why;
   *   - `PUT` is likewise split: [[addCollaborator]] is retried because it states a level, [[addTeam]] is not because it
   *     asserts an absence.
+  *
+  * Branch and tag protection rules, and the retry decisions for their deletes, live on [[RepositoryProtectionApi]].
   *
   * One consequence applies to every retried delete and is stated here once: if the first attempt succeeded and its
   * response was lost, the retry addresses something that no longer exists and answers `404`. A `404` from a delete
@@ -122,8 +125,8 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * collaborator and `404` when it is not — and `404` is also what a repository the caller cannot see answers, and
     * what a repository that does not exist answers. Forgejo gives no way to tell those three apart, so this returns
     * `Unit` rather than a `Boolean` that would have to invent a distinction the API does not make. A caller who wants a
-    * yes/no reads the typed rail and treats `Left(Api(_, 404, _))` as "not a collaborator, or not visible" — one
-    * outcome, honestly named.
+    * yes/no reads the typed rail and treats `Left(CodebergError.Api(_, 404, _, _))` as "not a collaborator, or not
+    * visible" — one outcome, honestly named.
     *
     * '''Failures.''' The group contract above. `422` is what an unresolvable username produces, which is distinct from
     * `404` and is worth branching on: it means the account does not exist at all rather than that it is not a
@@ -145,8 +148,8 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * '''Retried''', because the call sets a named account's grant to a stated level: it asserts a state rather than a
     * transition, so repeating it leaves the repository exactly as one attempt would, and nothing is created — the
     * account already exists, or the call fails. That is the same argument
-    * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.setSecret]] makes, and it is why this `PUT` is
-    * retried where [[addTeam]] is not.
+    * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionConfigApi.setSecret]] makes, and it is why this
+    * `PUT` is retried where [[addTeam]] is not.
     *
     * '''The level is always sent.''' [[CollaboratorPermission]] has exactly the three values the spec's `enum`
     * declares, and the renderer never omits the property, so Forgejo is never left to choose a level on this
@@ -170,12 +173,12 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *
     * '''Retried.''' A username addresses one account instance-wide, and removing that account's grant is state-valued:
     * after `N` attempts the repository has no grant for it, which is what one attempt would have produced, and nothing
-    * is created. That is a weaker guarantee than [[deleteTagProtection]]'s — an account can in principle be deleted and
-    * its handle re-registered — but the operation is a revocation, and revoking twice cannot grant anything. The cost
-    * is the one the class note states for every name-keyed delete, and it is worth spelling out here: if the first
-    * attempt succeeded and its response was lost, the retry finds no grant to revoke and Forgejo answers `404`, so a
-    * removal that '''did''' happen surfaces as `Api(404)`. Read that `404` as "it is gone", not as "it was never
-    * there"; [[collaborators]] settles it.
+    * is created. That is a weaker guarantee than [[RepositoryProtectionApi.deleteTagProtection]]'s — an account can in
+    * principle be deleted and its handle re-registered — but the operation is a revocation, and revoking twice cannot
+    * grant anything. The cost is the one the class note states for every name-keyed delete, and it is worth spelling
+    * out here: if the first attempt succeeded and its response was lost, the retry finds no grant to revoke and Forgejo
+    * answers `404`, so a removal that '''did''' happen surfaces as `Api(404)`. Read that `404` as "it is gone", not as
+    * "it was never there"; [[collaborators]] settles it.
     *
     * '''Answers `204`.'''
     *
@@ -259,8 +262,8 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Removes a deploy key — `DELETE /repos/{owner}/{repo}/keys/{id}`.
     *
-    * '''Retried''', for the reason [[deleteTagProtection]] gives: the request names a number the instance never reuses.
-    * The cost is stated in the class note — a retry after a lost success answers `404`.
+    * '''Retried''', for the reason [[RepositoryProtectionApi.deleteTagProtection]] gives: the request names a number
+    * the instance never reuses. The cost is stated in the class note — a retry after a lost success answers `404`.
     *
     * '''Answers `204`.''' The machine holding the private half loses access as soon as the instance has processed this;
     * there is no grace period and no confirmation beyond the status.
@@ -275,7 +278,7 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Lists the teams with access to a repository — `GET /repos/{owner}/{repo}/teams`.
     *
-    * '''Not paged''', for the reason [[branchProtections]] gives: the spec's own response is
+    * '''Not paged''', for the reason [[RepositoryProtectionApi.branchProtections]] gives: the spec's own response is
     * `TeamListWithoutPagination` and the operation declares no `page` or `limit`.
     *
     * '''Only meaningful for a repository an organisation owns.''' A repository owned by a user has no teams, and
