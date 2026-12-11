@@ -49,6 +49,25 @@ final class ServerRepositorySettingsDtoSuite extends FunSuite with GoldenFixture
       ),
     )
 
+  test("each disabled key sets its own feature and no other"):
+    val nothing = ServerRepositorySettings(false, false, false, false, false, false, false)
+    val cases   = Vector(
+      "mirrors_disabled"       -> nothing.copy(mirrorsDisabled = true),
+      "http_git_disabled"      -> nothing.copy(httpGitDisabled = true),
+      "migrations_disabled"    -> nothing.copy(migrationsDisabled = true),
+      "stars_disabled"         -> nothing.copy(starsDisabled = true),
+      "forks_disabled"         -> nothing.copy(forksDisabled = true),
+      "time_tracking_disabled" -> nothing.copy(timeTrackingDisabled = true),
+      "lfs_disabled"           -> nothing.copy(lfsDisabled = true),
+    )
+
+    cases.foreach: (key, expected) =>
+      assertEquals(
+        Json.decode[ServerRepositorySettingsDto](s"""{"$key":true}""").flatMap(_.toDomain),
+        Right(expected),
+        key,
+      )
+
   test("an empty object is an instance that disables nothing, not a decoding failure"):
     assertEquals(
       Json.decode[ServerRepositorySettingsDto]("""{}""").flatMap(_.toDomain),

@@ -97,6 +97,9 @@ final class SocialDtoSuite extends FunSuite:
   test("a stopwatch that does not say which issue it is on fails, because it cannot be stopped"):
     assertEquals(stopWatchFailure("""{"seconds": 60}""").path.render, "$.issue_index")
 
+  test("a stopwatch whose seconds exceed the representable duration range fails at $.seconds"):
+    assertEquals(stopWatchFailure("""{"issue_index": 42, "seconds": 9223372037}""").path.render, "$.seconds")
+
   test("a repository half this client will not carry costs the slug, not the entry"):
     val watch = stopWatch("""{"issue_index": 42, "repo_owner_name": "forgejo", "repo_name": "a/b"}""")
 
@@ -114,6 +117,16 @@ final class SocialDtoSuite extends FunSuite:
   test("a heatmap bucket's number is never confused with the RFC-3339 strings the rest of the API sends"):
     assertEquals(decodeHeatmap("""{"timestamp": 0, "contributions": 1}""").timestamp, Some(0L))
     assertEquals(heatmap("""{"timestamp": 0, "contributions": 1}""").at, Instant.EPOCH)
+
+  test("a heatmap bucket whose timestamp is outside the representable instant range fails at $.timestamp"):
+    assertEquals(
+      heatmapFailure("""{"timestamp": 9223372036854775807, "contributions": 1}""").path.render,
+      "$.timestamp",
+    )
+    assertEquals(
+      heatmapFailure("""{"timestamp": -9223372036854775808, "contributions": 1}""").path.render,
+      "$.timestamp",
+    )
 
   test("an explicit null and an absent key decode identically on a heatmap bucket"):
     val explicitNulls = decodeHeatmap("""{"timestamp": null, "contributions": null}""")

@@ -6,7 +6,7 @@ import com.worxbend.codeberg4s.issues.TrackedTime
 
 import munit.FunSuite
 
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, DurationLong}
 
 import java.time.Instant
 
@@ -55,6 +55,15 @@ final class TrackedTimeDtoSuite extends FunSuite:
 
   test("a negative entry decodes, because Forgejo records a correction as one"):
     assertEquals(decoded("""{"id":1,"time":-1800}""").spent, -30.minutes)
+
+  test("a time beyond the representable duration range is a decoding failure at $.time, not a thrown exception"):
+    failureAt("""{"id":1,"time":9223372037}""", "$.time")
+    failureAt("""{"id":1,"time":-9223372037}""", "$.time")
+
+  test("a time at the edge of the representable duration range still converts"):
+    assertEquals(decoded("""{"id":1,"time":9223372036}""").spent, 9223372036L.seconds)
+    assertEquals(decoded("""{"id":1,"time":-9223372036}""").spent, -9223372036L.seconds)
+    assertEquals(decoded("""{"id":1,"time":-60}""").spent, -60.seconds)
 
   test("the deprecated issue_id and user_id are read off the wire and deliberately not carried into the domain"):
     val dto = Json.decode[TrackedTimeDto](Full) match

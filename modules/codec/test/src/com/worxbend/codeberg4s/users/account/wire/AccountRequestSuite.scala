@@ -16,7 +16,6 @@ import com.worxbend.codeberg4s.users.account.UpdateUserSettings
 import munit.FunSuite
 
 import java.nio.charset.StandardCharsets
-import java.util.Base64
 
 /** The exact bytes and query strings this group sends.
   *
@@ -49,9 +48,8 @@ final class AccountRequestSuite extends FunSuite:
 
   test("an avatar body is one base64 string, not a multipart upload"):
     val image = AvatarImage.ofBytes("PNGDATA".getBytes(StandardCharsets.UTF_8))
-    val blob  = Base64.getEncoder.encodeToString("PNGDATA".getBytes(StandardCharsets.UTF_8))
 
-    assertEquals(AccountOptionDto.renderAvatar(image), s"""{"${AccountOptionDto.ImageKey}":"$blob"}""")
+    assertEquals(AccountOptionDto.renderAvatar(image), """{"image":"UE5HREFUQQ=="}""")
 
   // --- emails ---------------------------------------------------------------
 

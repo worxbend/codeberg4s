@@ -85,6 +85,23 @@ final class OrganizationRequestsSuite extends FunSuite:
     assertEquals(rendered, """{"description":"we forge"}""")
     assert(!rendered.contains("username"), "the edit tried to rename, which is a different endpoint")
 
+  test("an organisation edit emits every property the caller set, in the order the renderer fixes"):
+    val command = EditOrganization.Empty
+      .displayedAs("Worxbend")
+      .describedAs("we forge")
+      .contactableAt("hello@worxbend.example")
+      .linkingTo("https://worxbend.example")
+      .locatedAt("Krakow")
+      .visibleAs(UserVisibility.Limited)
+      .repositoryAdminsChangeTeamAccess(false)
+
+    assertEquals(
+      OrganizationOptionDto.renderEdit(command),
+      """{"full_name":"Worxbend","description":"we forge",""" +
+        """"email":"hello@worxbend.example","website":"https://worxbend.example","location":"Krakow",""" +
+        """"visibility":"limited","repo_admin_change_team_access":false}""",
+    )
+
   test("an organisation edit renders visibility as Forgejo's own lowercase spelling"):
     assertEquals(
       OrganizationOptionDto.renderEdit(EditOrganization.Empty.visibleAs(UserVisibility.Private)),

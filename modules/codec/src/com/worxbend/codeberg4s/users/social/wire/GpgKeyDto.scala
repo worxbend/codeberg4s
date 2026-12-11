@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.users.social.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.users.social.{GpgKey, GpgKeyEmail, GpgKeyId, OpenPgpKeyId}
 
@@ -127,8 +127,8 @@ final case class GpgKeyDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GpgKey] =
     for
       identifier <- Wire.validated(at, "id", id)(GpgKeyId.from)
-      addresses  <- ArrayElements.convert(at.field("emails"), emails)((dto, path) => dto.toDomainAt(path))
-      children   <- ArrayElements.convert(at.field("subkeys"), subkeys)((dto, path) => dto.toDomainAt(path))
+      addresses  <- WireModel.all(at.field("emails"), emails)
+      children   <- WireModel.all(at.field("subkeys"), subkeys)
     yield GpgKey(
       id                = identifier,
       keyId             = keyId.flatMap(value => OpenPgpKeyId.from(value).toOption),

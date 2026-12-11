@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s.users.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.GoldenFixtures
 import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.users.User
 import com.worxbend.codeberg4s.users.UserVisibility
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
@@ -137,6 +138,21 @@ final class UserDtoSuite extends FunSuite with GoldenFixtures:
         assertEquals(user.visibility, None)
         assertEquals(user.lastLoginAt, None)
       case Left(failure) => fail(s"a reduced user must still convert: ${failure.path.render} ${failure.message}")
+
+  /** The golden users send `false` for all four flags, which misspelled keys would also produce. */
+  test("the four account flags are each read from their own key"):
+    def flags(body: String): Either[DecodeFailure, (Boolean, Boolean, Boolean, Boolean)] =
+      Json.decode[UserDto](body).flatMap(_.toDomain).map: user =>
+        (user.isAdmin, user.isActive, user.isRestricted, user.isProhibitedFromLogin)
+
+    assertEquals(
+      flags("""{"id":1,"login":"a","is_admin":true,"active":true,"restricted":false,"prohibit_login":true}"""),
+      Right((true, true, false, true)),
+    )
+    assertEquals(
+      flags("""{"id":1,"login":"a","is_admin":false,"active":false,"restricted":true,"prohibit_login":false}"""),
+      Right((false, false, true, false)),
+    )
 
   test("a user without an id cannot be converted"):
     Json.decode[UserDto]("""{"login":"someone"}""").flatMap(_.toDomain) match

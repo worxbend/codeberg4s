@@ -1,10 +1,9 @@
 package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.{Issue, IssueNumber, LifecycleState}
-import com.worxbend.codeberg4s.users.User
 import com.worxbend.codeberg4s.users.wire.UserDto
 
 /** Forgejo's `Issue` model, field for field.
@@ -84,7 +83,7 @@ final case class IssueDto(
                       LifecycleState.from(value, Timestamps.parseOptional(closedAt))
                     )
       author     <- Wire.nested(at, "user", user)(_.toDomainAt(_))
-      assigned   <- assigneesAt(at)
+      assigned   <- WireModel.all(at.field("assignees"), assignees)
       attached   <- WireModel.all(at.field("labels"), labels)
       target     <- Wire.nested(at, "milestone", milestone)(_.toDomainAt(_))
     yield Issue(
@@ -109,9 +108,6 @@ final case class IssueDto(
       createdAt      = Timestamps.parseOptional(createdAt),
       updatedAt      = Timestamps.parseOptional(updatedAt),
     )
-
-  private def assigneesAt(at: JsonPath): Either[DecodeFailure, Vector[User]] =
-    ArrayElements.convert(at.field("assignees"), assignees)((dto, path) => dto.toDomainAt(path))
 
 object IssueDto:
 

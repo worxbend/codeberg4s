@@ -6,6 +6,7 @@ import scala.util.Try
 
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 
 final class TimestampsSuite extends FunSuite:
 
@@ -105,13 +106,55 @@ final class TimestampsSuite extends FunSuite:
         day   <- Seq(1, 15, 28, 29, 30, 31)
       yield f"$year%04d-$month%02d-$day%02d"
 
-    val times   = Seq("00:00:00", "12:34:56", "23:59:59", "22:12:04.123", "06:07:08.000000001")
-    val offsets = Seq("Z", "+00:00", "-00:00", "+01:00", "-05:00", "+05:30", "-09:30", "+14:00", "-12:00", "+18:00")
+    for value <- sweep(dates) do assertEquals(Timestamps.parse(value), viaJdk(value), value)
 
+  private val times   = Seq("00:00:00", "12:34:56", "23:59:59", "22:12:04.123", "06:07:08.000000001")
+  private val offsets =
+    Seq("Z", "+00:00", "-00:00", "+01:00", "-05:00", "+05:30", "-09:30", "+14:00", "-12:00", "+18:00")
+
+  /** Every date in `dates` combined with every sweep time and offset. */
+  private def sweep(dates: Seq[String]): Seq[String] =
     for
       date   <- dates
       time   <- times
       offset <- offsets
-    do
-      val value = s"${date}T$time$offset"
-      assertEquals(Timestamps.parse(value), viaJdk(value), value)
+    yield s"${date}T$time$offset"
+
+  /** What [[Timestamps.parseGit]] has to mean: the JDK's instant, minus only the exact Go zero instant. */
+  private def viaJdkGit(value: String): Option[Instant] =
+    Try(OffsetDateTime.parse(value.trim).toInstant).toOption
+      .filterNot(_.equals(Instant.parse("0001-01-01T00:00:00Z")))
+
+  /** [[viaJdk]] drops everything up to the epoch, so this sweep is where the day arithmetic meets `java.time` before
+    * 1970: the year-0000 January/February branch and the century leap rules.
+    */
+  test("the Git parser agrees with the JDK before the epoch too"):
+    val generated =
+      for
+        year  <- Seq(0, 1, 4, 100, 400, 1600, 1700, 1800, 1900, 1960, 1969, 1970, 2000)
+        month <- 1 to 12
+        day   <- Seq(1, 15, 28, 29, 30, 31)
+      yield f"$year%04d-$month%02d-$day%02d"
+    val dates     = generated ++ Seq("0000-01-01", "0000-02-29", "0000-03-01")
+
+    for value <- sweep(dates) do assertEquals(Timestamps.parseGit(value), viaJdkGit(value), value)
+
+  test("render truncates to whole seconds rather than rounding up"):
+    assertEquals(Timestamps.render(Instant.parse("2026-08-01T18:14:16.999999999Z")), "2026-08-01T18:14:16Z")
+
+  test("render leaves a whole-second instant unchanged"):
+    assertEquals(Timestamps.render(Instant.parse("2026-08-01T18:14:16Z")), "2026-08-01T18:14:16Z")
+
+  test("render always writes the Z offset, whatever offset the instant came from"):
+    val fromOffset = OffsetDateTime.parse("2026-08-01T20:14:16+02:00").toInstant
+    assertEquals(Timestamps.render(fromOffset), "2026-08-01T18:14:16Z")
+
+  test("parse reads back what render writes, at second precision"):
+    Seq(
+      "2001-09-09T01:46:40.000000001Z",
+      "2022-11-26T17:56:24.123456789Z",
+      "2026-08-01T18:14:16.5Z",
+      "2038-01-19T03:14:07.987654321Z",
+      "2400-02-29T23:59:59.000999Z",
+    ).map(Instant.parse).foreach: instant =>
+      assertEquals(Timestamps.parse(Timestamps.render(instant)), Some(instant.truncatedTo(ChronoUnit.SECONDS)))

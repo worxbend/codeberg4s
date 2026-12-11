@@ -49,6 +49,13 @@ final class JsonProps extends PropertyBase:
   property("a document Json.render wrote decodes back to the value it was written from".tag(Property)):
     forAll(PropertyBase.value)(document => Json.decode[JsonValue](Json.render(document)) ?= Right(document))
 
+  property("a string Json.render escaped parses back unchanged, as a key and as a value".tag(Property)):
+    forAll(PropertyBase.escapingText) { text =>
+      val document = JsonValue.Obj(Vector(text -> JsonValue.Str(text)))
+
+      Json.parse(Json.render(document)) ?= Right(document)
+    }
+
   property("surrounding whitespace does not change what a document decodes to".tag(Property)):
     forAll(PropertyBase.value, PropertyBase.whitespace, PropertyBase.whitespace) { (document, before, after) =>
       val written = Json.render(document)

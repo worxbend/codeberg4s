@@ -1,12 +1,11 @@
 package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.{LabelDto, MilestoneDto}
 import com.worxbend.codeberg4s.pulls.{PullRequest, PullRequestNumber, PullRequestState}
 import com.worxbend.codeberg4s.repositories.CommitSha
-import com.worxbend.codeberg4s.users.User
 import com.worxbend.codeberg4s.users.wire.UserDto
 
 /** Forgejo's `PullRequest` model, field for field.
@@ -108,8 +107,8 @@ final case class PullRequestDto(
                         closedAt    = Timestamps.parseOptional(closedAt),
                       )
                     )
-      assigned   <- usersAt(at, "assignees", assignees)
-      reviewers  <- usersAt(at, "requested_reviewers", requestedReviewers)
+      assigned   <- WireModel.all(at.field("assignees"), assignees)
+      reviewers  <- WireModel.all(at.field("requested_reviewers"), requestedReviewers)
       attached   <- WireModel.all(at.field("labels"), labels)
       target     <- Wire.nested(at, "milestone", milestone)(_.toDomainAt(_))
       into       <- Wire.nested(at, "base", base)(_.toDomainAt(_))
@@ -145,9 +144,6 @@ final case class PullRequestDto(
       createdAt            = Timestamps.parseOptional(createdAt),
       updatedAt            = Timestamps.parseOptional(updatedAt),
     )
-
-  private def usersAt(at: JsonPath, field: String, dtos: Vector[UserDto]): Either[DecodeFailure, Vector[User]] =
-    ArrayElements.convert(at.field(field), dtos)((dto, path) => dto.toDomainAt(path))
 
 object PullRequestDto:
 

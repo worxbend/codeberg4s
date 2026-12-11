@@ -15,7 +15,10 @@ import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, O
   *
   * `clientSecret` is a raw `String` here, because a DTO is the shape of the wire and the wire carries a string. It
   * becomes a [[com.worxbend.codeberg4s.users.account.ClientSecret]] — which masks itself — in [[toDomainAt]], and
-  * nothing between the two logs, renders or copies it. The same discipline
+  * nothing between the two logs, renders or copies it. The DTO and its decoder are public, so a caller can hold one;
+  * its `toString` therefore renders a present secret as
+  * [[com.worxbend.codeberg4s.users.account.ClientSecret.Redacted]], and the clear value is reachable only through the
+  * `clientSecret` field and conversion. The same discipline
   * [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]] applies to a registration token.
   *
   * '''The key is absent on every read.''' Only the `201` of `POST /user/applications/oauth2` carries `client_secret`;
@@ -31,6 +34,10 @@ final case class OAuth2ApplicationDto(
     confidentialClient: Option[Boolean],
     created: Option[String],
 ) extends WireModel[OAuth2Application]:
+
+  /** Renders the fields with a present secret masked, so logging the DTO cannot leak the once-only credential. */
+  override def toString: String =
+    s"OAuth2ApplicationDto($id,$name,$clientId,${clientSecret.map(_ => ClientSecret.Redacted)},$redirectUris,$confidentialClient,$created)"
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

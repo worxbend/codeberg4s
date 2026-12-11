@@ -10,9 +10,9 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   *
   * '''Derived from `spec/swagger.v1.json`, not from a captured response.''' `golden/issue/comments-list.json` is the
   * plain comment endpoint, which returns a different and much smaller model; nothing in the golden harvest covers the
-  * timeline. Twenty-nine of the model's thirty declared properties are represented here.
+  * timeline. Twenty-eight of the model's twenty-nine declared properties are represented here.
   *
-  * The thirtieth, `assignee_team`, is Forgejo's `Team`, which `docs/LEDGER.md` assigns to the organisation group.
+  * The twenty-ninth, `assignee_team`, is Forgejo's `Team`, which `docs/LEDGER.md` assigns to the organisation group.
   * Decoding it would mean this group inventing a second `Team` model that the organisation group would then have to
   * keep in step. [[com.worxbend.codeberg4s.codec.JsonFields]] ignores a key the DTO does not name, so a team-assignment
   * event still decodes — it simply arrives without the team.

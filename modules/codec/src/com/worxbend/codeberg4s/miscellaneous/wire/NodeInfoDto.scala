@@ -226,8 +226,8 @@ final case class NodeInfoUsersDto(
 
   /** Converts to the domain.
     *
-    * Total rather than `Either`, and the only conversion in the module that is: no field here can be required, so there
-    * is no failure to report and an `Either` would be a `Right` at every call site.
+    * Total rather than `Either`: no field here can be required, so there is no failure to report and an `Either` would
+    * be a `Right` at every call site.
     */
   def toDomainValue: NodeInfoUsers =
     NodeInfoUsers(total = total, activeHalfyear = activeHalfyear, activeMonth = activeMonth)

@@ -5,8 +5,6 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.users.social.HeatmapEntry
 
-import java.time.Instant
-
 /** Forgejo's `UserHeatmapData` model, field for field.
   *
   * '''Derived from `spec/swagger.v1.json`, not from a captured response''': `/users/{username}/heatmap` was not among
@@ -36,12 +34,14 @@ final case class HeatmapEntryDto(timestamp: Option[Long], contributions: Option[
     * on a timeline, and a bucket without a `contributions` count would have to be shown as zero — which is a value a
     * caller would plot, and therefore a lie rather than a gap. Reporting the absence at `$.timestamp` or
     * `$.contributions` is the only honest reading.
+    *
+    * A `timestamp` outside the range `java.time.Instant` can hold fails at `$.timestamp` instead of throwing.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, HeatmapEntry] =
     for
-      moment <- Wire.required(at, "timestamp", timestamp)
+      moment <- Wire.required(at, "timestamp", timestamp).flatMap(Wire.epochSecond(at, "timestamp", _))
       count  <- Wire.required(at, "contributions", contributions)
-    yield HeatmapEntry(at = Instant.ofEpochSecond(moment), contributions = count)
+    yield HeatmapEntry(at = moment, contributions = count)
 
 object HeatmapEntryDto:
 

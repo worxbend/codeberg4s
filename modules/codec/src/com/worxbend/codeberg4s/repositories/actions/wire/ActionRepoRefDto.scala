@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields}
+import com.worxbend.codeberg4s.issues.wire.RepositoryMetaDto
 import com.worxbend.codeberg4s.repositories.RepoSlug
-import com.worxbend.codeberg4s.{Owner, RepoName}
 
 /** The `repository` object embedded in an `ActionRun`, read down to the two things a caller needs from it.
   *
@@ -48,12 +48,12 @@ final case class ActionRepoRefDto(
     for
       handle <- ownerLogin
       repo   <- name
-      slug   <- ActionRepoRefDto.slugOf(handle, repo)
+      slug   <- RepositoryMetaDto.lenientSlug(handle, repo)
     yield slug
 
   private def slugFromFullName: Option[RepoSlug] =
     fullName.map(_.split("/", -1)).flatMap:
-      case Array(handle, repo) => ActionRepoRefDto.slugOf(handle, repo)
+      case Array(handle, repo) => RepositoryMetaDto.lenientSlug(handle, repo)
       case _                   => None
 
 object ActionRepoRefDto:
@@ -71,10 +71,3 @@ object ActionRepoRefDto:
       ownerLogin = fields.nested("owner").flatMap(_.text("login")),
       fullName   = fields.text("full_name"),
     )
-
-  /** The slug for an owner/name pair, or `None` when either half is not an addressable path segment. */
-  private def slugOf(handle: String, repo: String): Option[RepoSlug] =
-    for
-      validHandle <- Owner.from(handle).toOption
-      validRepo   <- RepoName.from(repo).toOption
-    yield RepoSlug(validHandle, validRepo)

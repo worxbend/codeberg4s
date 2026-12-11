@@ -33,9 +33,10 @@ final case class RepositoryMetaDto(
     */
   def toSlug: Option[RepoSlug] =
     for
-      handle <- owner.flatMap(value => Owner.from(value).toOption)
-      repo   <- name.flatMap(value => RepoName.from(value).toOption)
-    yield RepoSlug(handle, repo)
+      handle <- owner
+      repo   <- name
+      slug   <- RepositoryMetaDto.lenientSlug(handle, repo)
+    yield slug
 
 object RepositoryMetaDto:
 
@@ -53,3 +54,13 @@ object RepositoryMetaDto:
       owner    = fields.text("owner"),
       fullName = fields.text("full_name"),
     )
+
+  /** The lenient owner/name projection every embedded repository reference shares: the slug for the pair, or `None`
+    * when [[com.worxbend.codeberg4s.Owner.from]] or [[com.worxbend.codeberg4s.RepoName.from]] rejects either half. A
+    * rejected half costs the caller a slug, never a decode failure.
+    */
+  private[codeberg4s] def lenientSlug(owner: String, name: String): Option[RepoSlug] =
+    for
+      handle <- Owner.from(owner).toOption
+      repo   <- RepoName.from(name).toOption
+    yield RepoSlug(handle, repo)

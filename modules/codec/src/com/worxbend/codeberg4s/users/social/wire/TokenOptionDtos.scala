@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.RepoSlug
 import com.worxbend.codeberg4s.users.social.{CreateAccessToken, RemoteFollowTarget, TokenScope}
 
@@ -55,7 +55,7 @@ private[codeberg4s] object CreateAccessTokenOptionDto:
     ).flatten
 
   private def scopes(granted: Vector[TokenScope]): JsonValue =
-    JsonValue.Arr.from(granted.map(scope => JsonValue.Str(scope.wireValue)))
+    WireValues.strings(granted.map(_.wireValue))
 
   /** Each restriction as Forgejo's `RepoTargetOption` — an `{owner, name}` object, not a `full_name` string. */
   private def targets(confined: Vector[RepoSlug]): JsonValue =

@@ -145,6 +145,16 @@ final class PullRequestDtoSuite extends FunSuite with GoldenFixtures:
         assertEquals(commit.map(_.value), Some("38615e78ed86c1eaaadd086f00a807ea4cc96a19"))
       case other                                         => fail(s"expected the merged pull request second, got $other")
 
+  // --- boolean wire keys -----------------------------------------------------
+
+  /** Every golden capture sends `false` for both flags, which a misspelled key would also produce. */
+  test("draft and is_locked are each read from their own key"):
+    val bothSet   = convert("""{"id":1,"number":2,"title":"t","state":"open","draft":true,"is_locked":true}""")
+    val draftOnly = convert("""{"id":1,"number":2,"title":"t","state":"open","draft":true,"is_locked":false}""")
+
+    assertEquals(bothSet.map(pull => (pull.isDraft, pull.isLocked)), Right((true, true)))
+    assertEquals(draftOnly.map(pull => (pull.isDraft, pull.isLocked)), Right((true, false)))
+
   // --- failure paths ---------------------------------------------------------
 
   test("a pull request with no number is a decoding failure at $.number"):

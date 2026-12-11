@@ -1,10 +1,11 @@
 package com.worxbend.codeberg4s.users.social.wire
 
+import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.issues.wire.RepositoryMetaDto
 import com.worxbend.codeberg4s.repositories.RepoSlug
 import com.worxbend.codeberg4s.users.social.StopWatch
-import com.worxbend.codeberg4s.{JsonPath, Owner, RepoName}
 
 import scala.concurrent.duration.{DurationLong, FiniteDuration}
 
@@ -66,25 +67,28 @@ final case class StopWatchDto(
     * rejects becomes `None` rather than failing the entry — the same trade
     * [[com.worxbend.codeberg4s.issues.wire.RepositoryMetaDto.toSlug]] makes. The issue number survives, which is the
     * part a caller acts on.
+    *
+    * A `seconds` too large for a `FiniteDuration` fails at `$.seconds` instead of throwing.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, StopWatch] =
-    Wire
-      .required(at, "issue_index", issueIndex)
-      .map: index =>
-        StopWatch(
-          issueIndex   = index,
-          issueTitle   = issueTitle,
-          repository   = slug,
-          elapsed      = StopWatchDto.asDuration(seconds.getOrElse(0L)),
-          durationText = duration,
-          createdAt    = Timestamps.parseOptional(created),
-        )
+    for
+      index   <- Wire.required(at, "issue_index", issueIndex)
+      elapsed <- Wire.seconds(at, "seconds", seconds.getOrElse(0L))
+    yield StopWatch(
+      issueIndex   = index,
+      issueTitle   = issueTitle,
+      repository   = slug,
+      elapsed      = elapsed,
+      durationText = duration,
+      createdAt    = Timestamps.parseOptional(created),
+    )
 
   private def slug: Option[RepoSlug] =
     for
-      handle <- repoOwnerName.flatMap(value => Owner.from(value).toOption)
-      repo   <- repoName.flatMap(value => RepoName.from(value).toOption)
-    yield RepoSlug(handle, repo)
+      handle <- repoOwnerName
+      repo   <- repoName
+      slug   <- RepositoryMetaDto.lenientSlug(handle, repo)
+    yield slug
 
 object StopWatchDto:
 
@@ -106,6 +110,10 @@ object StopWatchDto:
       seconds       = fields.number("seconds"),
     )
 
-  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived. */
+  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived.
+    *
+    * Needs a value within the `FiniteDuration` range; [[StopWatchDto.toDomainAt]] checks that range through
+    * `Wire.seconds` instead of calling this.
+    */
   def asDuration(seconds: Long): FiniteDuration =
     seconds.seconds

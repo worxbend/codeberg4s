@@ -42,6 +42,14 @@ final class AccountDtoSuite extends FunSuite:
     assertEquals(app.clientSecret.map(_.toString), Some(ClientSecret.Redacted))
     assertEquals(app.carriesSecret, true)
 
+  test("rendering an application DTO masks a present client secret and shows an absent one as None"):
+    val withSecret    = decodeApplication(AccountDtoSuite.ApplicationBody).toString
+    val withoutSecret = decodeApplication("""{"id":7,"name":"deploy-bot"}""").toString
+
+    assert(!withSecret.contains("gto_51f0c9a2"), withSecret)
+    assert(withSecret.contains(s"Some(${ClientSecret.Redacted})"), withSecret)
+    assertEquals(withoutSecret, "OAuth2ApplicationDto(Some(7),Some(deploy-bot),None,None,Vector(),None,None)")
+
   test("a read response carries no secret, which is the API's behaviour and not a gap in the payload"):
     assertEquals(application("""{"id":7,"name":"deploy-bot"}""").carriesSecret, false)
 

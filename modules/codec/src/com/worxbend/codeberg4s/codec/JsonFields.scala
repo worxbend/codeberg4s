@@ -143,24 +143,17 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
 
 object JsonFields:
 
-  /** How many fields an object may have before a lookup stops comparing names and starts probing a hash index.
-    *
-    * The same number [[JsonValue]] splits its repeated-key check at, for the same reason: below this width comparing
-    * names is cheaper than building and probing a table, and above it the comparisons grow with the square of the
-    * width, because a DTO reads about as many fields as the object has. It is a cost split and not a limit — an object
-    * of any width is readable, and none is rejected for being wide.
-    *
-    * `inline` so that it is a compile-time constant rather than a field of this object. [[Empty]] below builds a view,
-    * which reads this while the object is still initialising, and a plain `val` declared after it would read as zero.
-    */
-  private inline val MaxScannedFields = 8
-
   /** An empty view — every accessor answers as though the object had no keys. */
   val Empty: JsonFields = JsonFields(Vector.empty)
 
-  /** Narrow views keep the allocation-free scan; wider views share the parser's bounded collision fallback. */
+  /** Narrow views keep the allocation-free scan; wider views share the parser's bounded collision fallback.
+    *
+    * The split is [[JsonValue.MaxComparedFields]], the width the parser's repeated-key check splits at: below it
+    * comparing names is cheaper than building and probing a table, and above it the comparisons grow with the square of
+    * the width, because a DTO reads about as many fields as the object has. It is a cost split and not a limit.
+    */
   private def index(entries: Vector[(String, JsonValue)]): Option[FieldIndex] =
-    if entries.size <= MaxScannedFields then None else Some(FieldIndex.build(entries))
+    if entries.size <= JsonValue.MaxComparedFields then None else Some(FieldIndex.build(entries))
 
   /** Builds a decoder for a type assembled field by field from one JSON object.
     *

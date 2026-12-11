@@ -11,8 +11,8 @@ import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessT
 /** Forgejo's `AccessToken` model, field for field.
   *
   * '''Derived from `spec/swagger.v1.json`, not from a captured response''': both token endpoints require a token of
-  * their own and the golden harvest was anonymous. All six declared properties are represented and all are `Option` or
-  * an empty-by-default collection, per rule 2 of [[com.worxbend.codeberg4s.codec.WireConventions]].
+  * their own and the golden harvest was anonymous. All seven declared properties are represented and all are `Option`
+  * or an empty-by-default collection, per rule 2 of [[com.worxbend.codeberg4s.codec.WireConventions]].
   *
   * ==This is the one DTO in the library that can hold a full user credential==
   *
@@ -24,8 +24,8 @@ import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessT
   *
   *   - [[toString]] is overridden to mask it. A DTO is normally a transparent case class and printing one is a
   *     debugging convenience; here that convenience would print a working credential the first time anyone logged a
-  *     decoded body. The precedent is [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]], which
-  *     keeps a credential as a raw `String` and relies on nothing rendering it — this type does not rely on that;
+  *     decoded body. [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]] masks its registration
+  *     token the same way;
   *   - the material leaves as [[com.worxbend.codeberg4s.auth.ApiToken]] and only through [[toCreatedAt]].
   *     [[toDomainAt]], which every listing uses, has nowhere to put it, so a token that arrived on a listing cannot
   *     reach the domain even if a Forgejo release started sending one.
@@ -57,8 +57,9 @@ final case class AccessTokenDto(
 
   /** Every field except the credential, which is replaced by a constant mask.
     *
-    * See the class note. A caller of this library never holds one of these; the override exists for the library's own
-    * diagnostics, which are exactly where a credential would otherwise leak.
+    * See the class note. The DTO and its decoder are public, so a caller can hold one; `toString` therefore masks a
+    * present `sha1` with [[com.worxbend.codeberg4s.auth.ApiToken.Redacted]], and the clear value is reachable only
+    * through the `sha1` field and [[toCreatedAt]].
     */
   override def toString: String =
     val material = sha1.fold("None")(_ => s"Some(${ApiToken.Redacted})")

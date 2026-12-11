@@ -20,8 +20,9 @@ import com.worxbend.codeberg4s.quota.{AttachmentContainer, QuotaUsedArtifact, Qu
   * report a caller is reading to find out why they are over quota.
   *
   * That is also why these models have no `toDomainAt`: a path exists to say where a conversion failed, and none of
-  * these can. The array conversions still go through [[com.worxbend.codeberg4s.codec.ArrayElements.convert]] so that
-  * the day one of these fields becomes load-bearing, the position reporting is already in place.
+  * these can. The array conversions go through [[com.worxbend.codeberg4s.codec.ArrayElements.convert]] but discard the
+  * element path it supplies, because the conversions are total today; a field that becomes required needs a
+  * `toDomainAt(at)` that uses that element path.
   *
   * ==`size` is bytes and `type` is a keyword==
   *

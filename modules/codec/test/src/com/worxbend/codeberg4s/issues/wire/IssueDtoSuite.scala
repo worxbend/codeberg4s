@@ -96,6 +96,12 @@ final class IssueDtoSuite extends FunSuite with GoldenFixtures:
   test("the open listing decodes three open issues"):
     assertEquals(list("issue/list-open.json").count(_.state.isOpen), 3)
 
+  /** Every golden capture sends `false`, which a misspelled key would also produce. */
+  test("is_locked is read from its own key"):
+    val decoded = convert("""{"id":1,"number":2,"title":"t","state":"open","is_locked":true}""")
+
+    assertEquals(decoded.map(_.isLocked), Right(true))
+
   test("an issue with no number is a decoding failure at $.number"):
     assertEquals(failingPath("""{"id":1,"title":"t","state":"open"}"""), "$.number")
 

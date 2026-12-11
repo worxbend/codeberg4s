@@ -28,7 +28,7 @@ final case class ServerVersionDto(version: Option[String]) extends WireModel[Ser
 object ServerVersionDto:
 
   /** Reads a `/version` body. Absent, `null` and non-string all decode to `None`; the document must still be a JSON
-    * object, which the JSON parser enforces.
+    * object, which [[com.worxbend.codeberg4s.codec.JsonDecoder.objectOf]] enforces.
     */
   given JsonDecoder[ServerVersionDto] =
     JsonFields.reader(fields => ServerVersionDto(version = fields.text("version")))

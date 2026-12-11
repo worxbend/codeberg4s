@@ -6,8 +6,8 @@ package com.worxbend.codeberg4s.codec
   * ==1. One DTO per API model, in `<concept>.wire`==
   *
   * A Forgejo model called `Repository` becomes `com.worxbend.codeberg4s.repositories.wire.RepositoryDto`, and its
-  * `Reader` lives in `RepositoryDto`'s companion. The concept package is the one `docs/LEDGER.md` assigns to the
-  * '''domain''' model, so the DTO and the type it converts into stay side by side. A model that appears in several
+  * `given JsonDecoder` lives in `RepositoryDto`'s companion. The concept package is the one `docs/LEDGER.md` assigns to
+  * the '''domain''' model, so the DTO and the type it converts into stay side by side. A model that appears in several
   * endpoint groups is written once, by the wave that needs it first; forking or "temporarily" copying a DTO is a
   * review-blocking defect.
   *
@@ -23,8 +23,9 @@ package com.worxbend.codeberg4s.codec
   *
   * ==3. Readers are hand-written over [[JsonFields]], not derived==
   *
-  * ADR-0003 chose the JSON parser and anticipated explicit `ReadWriter`s. Rule 2 forces them, for a reason worth
-  * recording because it is not obvious and was measured against a derived codec rather than assumed:
+  * The original ADR-0003 chose upickle and anticipated explicit `ReadWriter`s; `docs/adr/0003-jsoniter-for-json.md` now
+  * records jsoniter, superseding it. Rule 2 forces hand-written readers, for a reason worth recording because it is not
+  * obvious and was measured against upickle's derived codec rather than assumed:
   *
   *   - JSON `null` into an `Option` field '''does''' decode as `None`. That part is free.
   *   - JSON `null` into a `Seq`/`Vector` field aborts. Not free.
@@ -32,22 +33,24 @@ package com.worxbend.codeberg4s.codec
   *     default value. Also not free, and it is the common case: `Repository` omits `external_tracker`, `external_wiki`,
   *     `internal_tracker` and `wiki_branch` entirely when they are unconfigured.
   *
-  * the JSON parser fills a missing key only from a `case class` parameter default, and `.scalafix.conf` bans default
-  * arguments (`DisableSyntax.noDefaultArgs`), so `a codec key annotation` plus derivation cannot express rule 2 in this
-  * codebase. [[JsonFields.reader]] does, and it delegates the structural question — is the payload an object at all? —
-  * back to the JSON parser so that this module raises no exception of its own.
+  * Derived codecs fill a missing key only from a `case class` parameter default, and `.scalafix.conf` bans default
+  * arguments (`DisableSyntax.noDefaultArgs`), so a per-field key annotation plus derivation cannot express rule 2 in
+  * this codebase. [[JsonFields.reader]] does, and it delegates the structural question — is the payload an object at
+  * all? — to [[JsonDecoder.objectOf]] so that this module raises no exception of its own.
   *
   * ==4. Wire names are snake_case, spelled once==
   *
   * The snake_case name appears exactly once per field, as the string literal passed to the [[JsonFields]] accessor in
-  * the DTO's reader. This is the place `a codec key annotation` would otherwise occupy; rule 3 explains why it cannot.
+  * the DTO's reader. This is the place a per-field key annotation would otherwise occupy; rule 3 explains why it
+  * cannot.
   *
   * ==5. `toDomain` returns `Either`, and never throws==
   *
-  * Every DTO offers `def toDomain: Either[DecodeFailure, <Model>]`. It is where the optionality of rule 2 collapses: a
-  * field the domain genuinely needs but the payload did not supply becomes a
-  * [[com.worxbend.codeberg4s.core.DecodeFailure]] naming the JSON path of the offending field, which the request
-  * pipeline lifts into [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] with a bounded body snippet attached.
+  * Every DTO implements `def toDomainAt(at: JsonPath): Either[DecodeFailure, <Model>]` from [[WireModel]], and
+  * `toDomain` is [[WireModel]]'s root-path wrapper around it. It is where the optionality of rule 2 collapses: a field
+  * the domain genuinely needs but the payload did not supply becomes a [[com.worxbend.codeberg4s.core.DecodeFailure]]
+  * naming the JSON path of the offending field, which the request pipeline lifts into
+  * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] with a bounded body snippet attached.
   *
   * `toDomain` is also where Forgejo's spellings are normalised out of existence — the `""`-for-absent convention, the
   * `"0001-01-01T00:00:00Z"` zero-time sentinel (see [[Timestamps]]), lowercase enum-ish strings. None of it reaches the
@@ -56,6 +59,7 @@ package com.worxbend.codeberg4s.codec
   * ==6. Nested models nest their DTOs==
   *
   * A DTO holds `Option[UserDto]`, never a re-flattened `ownerLogin: Option[String]`. Conversion recurses through
-  * `toDomain`, so the failure path of an embedded model is reported once, by that model.
+  * `toDomainAt` (via [[Wire.nested]] / [[Wire.requiredNested]]), so the failure path of an embedded model is reported
+  * once, by that model.
   */
 object WireConventions

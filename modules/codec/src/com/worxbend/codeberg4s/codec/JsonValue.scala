@@ -250,8 +250,8 @@ object JsonValue:
     * A power of two, so that a probe wraps with a mask; and at least twice the field count, so that the table stays
     * under half full and a linear probe stays short. `highestOneBit(fields) * 4` is the smallest power of two with that
     * property at every width. The earlier `* 2` had it only at an exact power of two: fifteen fields got sixteen slots
-    * — a table 94% full, on which a probe walks nearly the whole array — and thirty-one got thirty-two. Shared with
-    * [[JsonFields]], whose lookup index has the same shape, so the two tables cannot drift apart.
+    * — a table 94% full, on which a probe walks nearly the whole array — and thirty-one got thirty-two. Used by
+    * [[FieldIndex]], the one index behind both DTO field lookup and the parser's repeated-key check.
     */
   private[codec] def indexSize(fields: Int): Int =
     Integer.highestOneBit(fields) * 4
@@ -273,8 +273,12 @@ object JsonValue:
     *
     * Eight is where the pair count (28) stops being obviously smaller than the work of allocating and filling a table.
     * It is a cost split, not a limit: an object of any width is checked, and none is rejected for being wide.
+    * [[JsonFields]] splits its field lookup at this same width, for the same reason.
+    *
+    * `inline` so that it is a compile-time constant rather than a field of this object. [[JsonFields.Empty]] builds a
+    * view, which reads this threshold while objects are still initialising, and a plain `val` could read as zero.
     */
-  private val MaxComparedFields: Int = 8
+  private[codec] inline val MaxComparedFields = 8
 
   /** The jsoniter codec for the document model.
     *
@@ -380,7 +384,7 @@ object JsonValue:
   private def rejectRepeatedKey(in: JsonReader, entries: Vector[(String, JsonValue)]): Unit =
     val size = entries.size
 
-    if size <= MaxComparedFields then compareFields(in, entries, size) else indexFields(in, entries, size)
+    if size <= MaxComparedFields then compareFields(in, entries, size) else indexFields(in, entries)
 
   /** The pairwise check: every field against the ones before it, `size * (size - 1) / 2` comparisons and no allocation. */
   private def compareFields(in: JsonReader, entries: Vector[(String, JsonValue)], size: Int): Unit =
@@ -393,9 +397,9 @@ object JsonValue:
     compare(1, 0)
 
   /** Uses the same bounded probing / comparison fallback as DTO field lookup. */
-  private def indexFields(in: JsonReader, entries: Vector[(String, JsonValue)], size: Int): Unit =
+  private def indexFields(in: JsonReader, entries: Vector[(String, JsonValue)]): Unit =
     val duplicate = FieldIndex.build(entries).firstDuplicate
-    if duplicate >= 0 && duplicate < size then repeatedKeyError(in, entries(duplicate)._1)
+    if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
 
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *

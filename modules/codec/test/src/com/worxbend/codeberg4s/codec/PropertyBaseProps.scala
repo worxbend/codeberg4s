@@ -96,6 +96,42 @@ object PropertyBase:
   /** Text that survives `JsonFields.text`, which folds Forgejo's `""`-for-absent convention into `None`. */
   val nonBlankText: Gen[String] = text.suchThat(_.trim.nonEmpty)
 
+  /** Text built to stress a JSON encoder's string escaping: the C0 controls other than `\n` and `\t`, DEL, the
+    * JavaScript line terminators U+2028 and U+2029, and a supplementary-plane character.
+    *
+    * Kept apart from [[text]] because other codecs draw on that one and may treat control characters specially. Pieces
+    * are strings rather than chars so the emoji is always a complete surrogate pair: a lone surrogate makes
+    * `Json.render` throw, which is a separate decision this generator must not stumble into.
+    */
+  val escapingText: Gen[String] =
+    Gen
+      .listOf(
+        Gen.oneOf(
+          "a",
+          "z",
+          "0",
+          " ",
+          "\"",
+          "\\",
+          "/",
+          "\n",
+          "\t",
+          "é",
+          "中",
+          "\u0000",
+          "\u0001",
+          "\u001f",
+          "\r",
+          "\b",
+          "\f",
+          "\u007f",
+          "\u2028",
+          "\u2029",
+          "\uD83D\uDE00",
+        )
+      )
+      .map(_.mkString)
+
   /** A JSON object key. The object generator below makes the names distinct, because a document that names a field
     * twice does not round-trip — [[JsonValue.Obj]] explains why the parser refuses one outright.
     */

@@ -55,18 +55,18 @@ private[codeberg4s] object OrganizationOptionDto:
     * caller set it. See the object note for why the Boolean is not forced.
     */
   def renderCreate(command: CreateOrganization): String =
-    val fields = List(
-      Some(UsernameKey -> JsonValue.Str(command.name.value)),
-      command.fullName.map(text                  => FullNameKey -> JsonValue.Str(text)),
-      command.description.map(text               => "description" -> JsonValue.Str(text)),
-      command.email.map(address                  => "email" -> JsonValue.Str(address)),
-      command.website.map(url                    => "website" -> JsonValue.Str(url)),
-      command.location.map(place                 => "location" -> JsonValue.Str(place)),
-      command.visibility.map(level               => "visibility" -> JsonValue.Str(level.wireName)),
-      command.repoAdminChangeTeamAccess.map(flag => RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)),
-    ).flatten
+    val profile = EditOrganization(
+      fullName                  = command.fullName,
+      description               = command.description,
+      email                     = command.email,
+      website                   = command.website,
+      location                  = command.location,
+      visibility                = command.visibility,
+      repoAdminChangeTeamAccess = command.repoAdminChangeTeamAccess,
+    )
+    val fields  = Some(UsernameKey -> JsonValue.Str(command.name.value)) :: profileFields(profile)
 
-    Json.render(JsonValue.Obj.from(fields))
+    Json.render(JsonValue.Obj.from(fields.flatten))
 
   /** Renders `command` as the JSON body to `PATCH /orgs/{org}`.
     *
@@ -74,7 +74,11 @@ private[codeberg4s] object OrganizationOptionDto:
     * `{}` — a well-formed request that changes nothing.
     */
   def renderEdit(command: EditOrganization): String =
-    val fields = List(
+    Json.render(JsonValue.Obj.from(profileFields(command).flatten))
+
+  /** The seven optional properties `CreateOrgOption` and `EditOrgOption` share, in wire order; unset ones are `None`. */
+  private def profileFields(command: EditOrganization): List[Option[(String, JsonValue)]] =
+    List(
       command.fullName.map(text                  => FullNameKey -> JsonValue.Str(text)),
       command.description.map(text               => "description" -> JsonValue.Str(text)),
       command.email.map(address                  => "email" -> JsonValue.Str(address)),
@@ -82,9 +86,7 @@ private[codeberg4s] object OrganizationOptionDto:
       command.location.map(place                 => "location" -> JsonValue.Str(place)),
       command.visibility.map(level               => "visibility" -> JsonValue.Str(level.wireName)),
       command.repoAdminChangeTeamAccess.map(flag => RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    )
 
   /** Renders `RenameOrgOption` — the body of `POST /orgs/{org}/rename`.
     *

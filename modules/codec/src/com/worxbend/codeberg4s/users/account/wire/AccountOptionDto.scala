@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.account.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.admin.{ObjectFormat, TrustModel}
 import com.worxbend.codeberg4s.users.account.{
@@ -47,7 +47,7 @@ private[codeberg4s] object AccountOptionDto:
     Json.render(
       JsonValue.Obj(
         "name"                -> JsonValue.Str(definition.name),
-        "redirect_uris"       -> JsonValue.Arr.from(definition.redirectUris.map(JsonValue.Str.apply)),
+        "redirect_uris"       -> WireValues.strings(definition.redirectUris),
         "confidential_client" -> JsonValue.Bool(definition.isConfidentialClient),
       )
     )
@@ -70,7 +70,7 @@ private[codeberg4s] object AccountOptionDto:
     * counterpart take one address plus a varargs tail, so an empty request cannot be spelled.
     */
   def renderEmails(addresses: Vector[EmailAddress]): String =
-    Json.render(JsonValue.Obj(EmailsKey -> JsonValue.Arr.from(addresses.map(address => JsonValue.Str(address.value)))))
+    Json.render(JsonValue.Obj(EmailsKey -> WireValues.strings(addresses.map(_.value))))
 
   /** Renders a settings change as the JSON body of `PATCH /user/settings`.
     *

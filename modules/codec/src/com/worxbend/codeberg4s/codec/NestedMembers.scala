@@ -23,7 +23,7 @@ private[codeberg4s] object NestedMembers:
     loop(0)
 
   def objectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "an object")
+    kindArray(fields, at, name, "an object")(_.objOpt.isDefined)
 
   /** For arrays where the server writes `null` for an entry that does not exist. */
   def nullableObjectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
@@ -42,7 +42,7 @@ private[codeberg4s] object NestedMembers:
     fields.nested(name).fold[Either[DecodeFailure, Unit]](Right(()))(child(_, at.field(name)))
 
   def strings(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "a string")
+    kindArray(fields, at, name, "a string")(_.strOpt.isDefined)
 
   /** The same kind rule applies to every actual member, but never to an absent or wrong-kind container. */
   private def kindArray(
@@ -50,9 +50,9 @@ private[codeberg4s] object NestedMembers:
       at: JsonPath,
       name: String,
       expected: String,
-  ): Either[DecodeFailure, Unit] =
+  )(accepts: JsonValue => Boolean): Either[DecodeFailure, Unit] =
     checkArray(fields, at, name): (value, path) =>
-      if value.kind.contentEquals(expected) then Right(())
+      if accepts(value) then Right(())
       else Left(DecodeFailure(path, s"expected $expected but found ${value.kind}"))
 
   /** Validation-only traversal: retain original positions without building a vector of discarded results. */

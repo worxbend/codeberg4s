@@ -3,6 +3,10 @@ package com.worxbend.codeberg4s.codec
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.{JsonPath, ValidationError}
 
+import scala.concurrent.duration.{DurationLong, FiniteDuration}
+
+import java.time.Instant
+
 /** The `wire → domain` half of a DTO conversion.
   *
   * Rule 2 of [[WireConventions]] makes every DTO field optional, so every `toDomain` has the same shape: name the
@@ -12,7 +16,8 @@ import com.worxbend.codeberg4s.{JsonPath, ValidationError}
   *
   * A path passed here is the path of the '''enclosing model''' inside the response document — `JsonPath.Root` for a
   * top-level object, `JsonPath.Root.index(2).field("owner")` for the owner of the third element of a list. Every DTO
-  * exposes a `toDomainAt` taking that path precisely so a nested failure points at the right place.
+  * whose conversion can fail (every [[WireModel]]) exposes a `toDomainAt` taking that path precisely so a nested
+  * failure points at the right place.
   */
 object Wire:
 
@@ -81,8 +86,8 @@ object Wire:
     * whose conversion is itself fallible. Absence stays absence; a DTO that is present is converted at
     * `at.field(field)` so a failure inside it reads `$.milestone.title` rather than `$.title`.
     *
-    * `convert` is the nested DTO's own `toDomainAt`, passed as `_.toDomainAt(_)` — taking it as a function rather than
-    * demanding a common trait keeps the DTOs plain case classes.
+    * `convert` is the nested DTO's own `toDomainAt`, normally `_.toDomainAt(_)` from [[WireModel]]; taking a function
+    * also accepts a DTO that does not extend [[WireModel]].
     *
     * @param at
     *   the path of the '''enclosing''' model being converted
@@ -116,3 +121,45 @@ object Wire:
       convert: (A, JsonPath) => Either[DecodeFailure, B]
   ): Either[DecodeFailure, B] =
     required(at, field, dto).flatMap(convert(_, at.field(field)))
+
+  /** The largest whole-second count a [[scala.concurrent.duration.FiniteDuration]] can hold, since it stores nanos. */
+  private val MaxSeconds: Long = Long.MaxValue / 1_000_000_000L
+
+  /** Turns a wire count of seconds into a duration, failing instead of throwing when it cannot be represented.
+    *
+    * `FiniteDuration` stores nanoseconds in a `Long` and throws past roughly 292 years either way. Rule 5 of
+    * [[WireConventions]] says `toDomain` never throws, so the range is checked here and an unrepresentable count is a
+    * failure at `at.field(field)`. Both bounds are compared explicitly: `math.abs(Long.MinValue)` is still negative.
+    *
+    * @param at
+    *   the path of the model being converted
+    * @param field
+    *   the '''wire''' (snake_case) field name the count was read from
+    * @return
+    *   the duration, or a failure at `at.field(field)` that does not echo the raw value
+    */
+  private[codeberg4s] def seconds(at: JsonPath, field: String, value: Long): Either[DecodeFailure, FiniteDuration] =
+    Either.cond(
+      value >= -MaxSeconds && value <= MaxSeconds,
+      value.seconds,
+      DecodeFailure(at.field(field), s"$field is outside the representable duration range"),
+    )
+
+  /** Turns a wire count of epoch seconds into an instant, failing instead of throwing when it cannot be represented.
+    *
+    * `Instant.ofEpochSecond` throws outside `[Instant.MIN, Instant.MAX]`; rule 5 of [[WireConventions]] says `toDomain`
+    * never throws, so the range is checked here.
+    *
+    * @param at
+    *   the path of the model being converted
+    * @param field
+    *   the '''wire''' (snake_case) field name the count was read from
+    * @return
+    *   the instant, or a failure at `at.field(field)` that does not echo the raw value
+    */
+  private[codeberg4s] def epochSecond(at: JsonPath, field: String, value: Long): Either[DecodeFailure, Instant] =
+    Either.cond(
+      value >= Instant.MIN.getEpochSecond && value <= Instant.MAX.getEpochSecond,
+      Instant.ofEpochSecond(value),
+      DecodeFailure(at.field(field), s"$field is outside the representable instant range"),
+    )

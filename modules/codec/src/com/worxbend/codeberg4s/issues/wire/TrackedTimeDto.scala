@@ -41,17 +41,18 @@ final case class TrackedTimeDto(
     * a legitimate row; the resulting [[scala.concurrent.duration.FiniteDuration]] is negative, and a caller summing
     * entries gets the right answer.
     *
-    * A failure inside `issue` is reported at `$.issue`, not at the entry's own path.
+    * A failure inside `issue` is reported at `$.issue`, not at the entry's own path. A `time` too large for a
+    * `FiniteDuration` fails at `$.time` instead of throwing.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, TrackedTime] =
     for
       identifier <- Wire.validated(at, "id", id)(TrackedTimeId.from)
-      seconds    <- Wire.required(at, "time", time)
+      spent      <- Wire.required(at, "time", time).flatMap(Wire.seconds(at, "time", _))
       target     <- Wire.nested(at, "issue", issue)(_.toDomainAt(_))
     yield TrackedTime(
       id        = identifier,
       issue     = target,
-      spent     = TrackedTimeDto.asDuration(seconds),
+      spent     = spent,
       userName  = userName,
       createdAt = Timestamps.parseOptional(created),
     )
@@ -80,6 +81,10 @@ object TrackedTimeDto:
       created  = fields.text("created"),
     )
 
-  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived. */
+  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived.
+    *
+    * Needs a value within the `FiniteDuration` range; [[TrackedTimeDto.toDomainAt]] checks that range through
+    * `Wire.seconds` instead of calling this.
+    */
   def asDuration(seconds: Long): FiniteDuration =
     seconds.seconds

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.organizations.{CreateTeam, EditTeam, TeamPermission}
 
 /** Forgejo's `CreateTeamOption` and `EditTeamOption` request models — the bodies of `POST /orgs/{org}/teams` and
@@ -80,7 +80,7 @@ private[codeberg4s] object TeamOptionDto:
 
   /** The `units` array, in the order the caller wrote it; absent when there is nothing to say. */
   private def units(names: Vector[String]): Option[(String, JsonValue)] =
-    Option.when(names.nonEmpty)(UnitsKey -> JsonValue.Arr.from(names.map(JsonValue.Str.apply)))
+    Option.when(names.nonEmpty)(UnitsKey -> WireValues.strings(names))
 
   /** The `units_map` object, in key order so the body is reproducible; absent when there is nothing to say. */
   private def unitPermissions(levels: Map[String, TeamPermission]): Option[(String, JsonValue)] =

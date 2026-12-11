@@ -60,6 +60,14 @@ final class ReviewDtoSuite extends FunSuite with GoldenFixtures:
 
     assertEquals(decoded.map(_.state), Right(None))
 
+  /** The golden approval sends `false` for both flags and zero comments, which misspelled keys would also produce. */
+  test("stale, dismissed and comments_count are each read from their own key"):
+    val stale     = convert("""{"id":7,"stale":true,"dismissed":false,"comments_count":3}""")
+    val dismissed = convert("""{"id":7,"stale":false,"dismissed":true}""")
+
+    assertEquals(stale.map(review => (review.isStale, review.isDismissed, review.commentCount)), Right((true, false, 3L)))
+    assertEquals(dismissed.map(review => (review.isStale, review.isDismissed)), Right((false, true)))
+
   test("a review with no id is a decoding failure at $.id"):
     assertEquals(failingPath("""{"state":"APPROVED"}"""), "$.id")
 

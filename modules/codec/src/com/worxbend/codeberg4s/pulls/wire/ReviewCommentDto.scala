@@ -11,7 +11,7 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   *
   * ==Derived from the pinned spec, not from a capture==
   *
-  * Every field below is one of the fifteen properties of `spec/swagger.v1.json`'s `PullReviewComment` definition.
+  * Every field below is one of the sixteen properties of `spec/swagger.v1.json`'s `PullReviewComment` definition.
   * `golden/MANIFEST.md` records no review-comment fixture — the reviews the anonymous harvest could reach all carried
   * `comments_count: 0` — so nothing here has been checked against a real payload, and the Scaladoc says so rather than
   * implying a verified shape. Because `docs/HAZARDS.md` §1 measured that the spec asserts nothing about optionality,
