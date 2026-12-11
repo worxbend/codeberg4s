@@ -34,7 +34,8 @@ enum CodebergError:
     * outside the retry engine — or reads the `last` of a [[CodebergError.RetriesExhausted]] — can schedule its own
     * backoff without re-reading headers it no longer has.
     *
-    * It is `None` when the header was absent, blank, or in the HTTP-date form this library deliberately does not parse.
+    * It is `None` when the header was absent, blank, or not a non-negative delta-seconds value (the HTTP-date form,
+    * which this library deliberately does not parse, included); an oversized value saturates at `Int.MaxValue` seconds.
     * On a `429` that means "no usable hint was sent", '''not''' "retrying straight away is safe": with no hint, pick a
     * backoff of your own.
     */
@@ -128,10 +129,9 @@ object CodebergError:
     retryAfter.fold("")(delay => s"; retry after ${delay.toSeconds}s")
 
   private def renderContext(ctx: CallContext): String =
-    // Every fragment here is bounded because two of the three are chosen by the
-    // server: requestId is the x-request-id header verbatim, and uri carries
-    // path segments and query values. An unbounded fragment lets a remote party
-    // decide how long this library's log lines are.
+    // requestId is chosen by the server (the x-request-id header verbatim); uri
+    // carries caller-supplied path segments and query values. Both are bounded
+    // so neither side decides how long this library's log lines are.
     val requestId = ctx.requestId.fold("")(id => s" [request-id ${bound(id)}]")
     s"${ctx.operation} ${ctx.method.wireName} ${bound(ctx.uri)}$requestId after ${ctx.durationMs}ms"
 

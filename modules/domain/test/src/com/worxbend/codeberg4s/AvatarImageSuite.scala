@@ -44,7 +44,22 @@ final class AvatarImageSuite extends FunSuite:
   test("a full quantum needs no padding character and is accepted"):
     assertEquals(AvatarImage.ofBase64("YWJj").toOption.map(_.base64), Some("YWJj"))
 
-  test("an already-encoded value rejects MIME-style line wrapping, which the instance would refuse"):
+  test("an already-encoded value rejects MIME-style line wrapping, because only the unwrapped alphabet is accepted"):
     val wrapped = s"${"QUFB" * 19}\n${"QUFB" * 19}"
 
     assert(AvatarImage.ofBase64(wrapped).isLeft, "a wrapped blob must be refused")
+
+  test("a hard control at either edge is rejected, not trimmed away into a value the caller never wrote"):
+    val control = Left(ValidationError("avatarImage", "must not contain a control character"))
+
+    assertEquals(AvatarImage.ofBase64("\u0000YWJj"), control)
+    assertEquals(AvatarImage.ofBase64("YWJj\u001b"), control)
+
+  test("four-aligned text the standard decoder will not read is rejected by the decoder, not the length check"):
+    val notBase64 = Left(ValidationError("avatarImage", "must be standard base64 with padding"))
+
+    assertEquals(AvatarImage.ofBase64("ab!d"), notBase64)
+    assertEquals(AvatarImage.ofBase64("a-_b"), notBase64)
+    assertEquals(AvatarImage.ofBase64("QUFB\nQUF"), notBase64)
+    assertEquals(AvatarImage.ofBase64("aG=k"), notBase64)
+    assertEquals(AvatarImage.ofBase64(s"${"QUFB" * 19}\nQUF"), notBase64)

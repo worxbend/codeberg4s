@@ -27,10 +27,12 @@ private[codeberg4s] object ContentType:
 
   /** Trims `value` and accepts it only when the result is safe to write as a header value.
     *
-    * The trim happens first, so a media type that arrived with trailing whitespace — including the newline a caller
-    * gets from reading a line out of a file — is accepted as its trimmed form rather than refused. A control character
-    * anywhere the trim does not reach is a rejection, which is the case that matters: `text/plain\r\nX-Injected: 1` has
-    * the injection in the middle, where no amount of trimming removes it.
+    * The rule is [[TrimmedText.from]]. A control character other than padding (tab, LF, VT, FF, CR) is rejected
+    * anywhere, at either end included, because `String.trim` would otherwise delete it and hand back a value the caller
+    * never wrote. Padding around the value is trimmed, so a media type read out of a file with its trailing newline is
+    * accepted as its trimmed form. A control character the trim does not reach is a rejection, which is the case that
+    * matters: `text/plain\r\nX-Injected: 1` has the injection in the middle. A value of Unicode whitespace only, such
+    * as `U+2003`, is blank.
     *
     * @param field
     *   the field name to report in a [[ValidationError]], for example `"mediaType"`
@@ -38,10 +40,5 @@ private[codeberg4s] object ContentType:
     *   the trimmed media type, or a [[ValidationError]] naming `field`
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    val trimmed = value.trim
-    // Written as "accept, then explain" rather than as a chain of rejections,
-    // because [[isSafe]] is the whole rule and the transport applies exactly
-    // it. The two branches below only choose which half of it was broken.
-    if isSafe(trimmed) then Right(trimmed)
-    else if trimmed.isEmpty then Left(ValidationError(field, "must not be blank"))
-    else Left(ValidationError(field, "must not contain a control character"))
+    // TrimmedText.from leaves no control behind, so a failed isSafe here can only mean Unicode-blank.
+    TrimmedText.from(field, value).filterOrElse(isSafe, ValidationError(field, "must not be blank"))

@@ -31,6 +31,11 @@ final class SegmentLiteralSuite extends FunSuite:
     assert(compileErrors("""Owner("..")""").contains("not a valid owner"))
     assert(compileErrors("""BranchName("release/../main")""").contains("not a valid branch"))
 
+  test("a line separator does not hide a traversal or a colon from the compile-time check"):
+    assert(compileErrors("""BranchName("main\u2028/../x")""").contains("not a valid branch"))
+    assert(compileErrors("""Owner("a\u2028:b")""").contains("not a valid owner"))
+    assert(compileErrors("""BranchName("a\u2028:b")""").contains("not a valid branch"))
+
   test("an empty literal does not compile"):
     assert(compileErrors("""RepoName("")""").contains("not a valid repoName"))
 
@@ -99,6 +104,14 @@ final class SegmentLiteralSuite extends FunSuite:
     "\u0001forgejo",
     "forgejo\u0001",
     "a/\u0001b",
+    "a\u2028/../b",
+    "a\u2028//b",
+    "a\u2028/x/",
+    "x\u2028/..",
+    ".\u2028",
+    "a/\u2028",
+    "a\u2028b",
+    "a\u2029b",
   )
 
   private def escape(candidate: String): String =

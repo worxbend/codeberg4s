@@ -33,13 +33,13 @@ object LabelColor:
     *   the normalised colour, or a [[ValidationError]] on the `"labelColor"` field
     */
   def from(value: String): Either[ValidationError, LabelColor] =
-    if TrimmedText.hasHardControl(value) then Left(ValidationError("labelColor", "must not contain a control character"))
-    else
-      val trimmed = value.trim
+    TrimmedText.rejectHardControl("labelColor", value).flatMap { raw =>
+      val trimmed = raw.trim
       val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
       if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
         Right(digits.toLowerCase(Locale.ROOT))
       else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
+    }
 
   /** Whether `length` is one of the two digit counts Forgejo takes: three-digit shorthand or a six-digit triplet. */
   private def isTripletLength(length: Int): Boolean =

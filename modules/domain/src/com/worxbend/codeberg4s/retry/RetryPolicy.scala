@@ -7,10 +7,11 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 /** When and how often a failed call is attempted again.
   *
   * The policy describes the schedule only; deciding *whether* a particular failure is retryable belongs to the retry
-  * engine, and only safe methods are retried without the caller opting in.
+  * engine, and which calls may be repeated at all is decided per operation by the library.
   *
   * The delay after the `n`-th failed attempt (one-based), that is before attempt `n + 1`, is
-  * `min(baseDelay * 2^(n - 1), maxDelay)`, then adjusted by [[jitter]].
+  * `min(baseDelay * 2^(n - 1), maxDelay)`, then adjusted by [[jitter]]. When the server sends a `Retry-After` hint, see
+  * `respectRetryAfter` and `maxDelay` below.
   *
   * ==Invariants==
   *
@@ -32,12 +33,15 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   * @param baseDelay
   *   the delay before the second attempt, doubled for each further attempt
   * @param maxDelay
-  *   the ceiling for a computed delay, applied before jitter
+  *   the ceiling for a computed delay, applied before jitter. It is also the longest `Retry-After` the policy will
+  *   honour: when `respectRetryAfter` is `true` and the server asks for longer, the call ends at once with the
+  *   `CodebergError.Api` carrying that `retryAfter`, so the caller can decide whether to wait
   * @param jitter
   *   how much randomness to add to the computed delay
   * @param respectRetryAfter
   *   when `true`, a `Retry-After` header from the instance overrides the computed delay. Forgejo sends it on `429`, and
-  *   ignoring it is the fastest way to earn a longer ban
+  *   ignoring it is the fastest way to earn a longer ban. A hint within `maxDelay` replaces the computed delay exactly
+  *   and is not jittered
   */
 final case class RetryPolicy(
     maxAttempts: Int,
@@ -68,7 +72,10 @@ object RetryPolicy:
   /** The fewest attempts a policy can describe: the first call itself. */
   private val MinAttempts: Int = 1
 
-  /** A conservative default: three attempts, 250 ms base delay, 8 s ceiling, full jitter, `Retry-After` honoured. */
+  /** A conservative default: three attempts, 250 ms base delay, 8 s ceiling, full jitter, `Retry-After` honoured.
+    *
+    * A `Retry-After` hint above the 8 s ceiling ends the call instead of being waited out.
+    */
   val Default: RetryPolicy = RetryPolicy(
     maxAttempts       = 3,
     baseDelay         = 250.millis,

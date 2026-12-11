@@ -35,7 +35,7 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   * @param auth
   *   how requests are authenticated
   * @param retry
-  *   the retry policy applied to safe methods; see [[retry.RetryPolicy]]
+  *   the retry schedule for every call the library deems repeatable; see [[retry.RetryPolicy]]
   * @param userAgent
   *   the `User-Agent` header sent with every request
   * @param defaultPageSize

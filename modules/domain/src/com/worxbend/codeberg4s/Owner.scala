@@ -39,7 +39,7 @@ object Owner:
   inline def apply[V <: String & Singleton](inline value: V): Owner =
     inline constValueOpt[V] match
       case Some(_) =>
-        inline if constValue[Matches[V, ".*:.*"]] then error("not a valid owner: " + codeOf(value))
+        inline if constValue[Matches[V, "(?s).*:.*"]] then error("not a valid owner: " + codeOf(value))
         else SegmentLiteral.plain("owner", value)
       case None    => SegmentLiteral.plain("owner", value)
 

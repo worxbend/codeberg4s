@@ -8,6 +8,7 @@ import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.PropertyBase
 import com.worxbend.codeberg4s.TransportCause
+import com.worxbend.codeberg4s.TrimmedText
 import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.paging.PageParams
 
@@ -135,8 +136,10 @@ final class SecretProps extends PropertyBase:
 
   property("a token is accepted exactly when trimming leaves something free of control characters".tag(Property)):
     forAll(PropertyBase.hostileText) { raw =>
-      val trimmed = raw.trim
-      (ApiToken.from(raw).isRight ?= (trimmed.nonEmpty && !trimmed.exists(_.isControl))).label(s"from '$raw'")
+      val trimmed  = raw.trim
+      // A hard control is rejected on the raw value, so one that the trim would delete still counts.
+      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
+      (ApiToken.from(raw).isRight ?= accepted).label(s"from '$raw'")
     }
 
   property("an accepted token reveals exactly the trimmed input".tag(Property)):
@@ -149,6 +152,21 @@ final class SecretProps extends PropertyBase:
   property("a password is accepted exactly when it is non-empty and free of control characters".tag(Property)):
     forAll(PropertyBase.hostileText) { raw =>
       (Password.from(raw).isRight ?= (raw.nonEmpty && !raw.exists(_.isControl))).label(s"from '$raw'")
+    }
+
+  property("a basic username is accepted exactly when every username rule holds".tag(Property)):
+    val password = passwordOf("basic-username-property-secret")
+    forAll(PropertyBase.hostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted = !TrimmedText.hasHardControl(raw) &&
+        trimmed.nonEmpty &&
+        !trimmed.contains(':') &&
+        !trimmed.exists(_.isControl)
+      val result   = Auth.basic(raw, password)
+      val shape    = result match
+        case Left(_)      => Prop.passed
+        case Right(basic) => basic ?= Auth.Basic(trimmed, password)
+      ((result.isRight ?= accepted) && shape).label(s"from '$raw'")
     }
 
   property("a password keeps the surrounding whitespace a token would have trimmed".tag(Property)):

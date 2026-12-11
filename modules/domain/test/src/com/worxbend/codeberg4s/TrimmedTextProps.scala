@@ -44,3 +44,10 @@ final class TrimmedTextProps extends PropertyBase:
       else if value.trim.isEmpty then result ?= Left(("body", "must not be blank"))
       else result ?= Right(value.trim)
     }
+
+  property("rejectHardControl rejects exactly the hard controls and returns an accepted value unchanged".tag(Property)):
+    forAll(PropertyBase.hostileText) { value =>
+      val result = TrimmedText.rejectHardControl("f", value).left.map(error => (error.field, error.message))
+      if value.exists(isHardControl) then result ?= Left(("f", "must not contain a control character"))
+      else result ?= Right(value)
+    }

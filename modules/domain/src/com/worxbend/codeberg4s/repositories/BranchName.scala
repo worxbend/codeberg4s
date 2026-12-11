@@ -47,7 +47,7 @@ object BranchName:
   inline def apply[V <: String & Singleton](inline value: V): BranchName =
     inline constValueOpt[V] match
       case Some(_) =>
-        inline if constValue[Matches[V, ".*:.*"]] then error("not a valid branch: " + codeOf(value))
+        inline if constValue[Matches[V, "(?s).*:.*"]] then error("not a valid branch: " + codeOf(value))
         else SegmentLiteral.segmented("branch", value)
       case None    => SegmentLiteral.segmented("branch", value)
 

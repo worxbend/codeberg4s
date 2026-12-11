@@ -25,8 +25,12 @@ private[codeberg4s] object TrimmedText:
     *   the field name to report in a [[ValidationError]]
     */
   def nonBlank(field: String, value: String): Either[ValidationError, String] =
-    if hasHardControl(value) then Left(ValidationError(field, ControlMessage))
-    else trimNonBlank(field, value)
+    rejectHardControl(field, value).flatMap(trimNonBlank(field, _))
+
+  /** Rejects the raw, untrimmed `value` if [[hasHardControl]] holds for it, and otherwise returns it unchanged. */
+  def rejectHardControl(field: String, raw: String): Either[ValidationError, String] =
+    if hasHardControl(raw) then Left(ValidationError(field, ControlMessage))
+    else Right(raw)
 
   /** Trims `value` and rejects a blank result, refusing a non-padding control character only where the trim would
     * delete it.

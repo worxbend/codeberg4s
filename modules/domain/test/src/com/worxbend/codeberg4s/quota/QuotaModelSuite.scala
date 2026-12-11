@@ -84,6 +84,25 @@ final class QuotaModelSuite extends FunSuite:
   test("a breakdown in which nothing was reported totals zero, which is a lower bound and not a measurement"):
     assertEquals(QuotaUsedSize.Empty.reportedTotal, 0L)
 
+  test("the reported total counts each of the seven headings exactly once"):
+    val used = QuotaUsedSize(
+      publicRepositories  = Some(1L),
+      privateRepositories = Some(2L),
+      gitLfs              = Some(4L),
+      artifacts           = Some(8L),
+      issueAttachments    = Some(16L),
+      releaseAttachments  = Some(32L),
+      packages            = Some(64L),
+    )
+
+    assertEquals(used.reportedTotal, 127L)
+
+  test("a reported total past Long.MaxValue saturates rather than wrapping negative"):
+    val half = Some(Long.MaxValue / 2 + 1)
+    val used = QuotaUsedSize.Empty.copy(publicRepositories = half, privateRepositories = half)
+
+    assertEquals(used.reportedTotal, Long.MaxValue)
+
   test("an instance with quota disabled leaves the whole report empty rather than reporting a subject at zero"):
     val info = QuotaInfo(groups = Vector.empty, used = QuotaUsedSize.Empty)
 

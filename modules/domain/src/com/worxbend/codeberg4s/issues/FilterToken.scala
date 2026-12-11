@@ -40,9 +40,10 @@ private[issues] object FilterToken:
 
   private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
     if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-    else if isTraversal(trimmed) then Left(ValidationError(field, "must not be '.' or '..'"))
-    else Right(trimmed)
+    else
+      TrimmedText
+        .rejectControl(field, trimmed)
+        .filterOrElse(token => !isTraversal(token), ValidationError(field, "must not be '.' or '..'"))
 
   private def isTraversal(token: String): Boolean =
     token match

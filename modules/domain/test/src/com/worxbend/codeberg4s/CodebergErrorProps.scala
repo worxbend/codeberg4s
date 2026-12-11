@@ -21,22 +21,8 @@ import org.scalacheck.Prop.forAllNoShrink
   * its '''length''' is the point — and letting ScalaCheck shrink one character at a time costs minutes and tells nobody
   * anything.
   *
-  * '''Five of these properties fail today, and they are meant to.''' They are not weakened to green, because each one
-  * is a fragment the type's own Scaladoc says is truncated and which is not:
-  *
-  *   - `TransportCause`'s `detail`, embedded through `cause.describe` with no `bound(…)` around it. The detail comes
-  *     from the underlying exception message the transport adapter caught.
-  *   - `JsonPath.render`, whose segments `Json.pathOf` recovers from the '''response's own JSON keys''', so the size of
-  *     this fragment is chosen by the server.
-  *   - `CallContext.requestId`, taken verbatim from the instance's `x-request-id` response header — again, server
-  *     chosen.
-  *   - `CallContext.uri`, which grows with a caller's own path segments and query values; `Redaction` masks credentials
-  *     in it but never shortens it.
-  *   - `ApiErrorBody.errors`, where each element is truncated but the list is not, so the aggregate is unbounded.
-  *
-  * The bounded fragments — the body snippet, the server's `message`, a validation reason — do pass, which is what makes
-  * the failures a gap in `describe` rather than a misreading of the contract. Fixing them is a change to
-  * `CodebergError`, which this lane does not own; the properties stay red until it happens.
+  * Every free-form fragment is bounded at [[CodebergError.MaxSnippetLength]] and the detail list at
+  * `CodebergError.MaxDetails`.
   */
 final class CodebergErrorProps extends PropertyBase:
 
@@ -61,6 +47,12 @@ final class CodebergErrorProps extends PropertyBase:
       .propBoolean(rendered.length <= Ceiling)
       .label(s"$name rendered ${rendered.length} characters against a ceiling of $Ceiling")
 
+  /** Bounding a fragment must not drop it: the rendering keeps the fragment's first `MaxSnippetLength` characters. */
+  private def keeps(name: String, error: CodebergError, fragment: String): Prop =
+    Prop
+      .propBoolean(error.describe.contains(fragment.take(CodebergError.MaxSnippetLength)))
+      .label(s"$name dropped the fragment instead of truncating it")
+
   property("the body snippet and the decoder's own reason are truncated".tag(Property)):
     forAllNoShrink(oversized, oversized) { (snippet, reason) =>
       within("DecodingFailed(snippet)", CodebergError.DecodingFailed(ordinaryContext, snippet, JsonPath.Root, "why")) &&
@@ -84,15 +76,15 @@ final class CodebergErrorProps extends PropertyBase:
 
   property("the redacted URI a failure carries is truncated".tag(Property)):
     forAllNoShrink(oversized) { uri =>
-      within("Transport(ctx.uri)", CodebergError.Transport(contextWith(uri, None), TransportCause.Timeout("read")))
+      val error = CodebergError.Transport(contextWith(uri, None), TransportCause.Timeout("read"))
+      within("Transport(ctx.uri)", error) && keeps("Transport(ctx.uri)", error, uri)
     }
 
   property("the correlation id the instance supplied is truncated".tag(Property)):
     forAllNoShrink(oversized) { requestId =>
-      within(
-        "Transport(ctx.requestId)",
-        CodebergError.Transport(contextWith("https://codeberg.org/api/v1", Some(requestId)), TransportCause.Dns("x")),
-      )
+      val error =
+        CodebergError.Transport(contextWith("https://codeberg.org/api/v1", Some(requestId)), TransportCause.Dns("x"))
+      within("Transport(ctx.requestId)", error) && keeps("Transport(ctx.requestId)", error, requestId)
     }
 
   property("a long list of per-field errors is truncated".tag(Property)):

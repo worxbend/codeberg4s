@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.auth
 
-import com.worxbend.codeberg4s.{SecretHash, ValidationError}
+import com.worxbend.codeberg4s.{SecretHash, TrimmedText, ValidationError}
 
 /** The password half of HTTP basic credentials.
   *
@@ -48,5 +48,4 @@ object Password:
     */
   def from(value: String): Either[ValidationError, Password] =
     if value.isEmpty then Left(ValidationError("password", "must not be empty"))
-    else if value.exists(_.isControl) then Left(ValidationError("password", "must not contain a control character"))
-    else Right(new Password(value))
+    else TrimmedText.rejectControl("password", value).map(new Password(_))

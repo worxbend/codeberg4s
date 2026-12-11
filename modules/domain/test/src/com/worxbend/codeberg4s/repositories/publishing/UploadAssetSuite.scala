@@ -65,9 +65,22 @@ final class UploadAssetSuite extends FunSuite:
     assertEquals((injected.field, injected.message), ("mediaType", "must not contain a control character"))
 
   test("any other control character in the media type is rejected too"):
-    // Mid-string on purpose: `trim` removes every character below a space,
-    // so a control character at either end never reaches the check.
     assertEquals(refusedMedia(s"text/${Bell}plain").message, "must not contain a control character")
+
+  test("a control character at either end of the media type is rejected, not trimmed away"):
+    val leading  = refusedMedia("\u0000text/plain")
+    val trailing = refusedMedia("text/plain\u001c")
+
+    assertEquals((leading.field, leading.message), ("mediaType", "must not contain a control character"))
+    assertEquals((trailing.field, trailing.message), ("mediaType", "must not contain a control character"))
+
+  test("a media type of Unicode whitespace only is blank, not a control character"):
+    val blank = refusedMedia("\u2003")
+
+    assertEquals((blank.field, blank.message), ("mediaType", "must not be blank"))
+
+  test("padding controls around the media type are still trimmed"):
+    assertEquals(accepted("notes.txt").as(" text/plain\n").map(_.mediaType), Right("text/plain"))
 
   test("the bytes are held, not copied — the caller keeps ownership of the array"):
     val content = "one".getBytes(StandardCharsets.UTF_8)

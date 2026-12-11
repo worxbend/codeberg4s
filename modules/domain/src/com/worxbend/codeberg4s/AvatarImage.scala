@@ -38,6 +38,8 @@ opaque type AvatarImage = String
 
 object AvatarImage:
 
+  private val Field: String = "avatarImage"
+
   /** The image bytes, encoded with the standard base64 alphabet.
     *
     * Total: every byte sequence has a base64 rendering, including the empty one — an empty image is something Forgejo
@@ -48,23 +50,24 @@ object AvatarImage:
 
   /** Accepts a value that is already base64.
     *
-    * Trims surrounding whitespace, because an encoded blob copied out of a file routinely carries a trailing newline.
-    * Rejects an empty or blank value, and rejects text that the standard base64 decoder will not read — which is the
-    * whole point of this constructor, since the alternative is discovering it from a `4xx`.
+    * Trims padding whitespace, because an encoded blob copied out of a file routinely carries a trailing newline, and
+    * rejects any other control character, even at either end, rather than trimming it away. Rejects an empty or blank
+    * value, and rejects text that the standard base64 decoder will not read — which is the whole point of this
+    * constructor, since the alternative is discovering it from a `4xx`.
     *
-    * '''Line breaks inside the value are rejected.''' MIME-style base64 wraps at 76 characters and Go's `StdEncoding`
-    * does not accept that, so a value carrying newlines would be refused by the instance; refusing it here says so with
-    * a field name attached.
+    * '''Line breaks inside the value are rejected.''' The value is held and sent exactly as given, and this constructor
+    * accepts only the unwrapped standard alphabet. A caller with MIME-wrapped input should strip the line breaks first,
+    * or decode it and use [[ofBytes]].
     *
     * @return
     *   the image, or a [[ValidationError]] on the `"avatarImage"` field
     */
   def ofBase64(value: String): Either[ValidationError, AvatarImage] =
-    val trimmed = value.trim
-
-    if trimmed.isEmpty then Left(ValidationError("avatarImage", "must not be blank"))
-    else if !isBase64(trimmed) then Left(ValidationError("avatarImage", "must be standard base64 with padding"))
-    else Right(trimmed)
+    TrimmedText
+      .nonBlank(Field, value)
+      .flatMap: trimmed =>
+        if isBase64(trimmed) then Right(trimmed)
+        else Left(ValidationError(Field, "must be standard base64 with padding"))
 
   extension (image: AvatarImage)
 

@@ -37,9 +37,10 @@ private[codeberg4s] object PathSegment:
 
   private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
     if trimmed.contains('/') then Left(ValidationError(field, "must not contain a slash"))
-    else if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-    else if isTraversal(trimmed) then Left(ValidationError(field, "must not be '.' or '..'"))
-    else Right(trimmed)
+    else
+      TrimmedText
+        .rejectControl(field, trimmed)
+        .filterOrElse(segment => !isTraversal(segment), ValidationError(field, "must not be '.' or '..'"))
 
   /** Trims `value` and accepts it only if every `/`-separated part can stand alone as one path segment.
     *
@@ -51,8 +52,7 @@ private[codeberg4s] object PathSegment:
     *   the field name to report in a [[ValidationError]]
     */
   def segmented(field: String, value: String): Either[ValidationError, String] =
-    if TrimmedText.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
-    else segmentedChecked(field, value.trim)
+    TrimmedText.nonBlank(field, value).flatMap(segmentedChecked(field, _))
 
   /** Validates a wire filename without trimming or folding whitespace-only names into absence. */
   def segmentedExact(field: String, value: String): Either[ValidationError, String] =
@@ -61,8 +61,11 @@ private[codeberg4s] object PathSegment:
   /** Applies the multi-segment rules to `candidate` as given; the caller decides whether it was trimmed first. */
   private def segmentedChecked(field: String, candidate: String): Either[ValidationError, String] =
     if candidate.isEmpty then Left(ValidationError(field, "must not be blank"))
-    else if candidate.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-    else if candidate.startsWith("/") || candidate.endsWith("/") then
+    else TrimmedText.rejectControl(field, candidate).flatMap(segmentedParts(field, _))
+
+  /** The slash and segment rules of [[segmentedChecked]], applied once the value is known to be control-free. */
+  private def segmentedParts(field: String, candidate: String): Either[ValidationError, String] =
+    if candidate.startsWith("/") || candidate.endsWith("/") then
       Left(ValidationError(field, "must not start or end with a slash"))
     else
       val parts = candidate.split('/')

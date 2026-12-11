@@ -121,6 +121,9 @@ final case class QuotaUsedSize private[codeberg4s] (
     *
     * Headings the instance did not report contribute nothing, which means this is a lower bound on what is stored and
     * not an authoritative total — the API publishes no total of its own. A caller displaying a figure should say so.
+    *
+    * The sizes are server-supplied int64 values with no range check, so the total saturates at `Long.MaxValue` instead
+    * of wrapping to a negative number that would no longer be a lower bound.
     */
   def reportedTotal: Long =
     List(
@@ -131,7 +134,10 @@ final case class QuotaUsedSize private[codeberg4s] (
       issueAttachments,
       releaseAttachments,
       packages,
-    ).flatten.sum
+    ).flatten.foldLeft(0L)(saturatingAdd)
+
+  private def saturatingAdd(acc: Long, n: Long): Long =
+    if n > 0L && acc > Long.MaxValue - n then Long.MaxValue else acc + n
 
 object QuotaUsedSize:
 

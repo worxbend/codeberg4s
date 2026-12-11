@@ -15,8 +15,9 @@ object UserAgent:
 
   /** Parses a user agent.
     *
-    * Trims surrounding whitespace. Rejects an empty or blank value and any value containing a control character,
-    * including one at either end that the trim would otherwise have removed.
+    * Trims surrounding whitespace. Rejects an empty or blank value and any value containing a control character. A
+    * control character other than padding is rejected even at either end; padding (tab, LF, VT, FF, CR) at the edges is
+    * trimmed away, as `TrimmedText` describes.
     *
     * @return
     *   the trimmed value, or a [[ValidationError]] on the `"userAgent"` field

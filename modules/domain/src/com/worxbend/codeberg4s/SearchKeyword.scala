@@ -32,9 +32,7 @@ private[codeberg4s] object SearchKeyword:
     *   `Some(trimmed)`, `None` for a blank keyword, or a [[ValidationError]] on `field`
     */
   def normalize(field: String, value: String): Either[ValidationError, Option[String]] =
-    if TrimmedText.hasHardControl(value) then Left(ValidationError(field, "must not contain a control character"))
-    else
-      val trimmed = value.trim
-      if trimmed.exists(_.isControl) then Left(ValidationError(field, "must not contain a control character"))
-      else if trimmed.isEmpty then Right(None)
-      else Right(Some(trimmed))
+    TrimmedText
+      .rejectHardControl(field, value)
+      .flatMap(raw => TrimmedText.rejectControl(field, raw.trim))
+      .map(trimmed => Option.when(trimmed.nonEmpty)(trimmed))

@@ -40,7 +40,7 @@ object SegmentLiteral:
 
   /** The regular expression form of [[PathSegment.from]]'s rules.
     *
-    * Reading it clause by clause: `(?!\.\.?$)` refuses the traversal segments `.` and `..`; the alternation that
+    * Reading it clause by clause: `(?!\.\.?\z)` refuses the traversal segments `.` and `..`; the alternation that
     * follows demands at least one character, forbids `/` and any control character throughout, and forbids whitespace
     * at either end. That last clause is where the literal check is deliberately '''stricter''' than
     * [[PathSegment.from]], which trims: `Owner(" forgejo ")` is refused rather than silently accepted as `"forgejo"`,
@@ -52,18 +52,24 @@ object SegmentLiteral:
     * — which is what `Char.isControl` in [[PathSegment]] calls — also covers `U+0080`–`U+009F`. `\p{Cc}` is that same
     * set. The alternative, prefixing the pattern with `(?U)`, would also widen `\s` and so change which characters
     * count as the surrounding whitespace this rule refuses.
+    *
+    * The end anchor is `\z` and not `$` because Java's `$` also matches just before a final line terminator, and Java
+    * counts `U+2028` and `U+2029` as line terminators: with `$`, `".\u2028"` would be refused as if it were `"."`.
     */
-  type Plain = "(?!\\.\\.?$)(?:[^/\\s\\p{Cc}]|[^/\\s\\p{Cc}][^/\\p{Cc}]*[^/\\s\\p{Cc}])"
+  type Plain = "(?!\\.\\.?\\z)(?:[^/\\s\\p{Cc}]|[^/\\s\\p{Cc}][^/\\p{Cc}]*[^/\\s\\p{Cc}])"
 
   /** The regular expression form of [[PathSegment.segmented]]'s rules.
     *
     * Same shape as [[Plain]], with `/` allowed as a separator and four leading lookaheads guarding it. In order, they
     * refuse: a `.` or `..` anywhere among the segments; a leading slash; a doubled slash, which is the empty segment in
-    * the middle of `a//b`; and a trailing slash. (They are written as lookaheads rather than spelled into the body
-    * because a regular expression that describes "no segment is `..`" positionally is unreadable.)
+    * the middle of `a//b`; and a trailing slash. The traversal guard ends a segment with `(?:/|\z)` and the
+    * trailing-slash guard ends with `/\z`, and the whole pattern starts with `(?s)`. `(?s)` and `\z` are needed because
+    * Java's `.` and `$` treat `U+2028` and `U+2029` as line terminators: without them `"a\u2028/../b"` slips past the
+    * traversal guard. (They are written as lookaheads rather than spelled into the body because a regular expression
+    * that describes "no segment is `..`" positionally is unreadable.)
     */
   type Segmented =
-    "(?!.*(?:^|/)\\.\\.?(?:/|$))(?!/)(?!.*//)(?!.*/$)(?:[^\\s\\p{Cc}]|[^\\s\\p{Cc}][^\\p{Cc}]*[^\\s\\p{Cc}])"
+    "(?s)(?!.*(?:^|/)\\.\\.?(?:/|\\z))(?!/)(?!.*//)(?!.*/\\z)(?:[^\\s\\p{Cc}]|[^\\s\\p{Cc}][^\\p{Cc}]*[^\\s\\p{Cc}])"
 
   /** Accepts `value` if it can stand alone as one path segment, and fails the compilation if it cannot.
     *

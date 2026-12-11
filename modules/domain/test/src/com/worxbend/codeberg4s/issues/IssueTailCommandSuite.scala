@@ -186,6 +186,14 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(messageOf(upload.as(s"text/${Bell}plain")), "must not contain a control character")
     assertEquals(messageOf(upload.as("   ")), "must not be blank")
 
+  test("a control character at either end of the media type is refused, not trimmed away"):
+    val upload = orFail(UploadAttachment.of("run.txt", bytes))
+
+    assertEquals(fieldOf(upload.as("\u0000text/plain")), "mediaType")
+    assertEquals(messageOf(upload.as("\u0000text/plain")), "must not contain a control character")
+    assertEquals(fieldOf(upload.as("text/plain\u001c")), "mediaType")
+    assertEquals(messageOf(upload.as("text/plain\u001c")), "must not contain a control character")
+
   test("the stored name is a second name, and never overwrites the one the multipart part announces"):
     val upload = orFail(UploadAttachment.of("build/logs/run.txt", bytes)).named("failing-run.txt")
 

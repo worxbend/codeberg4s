@@ -132,6 +132,23 @@ final class IdentifierProps extends PropertyBase:
 
   private def isTrimmed(value: String): Boolean = value.trim.equals(value)
 
+  /** A scheme (sometimes one this client cannot speak, or none), hostile text, then sometimes a path, a query, a
+    * fragment or user information — so the base URI property reaches both its accepted and its rejected branches.
+    */
+  private val baseUriCandidate: Gen[String] =
+    for
+      scheme <- Gen.oneOf("http://", "https://", "HTTP://", "ftp://", "")
+      body   <- PropertyBase.hostileText
+      tail   <- Gen.oneOf("", "/api/v1", "/", "?q=1", "#f", "@h")
+    yield scheme + body + tail
+
+  /** An `http` or `https` value whose authority is non-empty and does not start with a port. */
+  private def hasSpeakableHost(value: String): Boolean =
+    Vector("https://", "http://").find(value.startsWith).exists { scheme =>
+      val authority = value.drop(scheme.length).takeWhile(char => !"/?#".contains(char))
+      authority.nonEmpty && !authority.startsWith(":")
+    }
+
   private def isHexadecimal(value: String): Boolean = value.forall(digit => "0123456789abcdef".contains(digit))
 
   /** Types that must occupy exactly one URI path segment: no slash and no dot segment gets through, at any cost. */
@@ -523,17 +540,25 @@ final class IdentifierProps extends PropertyBase:
     }
 
   property("no input produces a base URI this client cannot speak".tag(Property)):
-    forAll(PropertyBase.hostileText) { raw =>
-      BaseUri.from(raw) match
-        case Left(_)         => Prop.passed
-        case Right(accepted) =>
-          val value = accepted.value
-          Prop
-            .propBoolean(
-              (value.startsWith("http://") || value.startsWith("https://")) &&
-              !value.endsWith("/") &&
-              !value.exists(_.isControl) &&
-              isTrimmed(value)
-            )
-            .label(s"BaseUri turned '$raw' into '$value'")
+    forAll(baseUriCandidate) { raw =>
+      val result = BaseUri.from(raw)
+      Prop.classify(result.isRight, "accepted"):
+        result match
+          case Left(_)         => Prop.passed
+          case Right(accepted) =>
+            val value = accepted.value
+            Prop
+              .propBoolean(
+                hasSpeakableHost(value) &&
+                !value.endsWith("/") &&
+                !value.exists(_.isControl) &&
+                isTrimmed(value) &&
+                !BaseUri.carriesUserInfo(value) &&
+                !value.contains('?') &&
+                !value.contains('#')
+              )
+              .label(s"BaseUri turned '$raw' into '$value'")
     }
+
+  test("the base URI candidate shape includes values BaseUri accepts".tag(Property)):
+    assert(BaseUri.from("https://" + "forge-example").isRight, "the property above must reach its accepted branch")

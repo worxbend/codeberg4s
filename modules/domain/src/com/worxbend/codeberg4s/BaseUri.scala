@@ -16,14 +16,16 @@ object BaseUri:
   private val HttpPrefix: String      = "http://"
   private val HttpsPrefix: String     = "https://"
   private val TrailingSlashes: String = "/+$"
+  private val NoHostMessage: String   = "must have a host after the scheme"
 
   /** Parses a base URI.
     *
     * Accepts an absolute `http://` or `https://` URI with something after the scheme, trims surrounding whitespace and
-    * removes any trailing slashes. Rejects an empty or blank value, a value carrying a control character (even at
-    * either end, where the trim would otherwise have removed it), a scheme this library cannot speak, a scheme with no
-    * authority, and — because a base URI is prefixed to every rendered URI, and every rendered URI can reach a log file
-    * — user information before the host, a query string and a fragment.
+    * removes any trailing slashes. Rejects an empty or blank value, a value carrying a non-padding control character
+    * (even at either end, where the trim would otherwise have removed it; padding — tab, LF, VT, FF and CR — is
+    * trimmed), a scheme this library cannot speak, a scheme with no host, and — because a base URI is prefixed to every
+    * rendered URI, and every rendered URI can reach a log file — user information before the host, a query string and a
+    * fragment.
     *
     * A rejection message never repeats the offending value: user information is a credential, and reporting it would
     * put it exactly where this validation exists to keep it out of.
@@ -37,13 +39,14 @@ object BaseUri:
         case None         => Left(invalid("must start with http:// or https://"))
         case Some(scheme) =>
           val normalised = trimmed.replaceAll(TrailingSlashes, "")
-          if normalised.length <= scheme.length then Left(invalid("must have a host after the scheme"))
-          else if carriesUserInfo(normalised) then
-            Left(invalid("must not carry user information before the host"))
-          else if normalised.indexOf('?') >= 0 then Left(invalid("must not carry a query string"))
-          else if normalised.indexOf('#') >= 0 then Left(invalid("must not carry a fragment"))
-          else if hostMissing(normalised, scheme) then Left(invalid("must have a host after the scheme"))
-          else Right(normalised)
+          if normalised.length <= scheme.length then Left(invalid(NoHostMessage))
+          else
+            val authority = authorityOf(normalised, scheme)
+            if authority.contains('@') then Left(invalid("must not carry user information before the host"))
+            else if normalised.contains('?') then Left(invalid("must not carry a query string"))
+            else if normalised.contains('#') then Left(invalid("must not carry a fragment"))
+            else if authority.isEmpty || authority.startsWith(":") then Left(invalid(NoHostMessage))
+            else Right(normalised)
 
   private def schemeOf(value: String): Option[String] =
     if value.startsWith(HttpsPrefix) then Some(HttpsPrefix)
@@ -58,21 +61,17 @@ object BaseUri:
   private[codeberg4s] def carriesUserInfo(value: String): Boolean =
     val trimmed = value.trim
     schemeOf(trimmed) match
-      case Some(scheme) => hasUserInfo(trimmed, scheme)
+      case Some(scheme) => authorityOf(trimmed, scheme).contains('@')
       case None         => false
 
-  /** Whether the authority carries `user:password@` before the host.
+  /** The authority: the run between the scheme and the first `/`, `?` or `#`.
     *
-    * Only the authority is inspected — the run between the scheme and the first `/`, `?` or `#`. An `@` further along
-    * is an ordinary path character, as in `https://forge.example/api/v1/@me`, and is left alone.
+    * User information and a missing host are judged on this run alone. An `@` further along is an ordinary path
+    * character, as in `https://forge.example/api/v1/@me`; an empty run or one starting with a port, as in
+    * `https:///api/v1` or `http://:3000/api/v1`, has no host.
     */
-  private def hasUserInfo(value: String, scheme: String): Boolean =
-    value.substring(scheme.length, authorityEnd(value, scheme)).indexOf('@') >= 0
-
-  /** Whether the authority is empty or starts with a port, as in `https:///api/v1` or `http://:3000/api/v1`. */
-  private def hostMissing(value: String, scheme: String): Boolean =
-    val authority = value.substring(scheme.length, authorityEnd(value, scheme))
-    authority.isEmpty || authority.startsWith(":")
+  private def authorityOf(value: String, scheme: String): String =
+    value.substring(scheme.length, authorityEnd(value, scheme))
 
   /** The index at which the authority ends: the first `/`, `?` or `#` after the scheme, or the end of the value. */
   private def authorityEnd(value: String, scheme: String): Int =

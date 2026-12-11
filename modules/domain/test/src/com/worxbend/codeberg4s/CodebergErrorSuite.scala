@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.paging.PageParams
 
 import munit.FunSuite
 
@@ -17,25 +18,25 @@ final class CodebergErrorSuite extends FunSuite:
     durationMs = 12L,
   )
 
+  /** How `Context` renders, spelled out from the renderer's format rather than produced by it. */
+  private val RenderedContext: String =
+    "issues.list GET https://codeberg.org/api/v1/repos/forgejo/forgejo [request-id req-42] after 12ms"
+
   test("describe names the operation, the method and the redacted uri"):
     val error: CodebergError = CodebergError.Transport(Context, TransportCause.Timeout("read timed out"))
-    val described            = error.describe
 
-    assert(described.contains("issues.list"), described)
-    assert(described.contains("GET"), described)
-    assert(described.contains(Context.uri), described)
+    assertEquals(error.describe, s"$RenderedContext transport failure: timed out (read timed out)")
 
   test("describe reports the status and the server message of an api failure"):
     val body                 = ApiErrorBody(Some("repository does not exist"), None, Nil)
     val error: CodebergError = CodebergError.Api(Context, 404, body, None)
 
-    assert(error.describe.contains("404"), error.describe)
-    assert(error.describe.contains("repository does not exist"), error.describe)
+    assertEquals(error.describe, s"$RenderedContext responded 404: repository does not exist")
 
   test("describe reports the Retry-After the server asked for"):
     val error: CodebergError = CodebergError.Api(Context, 429, ApiErrorBody.Empty, Some(30.seconds))
 
-    assert(error.describe.contains("retry after 30s"), error.describe)
+    assertEquals(error.describe, s"$RenderedContext responded 429: no message from the server; retry after 30s")
 
   test("describe says nothing about waiting when the server sent no usable Retry-After"):
     val error: CodebergError = CodebergError.Api(Context, 429, ApiErrorBody.Empty, None)
@@ -45,7 +46,7 @@ final class CodebergErrorSuite extends FunSuite:
   test("describe copes with an api failure that carried no message"):
     val error: CodebergError = CodebergError.Api(Context, 500, ApiErrorBody.Empty, None)
 
-    assert(error.describe.contains("500"), error.describe)
+    assertEquals(error.describe, s"$RenderedContext responded 500: no message from the server")
 
   test("describe lists the per-field errors of a validation response"):
     val body                 = ApiErrorBody(Some("invalid"), None, List("title is required", "body is too long"))
@@ -53,6 +54,13 @@ final class CodebergErrorSuite extends FunSuite:
 
     assert(error.describe.contains("title is required"), error.describe)
     assert(error.describe.contains("body is too long"), error.describe)
+
+  test("describe shows at most eight per-field errors and counts the rest"):
+    val errors               = (1 to 10).toList.map(index => s"field $index is required")
+    val error: CodebergError = CodebergError.Api(Context, 422, ApiErrorBody(Some("invalid"), None, errors), None)
+    val shown                = errors.take(8).mkString("; ")
+
+    assertEquals(error.describe, s"$RenderedContext responded 422: invalid ($shown; and 2 more)")
 
   test("describe bounds an oversized body snippet at MaxSnippetLength"):
     val oversized            = "x".repeat(CodebergError.MaxSnippetLength * 3)
@@ -68,13 +76,12 @@ final class CodebergErrorSuite extends FunSuite:
     val error: CodebergError =
       CodebergError.DecodingFailed(Context, "{}", JsonPath.of("owner", "login"), "expected a string")
 
-    assert(error.describe.contains("$.owner.login"), error.describe)
+    assertEquals(error.describe, RenderedContext + " could not decode $.owner.login: expected a string; body was {}")
 
   test("describe of a validation failure names the field"):
     val error: CodebergError = ValidationError("pageSize", "must be between 1 and 50")
 
-    assert(error.describe.contains("pageSize"), error.describe)
-    assert(error.describe.contains("must be between 1 and 50"), error.describe)
+    assertEquals(error.describe, "invalid pageSize: must be between 1 and 50")
 
   test("a smart constructor and a remote call share one for-comprehension"):
     // The reason Validation is a case of CodebergError at all: without it the
@@ -105,10 +112,22 @@ final class CodebergErrorSuite extends FunSuite:
   test("describe of exhausted retries keeps the last failure"):
     val last: CodebergError  = CodebergError.Transport(Context, TransportCause.Dns("no such host"))
     val error: CodebergError = CodebergError.RetriesExhausted(Context, 3, last)
-    val described            = error.describe
 
-    assert(described.contains("3"), described)
-    assert(described.contains("no such host"), described)
+    assertEquals(
+      error.describe,
+      s"$RenderedContext gave up after 3 attempts; last failure: " +
+        s"$RenderedContext transport failure: name resolution failed (no such host)",
+    )
+
+  test("describe of a truncated walk says where to resume"):
+    val error: CodebergError = CodebergError.WalkTruncated(3, PageParams.First)
+    val page                 = PageParams.First.page.value
+    val size                 = PageParams.First.size.value
+
+    assertEquals(
+      error.describe,
+      s"page walk stopped after 3 pages with more pages still offered; resume at page $page with limit $size",
+    )
 
   test("describe never leaks a token that reached the error through the config"):
     val secret               = "cb-0123456789-super-secret"

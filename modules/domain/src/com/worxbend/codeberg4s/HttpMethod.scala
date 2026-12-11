@@ -20,8 +20,9 @@ enum HttpMethod:
 
   /** Whether the method is *safe* in the RFC 9110 sense: it has no intended side effect on the server.
     *
-    * Only safe methods are retried automatically; a caller who wants a mutating request retried has to opt in per call,
-    * because Forgejo does not offer idempotency keys.
+    * Safe methods are always eligible for automatic retry. Whether a mutating request is retried is decided per
+    * operation by the library, for the few operations where repeating is harmless; each such operation says so in its
+    * Scaladoc. There is no per-call opt-in, because Forgejo offers no idempotency keys.
     */
   def isSafe: Boolean =
     this match

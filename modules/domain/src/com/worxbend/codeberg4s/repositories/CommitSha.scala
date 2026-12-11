@@ -37,14 +37,14 @@ object CommitSha:
     *   the normalised id, or a [[ValidationError]] on the `"commitSha"` field
     */
   def from(value: String): Either[ValidationError, CommitSha] =
-    if TrimmedText.hasHardControl(value) then Left(ValidationError("commitSha", "must not contain a control character"))
-    else
-      val trimmed = value.trim
+    TrimmedText.rejectHardControl("commitSha", value).flatMap { raw =>
+      val trimmed = raw.trim
       if trimmed.length < MinLength || trimmed.length > MaxLength then
         Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
       else if !trimmed.forall(HexDigits.contains) then
         Left(ValidationError("commitSha", "must be hexadecimal"))
       else Right(trimmed.toLowerCase(Locale.ROOT))
+    }
 
   extension (sha: CommitSha)
 

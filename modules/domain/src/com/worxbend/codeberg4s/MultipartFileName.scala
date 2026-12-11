@@ -13,8 +13,9 @@ private[codeberg4s] object MultipartFileName:
   private val Field: String     = "fileName"
   private val Forbidden: String = "\"\r\n"
 
-  /** Trims `value`, then rejects a blank result, a quotation mark, a carriage return or a newline, and any other
-    * control character, in that order. `/` is allowed: the name is a quoted header parameter, not a path segment.
+  /** Rejects a non-padding control character anywhere in the raw `value`, then trims and rejects a blank result, a
+    * quotation mark, a carriage return or a newline, and any remaining control character, in that order. `/` is
+    * allowed: the name is a quoted header parameter, not a path segment.
     *
     * @return
     *   the trimmed name, or a [[ValidationError]] on the `"fileName"` field
