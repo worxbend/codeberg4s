@@ -21,9 +21,10 @@ object StatusMapping:
 
   /** Whether the status is a success, that is `2xx`.
     *
-    * `3xx` is not a success here. The transport deliberately does not follow redirects, so a method, body or credential
-    * is never replayed to another location. A `3xx` therefore reaches this point as an ordinary response and is
-    * reported as [[CodebergError.Api]] with its status, like any other non-`2xx`.
+    * `3xx` is not a success here. Every [[HttpPort]] must not follow redirects (`SttpHttpPort` sets
+    * `followRedirects(false)`), so a method, body or credential is never replayed to another location. A `3xx`
+    * therefore reaches this point as an ordinary response and is reported as [[CodebergError.Api]] with its status,
+    * like any other non-`2xx`.
     */
   def isSuccess(status: Int): Boolean =
     status >= 200 && status < 300

@@ -5,8 +5,9 @@ package com.worxbend.codeberg4s
   *
   * A quotation mark closes the `filename="…"` parameter and a carriage return or newline ends the header line outright,
   * so either would let a caller-supplied file name inject a header of its own into the multipart body. That is a
-  * request-smuggling boundary, which is why the check runs in the smart constructors a caller cannot bypass rather than
-  * at the transport.
+  * request-smuggling boundary. The check runs in the upload smart constructors, so a caller sees a named field error
+  * before a request exists; the transport repeats a coarser form of it as defence in depth for a hand-built
+  * `RequestBody.Multipart`.
   */
 private[codeberg4s] object MultipartFileName:
 

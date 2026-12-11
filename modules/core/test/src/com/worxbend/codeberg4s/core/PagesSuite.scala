@@ -153,6 +153,19 @@ final class PagesSuite extends FunSuite:
 
     assertEquals(built.nextPage, None)
 
+  test("a next relation that names the requested page and no total ends the walk rather than looping"):
+    // A stale cache or rewriting proxy echoes the current page as rel="next";
+    // following it would re-fetch the same page until the walk's page cap.
+    val built = Pages.from(responseWith(linkHeader("<x?page=3>; rel=\"next\"")), PageParams(page(3), size(30)), Vector(1))
+
+    assertEquals(built.nextPage, None)
+
+  test("a next relation that points backwards leaves the decision to the total"):
+    val headers = List(linkHeader("<x?page=2>; rel=\"next\""), "x-total-count" -> List("1000"))
+    val built   = Pages.from(responseWith(headers*), PageParams(page(3), size(30)), Vector.fill(30)(1))
+
+    assertEquals(built.nextPage, Some(page(4)))
+
   test("an unreadable Link header is treated as absent, so the total decides"):
     val headers = List(linkHeader("<<<;;;>>>"), "x-total-count" -> List("100"))
     val built   = Pages.from(responseWith(headers*), PageParams.First, Vector.fill(30)(1))

@@ -65,46 +65,35 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
   def runWith[A](operation: String, method: HttpMethod, eligibility: RetryEligibility)(
       attempt: Int => F[AttemptOutcome[A]]
   ): F[A] =
-    loop(operation, method, eligibility, 1, attempt)
+    def loop(number: Int): F[A] =
+      exec.suspend(() => attempt(number)).flatMap: outcome =>
+        outcome.result match
+          case Right(value) => exec.pure(value)
+          case Left(error)  =>
+            if beyondCeiling(outcome.retryAfter) then exec.raise(error)
+            else if number < policy.maxAttempts && repeatable(error) then
+              timer.sleep(delayAfter(number, outcome.retryAfter)).flatMap(_ => loop(number + 1))
+            else exec.raise(giveUp(number, error))
 
-  private def loop[A](
-      operation: String,
-      method: HttpMethod,
-      eligibility: RetryEligibility,
-      number: Int,
-      attempt: Int => F[AttemptOutcome[A]],
-  ): F[A] =
-    exec.suspend(() => attempt(number)).flatMap: outcome =>
-      outcome.result match
-        case Right(value) => exec.pure(value)
-        case Left(error)  =>
-          if beyondCeiling(outcome.retryAfter) then exec.raise(error)
-          else if shouldRetry(method, eligibility, number, error) then
-            waitThenRetry(operation, method, eligibility, number, attempt, outcome.retryAfter)
-          else exec.raise(giveUp(operation, method, eligibility, number, error))
+    /** Whether the engine would repeat a call that failed with `error`, attempts permitting. */
+    def repeatable(error: CodebergError): Boolean =
+      eligibility.allows(method) && RetryEngine.isRetryable(error)
 
-  private def waitThenRetry[A](
-      operation: String,
-      method: HttpMethod,
-      eligibility: RetryEligibility,
-      number: Int,
-      attempt: Int => F[AttemptOutcome[A]],
-      hint: Option[FiniteDuration],
-  ): F[A] =
-    timer.sleep(delayAfter(number, hint)).flatMap: _ =>
-      loop(operation, method, eligibility, number + 1, attempt)
+    /** The failure the caller receives once the loop has stopped.
+      *
+      * Wrapping in [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] is a claim that the attempt budget is
+      * what ended the call, so it is made only when every part of that claim holds: more than one attempt was made, the
+      * caller allowed repetition, and the failure that ended the loop is itself one the engine would have repeated had
+      * an attempt been left. A call that meets a `503` and then a `404` stopped because a `404` cannot be repeated, not
+      * because the budget ran out, so it reports that `404` unwrapped — the same failure it would have reported had the
+      * `404` arrived first.
+      */
+    def giveUp(attempts: Int, error: CodebergError): CodebergError =
+      if attempts > 1 && repeatable(error) then
+        CodebergError.RetriesExhausted(RetryEngine.contextOf(operation, method, error), attempts, error)
+      else error
 
-  private def shouldRetry(
-      method: HttpMethod,
-      eligibility: RetryEligibility,
-      number: Int,
-      error: CodebergError,
-  ): Boolean =
-    number < policy.maxAttempts && repeatable(method, eligibility, error)
-
-  /** Whether the engine would repeat a call that failed with `error`, attempts permitting. */
-  private def repeatable(method: HttpMethod, eligibility: RetryEligibility, error: CodebergError): Boolean =
-    eligibility.allows(method) && RetryEngine.isRetryable(error)
+    loop(1)
 
   /** Whether the server asked for a longer wait than the policy allows — tested before anything else, because such a
     * hint ends the call whatever attempts remain. See the class note. Only a policy that honours `Retry-After` reads
@@ -112,26 +101,6 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
     */
   private def beyondCeiling(hint: Option[FiniteDuration]): Boolean =
     policy.respectRetryAfter && hint.exists(_ > policy.maxDelay)
-
-  /** The failure the caller receives once the loop has stopped.
-    *
-    * Wrapping in [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] is a claim that the attempt budget is what
-    * ended the call, so it is made only when every part of that claim holds: more than one attempt was made, the caller
-    * allowed repetition, and the failure that ended the loop is itself one the engine would have repeated had an
-    * attempt been left. A call that meets a `503` and then a `404` stopped because a `404` cannot be repeated, not
-    * because the budget ran out, so it reports that `404` unwrapped — the same failure it would have reported had the
-    * `404` arrived first.
-    */
-  private def giveUp(
-      operation: String,
-      method: HttpMethod,
-      eligibility: RetryEligibility,
-      attempts: Int,
-      error: CodebergError,
-  ): CodebergError =
-    if attempts > 1 && repeatable(method, eligibility, error) then
-      CodebergError.RetriesExhausted(RetryEngine.contextOf(operation, method, error), attempts, error)
-    else error
 
   /** The wait before the next attempt. A honoured hint is used exactly and never jittered — it is the server's
     * schedule, not this engine's guess — and by the time it gets here [[beyondCeiling]] has already ruled out one

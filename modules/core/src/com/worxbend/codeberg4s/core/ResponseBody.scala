@@ -30,7 +30,10 @@ import java.util.{Arrays, Locale}
   * the array and never writes to it — takes on the duty of not modifying it. Everything inside this library that wants
   * the raw bytes goes through the second; everything outside it, through the first.
   *
-  * Instances are therefore immutable to any caller of the public accessors, and safe to share between threads.
+  * Instances are immutable, and safe to share between threads, only while nobody writes through [[utf8Bytes]].
+  * [[utf8Bytes]] is public and is the library's fast path; writing into its result changes what [[equals]],
+  * [[hashCode]] and [[size]] answer for and leaves a cached [[text]] stale, for every holder of this body. A caller who
+  * needs bytes of their own uses [[bytes]].
   *
   * @param charset
   *   the charset [[text]] decodes with, taken from the response's `Content-Type`

@@ -73,8 +73,9 @@ final class ApiPipeline[F[_]](
     * @param request
     *   the call to make
     * @param eligibility
-    *   whether repeating this call is acceptable at all; a mutating endpoint passes [[RetryEligibility.IdempotentOnly]]
-    *   or [[RetryEligibility.Never]]
+    *   whether repeating this call is acceptable at all; a mutating endpoint passes
+    *   [[RetryEligibility.IdempotentOnly]], [[RetryEligibility.Never]], or [[RetryEligibility.AlwaysRetry]] when
+    *   repeating it is harmless (as the label and notification endpoints do)
     * @return
     *   the decoded value, or a [[com.worxbend.codeberg4s.CodebergError]] in `F`'s error channel
     */
@@ -94,15 +95,11 @@ final class ApiPipeline[F[_]](
     * call. Non-2xx statuses are classified exactly as in [[call]].
     */
   def callUnit(request: CodebergRequest, eligibility: RetryEligibility): F[Unit] =
-    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Ordinary, ApiPipeline.Unanswered)(
-      (_, _) => Right(())
-    )
+    unit(request, eligibility, ApiPipeline.Disclosure.Ordinary)
 
   /** As [[callUnit]], withholding response and transport diagnostics for a secret-bearing request. */
   private[codeberg4s] def callUnitSensitive(request: CodebergRequest, eligibility: RetryEligibility): F[Unit] =
-    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Withheld, ApiPipeline.Unanswered)(
-      (_, _) => Right(())
-    )
+    unit(request, eligibility, ApiPipeline.Disclosure.Withheld)
 
   /** As [[callUnit]], for an endpoint whose status is the whole answer: a yes/no probe.
     *
@@ -130,8 +127,9 @@ final class ApiPipeline[F[_]](
   /** As [[call]], but assembles a [[com.worxbend.codeberg4s.paging.Page]] from the response's paging headers.
     *
     * Listing endpoints are `GET`s, so the call is retried under [[RetryEligibility.IdempotentOnly]]. Paging metadata
-    * comes from [[Pages.from]]: `rel="next"` when the response offered a `Link` header, the `x-total-count` arithmetic
-    * when it did not, and never a comparison of the number of items returned with the number requested.
+    * comes from [[Pages.from]]: a readable paging relation when the response carried one, the `x-total-count`
+    * arithmetic when it did not, and never a comparison of the number of items returned with the number requested.
+    * [[Pages]] states the rule in full.
     *
     * @param request
     *   the listing call, with `page` and `limit` already in its query
@@ -182,9 +180,10 @@ final class ApiPipeline[F[_]](
 
   /** Sends `request` under the archive bound and hands back the whole response, body included, undecoded.
     *
-    * This is what the two endpoints that answer a ZIP use — an Actions artifact and a workflow run's logs. Nothing is
-    * decoded, so the caller reads [[CodebergResponse.body]] and gets the bytes exactly as they arrived, along with the
-    * headers, which is where `content-disposition` carries the server's own file name.
+    * This is the call for any endpoint whose successful body is returned raw — archives, Actions artifacts and run
+    * logs, raw and media file bytes. Nothing is decoded, so the caller reads [[CodebergResponse.body]] and gets the
+    * bytes exactly as they arrived, along with the headers, which is where `content-disposition` carries the server's
+    * own file name.
     *
     * The body bound is [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]] rather than the smaller
     * [[com.worxbend.codeberg4s.CodebergConfig.maxResponseBodyBytes]] every other call reads under, because a CI
@@ -199,23 +198,20 @@ final class ApiPipeline[F[_]](
     * Always [[RetryEligibility.IdempotentOnly]] — every endpoint that answers an archive in this API is a `GET`.
     */
   def callDownload(request: CodebergRequest): F[CodebergResponse] =
-    perform(
-      request,
-      RetryEligibility.IdempotentOnly,
-      config.maxDownloadBodyBytes,
-      ApiPipeline.Disclosure.Ordinary,
-      ApiPipeline.Unanswered,
-    )((_, response) => Right(response))
+    download(request, ApiPipeline.Disclosure.Ordinary)
 
   /** As [[callDownload]], withholding diagnostics without changing the successful bytes or headers. */
   private[codeberg4s] def callDownloadSensitive(request: CodebergRequest): F[CodebergResponse] =
-    perform(
-      request,
-      RetryEligibility.IdempotentOnly,
-      config.maxDownloadBodyBytes,
-      ApiPipeline.Disclosure.Withheld,
-      ApiPipeline.Unanswered,
-    )((_, response) => Right(response))
+    download(request, ApiPipeline.Disclosure.Withheld)
+
+  private def unit(request: CodebergRequest, eligibility: RetryEligibility, disclosure: ApiPipeline.Disclosure)
+      : F[Unit] =
+    perform(request, eligibility, config.maxResponseBodyBytes, disclosure, ApiPipeline.Unanswered)((_, _) => Right(()))
+
+  private def download(request: CodebergRequest, disclosure: ApiPipeline.Disclosure): F[CodebergResponse] =
+    perform(request, RetryEligibility.IdempotentOnly, config.maxDownloadBodyBytes, disclosure, ApiPipeline.Unanswered)(
+      (_, response) => Right(response)
+    )
 
   /** Runs one call to completion: retry the attempts, then report and raise whatever the engine gave up with.
     *
@@ -235,13 +231,19 @@ final class ApiPipeline[F[_]](
   )(
       onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A]
   ): F[A] =
-    val uri      = redactedUri(request)
-    val attempts = engine.runWith(diagnostics.text(request.operation), request.method, eligibility)(_ =>
-      attemptOnce(request, uri, maxBodyBytes, disclosure, answered, onSuccess)
+    val plan     = ApiPipeline.Plan(
+      request,
+      diagnostics.text(request.operation),
+      redactedUri(request),
+      maxBodyBytes,
+      disclosure,
+      answered,
+      onSuccess,
     )
+    val attempts = engine.runWith(plan.operation, request.method, eligibility)(_ => attemptOnce(plan))
     exec.attempt(attempts).flatMap:
       case Right(value) => exec.pure(value)
-      case Left(error)  => reportFinal(request, error).flatMap(_ => exec.raise(error))
+      case Left(error)  => reportFinal(plan, error).flatMap(_ => exec.raise(error))
 
   /** Renders the URI every attempt of this call reports.
     *
@@ -262,57 +264,43 @@ final class ApiPipeline[F[_]](
       query,
     ))
 
-  private def attemptOnce[A](
-      request: CodebergRequest,
-      uri: String,
-      maxBodyBytes: Long,
-      disclosure: ApiPipeline.Disclosure,
-      answered: Int => Option[A],
-      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
-  ): F[AttemptOutcome[A]] =
+  private def attemptOnce[A](plan: ApiPipeline.Plan[A]): F[AttemptOutcome[A]] =
     timer.nowMillis.flatMap: started =>
-      observe(telemetry.onRequest(contextOf(request, uri, None, 0L, disclosure))).flatMap: _ =>
-        http.send(request, uri, maxBodyBytes).flatMap: sent =>
+      observe(telemetry.onRequest(contextOf(plan, None, 0L))).flatMap: _ =>
+        http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
           timer.nowMillis.flatMap: finished =>
-            settle(request, uri, finished - started, sent, disclosure, answered, onSuccess)
+            settle(plan, finished - started, sent)
 
   private def settle[A](
-      request: CodebergRequest,
-      uri: String,
+      plan: ApiPipeline.Plan[A],
       elapsedMs: Long,
       sent: Either[TransportFailure, CodebergResponse],
-      disclosure: ApiPipeline.Disclosure,
-      answered: Int => Option[A],
-      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
   ): F[AttemptOutcome[A]] =
     sent match
       case Left(failure)   =>
-        val ctx   = contextOf(request, uri, None, elapsedMs, disclosure)
-        val cause = disclosure match
+        val ctx   = contextOf(plan, None, elapsedMs)
+        val cause = plan.disclosure match
           case ApiPipeline.Disclosure.Ordinary => diagnostics.cause(failure.cause)
           case ApiPipeline.Disclosure.Withheld => diagnostics.withheldCause(failure.cause)
         failedWith(ctx, CodebergError.Transport(ctx, cause), None)
       case Right(response) =>
-        val ctx    = contextOf(request, uri, response.rawRequestId, elapsedMs, disclosure)
+        val ctx    = contextOf(plan, response.rawRequestId, elapsedMs)
         val status = response.status
         observe(telemetry.onResponse(ctx, status)).flatMap: _ =>
-          answered(status) match
+          plan.answered(status) match
             case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
-            case None if StatusMapping.isSuccess(status) => succeed(ctx, response, onSuccess)
+            case None if StatusMapping.isSuccess(status) => succeed(plan, ctx, response)
             case None                                    =>
               val retryAfter = response.retryAfter
-              val body       = disclosure match
+              val body       = plan.disclosure match
                 case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
                 case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
               val error      = StatusMapping.toError(ctx, status, body, retryAfter)
               failedWith(ctx, error, retryAfter)
 
-  private def succeed[A](
-      ctx: CallContext,
-      response: CodebergResponse,
-      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
-  ): F[AttemptOutcome[A]] =
-    onSuccess(ctx, response) match
+  private def succeed[A](plan: ApiPipeline.Plan[A], ctx: CallContext, response: CodebergResponse)
+      : F[AttemptOutcome[A]] =
+    plan.onSuccess(ctx, response) match
       case Right(value) => exec.pure(AttemptOutcome.succeeded(value))
       case Left(error)  => failedWith(ctx, error, None)
 
@@ -323,25 +311,19 @@ final class ApiPipeline[F[_]](
   ): F[AttemptOutcome[A]] =
     observe(telemetry.onError(ctx, error)).map(_ => AttemptOutcome(Left(error), retryAfter))
 
-  private def reportFinal(request: CodebergRequest, error: CodebergError): F[Unit] =
-    observe(telemetry.onError(RetryEngine.contextOf(diagnostics.text(request.operation), request.method, error), error))
+  private def reportFinal(plan: ApiPipeline.Plan[?], error: CodebergError): F[Unit] =
+    observe(telemetry.onError(RetryEngine.contextOf(plan.operation, plan.request.method, error), error))
 
   /** Runs an observation hook, discarding whatever it reports. See the class-level note on telemetry failures. */
   private def observe(effect: F[Unit]): F[Unit] =
     exec.attempt(effect).map(_.discard)
 
-  private def contextOf(
-      request: CodebergRequest,
-      uri: String,
-      requestId: Option[String],
-      elapsedMs: Long,
-      disclosure: ApiPipeline.Disclosure,
-  ): CallContext =
-    val safeId = disclosure match
+  private def contextOf(plan: ApiPipeline.Plan[?], requestId: Option[String], elapsedMs: Long): CallContext =
+    val safeId = plan.disclosure match
       case ApiPipeline.Disclosure.Ordinary =>
         requestId.flatMap(value => diagnostics.prefixHeader(value, CodebergError.MaxSnippetLength))
       case ApiPipeline.Disclosure.Withheld => None
-    CallContext(diagnostics.text(request.operation), request.method, uri, safeId, elapsedMs)
+    CallContext(plan.operation, plan.request.method, plan.uri, safeId, elapsedMs)
 
   // The sensitive decision is made here, inside the pipeline, so Telemetry.onError sees the withheld snippet too.
   private def decoded[A](ctx: CallContext, body: ResponseBody)(using decode: Decode[A]): Either[CodebergError, A] =
@@ -382,9 +364,9 @@ final class ApiPipeline[F[_]](
     else
       val parsed = Try(errorBody(body.text)).getOrElse(ApiErrorBody.Empty)
       ApiErrorBody(
-        parsed.message.map(value        => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
-        parsed.url.map(value            => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
-        parsed.errors.take(8).map(value => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
+        parsed.message.map(value => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
+        parsed.url.map(value     => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
+        parsed.errors.map(value  => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
       )
 
 object ApiPipeline:
@@ -412,6 +394,21 @@ object ApiPipeline:
 
   /** The `answered` function of every call that reads no status as an answer; shared so those calls allocate none. */
   private val Unanswered: Int => Option[Nothing] = _ => None
+
+  /** Everything one call's attempts share, built once per call by `perform`.
+    *
+    * `operation` and `uri` are already rendered through the diagnostic redaction, so every attempt, `CallContext` and
+    * the final telemetry event report the same strings without re-rendering them.
+    */
+  private final case class Plan[A](
+      request: CodebergRequest,
+      operation: String,
+      uri: String,
+      maxBodyBytes: Long,
+      disclosure: Disclosure,
+      answered: Int => Option[A],
+      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
+  )
 
   /** Whether a call's payload-derived diagnostics may be reported or must be withheld. */
   private[core] enum Disclosure:

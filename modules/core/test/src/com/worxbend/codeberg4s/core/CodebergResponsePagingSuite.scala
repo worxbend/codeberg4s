@@ -65,5 +65,10 @@ final class CodebergResponsePagingSuite extends FunSuite:
   test("a page parameter below one is rejected rather than clamped"):
     assertEquals(responseWith("link" -> List("<https://x/api?page=0>; rel=\"next\"")).nextPage, None)
 
+  test("a page parameter takes ASCII digits only, without a sign"):
+    assertEquals(responseWith("link" -> List("<https://x/api?page=٢>; rel=\"next\"")).nextPage, None)
+    assertEquals(responseWith("link" -> List("<https://x/api?page=+2>; rel=\"next\"")).nextPage, None)
+    assertEquals(responseWith("link" -> List("<https://x/api?page=2>; rel=\"next\"")).nextPage, Some(page(2)))
+
   test("an unreadable link header is not an error, it is simply no links"):
     assertEquals(responseWith("link" -> List("nonsense")).links, Map.empty[String, String])

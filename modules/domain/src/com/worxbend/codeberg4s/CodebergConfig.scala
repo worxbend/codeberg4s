@@ -52,8 +52,8 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   *   the most bytes a textual response may carry before the call fails with [[TransportCause.ResponseTooLarge]]; see
   *   [[DefaultMaxResponseBodyBytes]]
   * @param maxDownloadBodyBytes
-  *   the same bound for the two archive downloads under `client.repos.actions`, which is larger for the reason
-  *   [[DefaultMaxDownloadBodyBytes]] gives
+  *   the same bound for every raw download (`ApiPipeline.callDownload`): archives, artifacts, run logs, and raw and
+  *   media file bytes; it is larger for the reason [[DefaultMaxDownloadBodyBytes]] gives
   */
 final case class CodebergConfig(
     baseUri: BaseUri,

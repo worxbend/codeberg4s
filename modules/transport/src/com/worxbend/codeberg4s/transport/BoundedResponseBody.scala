@@ -14,6 +14,9 @@ private[transport] object BoundedResponseBody:
   /** The largest array the JDK grows a buffer to (the `ArraysSupport` soft maximum), not `Int.MaxValue`. */
   private[transport] val MaxArrayBytes: Long = Int.MaxValue.toLong - 8L
 
+  /** The detail reported for a negative byte limit. The port refuses one before dialling; [[read]] refuses it too. */
+  private[transport] val NegativeLimit: String = "response byte limit must not be negative"
+
   /** Reads decoded bytes incrementally, including one probe byte at the bound. The remaining Long is narrowed only
     * after capping it to the fixed buffer. Never allocate from a peer Content-Length or from the configured limit.
     * Closure is on reader exit (also with BackendStub), not at logical timeout; native sttp additionally owns
@@ -78,5 +81,5 @@ private[transport] object BoundedResponseBody:
           else
             output.write(byte)
             read(remaining - 1L)
-    if limit < 0L then Left(TransportFailure(TransportCause.Unknown("response byte limit must not be negative")))
+    if limit < 0L then Left(TransportFailure(TransportCause.Unknown(NegativeLimit)))
     else read(effectiveLimit)

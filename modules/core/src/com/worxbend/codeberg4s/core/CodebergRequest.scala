@@ -9,10 +9,13 @@ import com.worxbend.codeberg4s.HttpMethod
   * real request, and it is the only place that adds credentials.
   *
   * '''Security contract:''' `headers` never contains an `Authorization` header. Credentials are applied by the
-  * transport from [[com.worxbend.codeberg4s.auth.Auth]], so no credential can reach a log line, a
-  * [[com.worxbend.codeberg4s.CallContext]] or an error payload through this type. The rule is enforced and not merely
-  * documented: the transport adapter drops an `Authorization` or `Proxy-Authorization` entry from this list before it
-  * applies the configured credential, so a request built with one still goes out authenticated as `Auth` says.
+  * transport from [[com.worxbend.codeberg4s.auth.Auth]], so no configured credential can reach a log line, a
+  * [[com.worxbend.codeberg4s.CallContext]] or an error payload through `headers`. The rule is enforced and not merely
+  * documented: every [[HttpPort]] must drop (as `SttpHttpPort` does) an `Authorization` or `Proxy-Authorization` entry
+  * from this list before it applies the configured credential, so a request built with one still goes out authenticated
+  * as `Auth` says. `body` is not covered: it may hold credentials (Actions secret values, a migration's `auth_password`
+  * or `auth_token`, push-mirror passwords), and [[RequestBody]] cases print their payload, so the `toString` of a
+  * request with a body must never be logged.
   *
   * @param operation
   *   the stable, greppable operation id, for example `"repos.get"`; it is copied into every failure
@@ -63,14 +66,7 @@ object CodebergRequest:
       path: List[String],
       query: List[(String, String)],
   ): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = HttpMethod.Get,
-      path      = path,
-      query     = query,
-      headers   = Nil,
-      body      = None,
-    )
+    headerless(operation, HttpMethod.Get, path, query, None)
 
   /** A mutating call carrying a JSON body. */
   private[codeberg4s] def write(
@@ -79,14 +75,7 @@ object CodebergRequest:
       path: List[String],
       body: String,
   ): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = method,
-      path      = path,
-      query     = Nil,
-      headers   = Nil,
-      body      = Some(RequestBody.Json(body)),
-    )
+    headerless(operation, method, path, Nil, Some(RequestBody.Json(body)))
 
   /** A mutating call whose whole meaning is its method and its path.
     *
@@ -109,14 +98,7 @@ object CodebergRequest:
       path: List[String],
       query: List[(String, String)],
   ): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = method,
-      path      = path,
-      query     = query,
-      headers   = Nil,
-      body      = None,
-    )
+    headerless(operation, method, path, query, None)
 
   /** A mutating call carrying a deliberately empty body.
     *
@@ -126,14 +108,7 @@ object CodebergRequest:
     * from being made by accident.
     */
   private[codeberg4s] def empty(operation: String, method: HttpMethod, path: List[String]): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = method,
-      path      = path,
-      query     = Nil,
-      headers   = Nil,
-      body      = Some(RequestBody.Empty),
-    )
+    headerless(operation, method, path, Nil, Some(RequestBody.Empty))
 
   /** A `DELETE` with no body — the ordinary shape, where what to remove is named in the path. */
   private[codeberg4s] def remove(operation: String, path: List[String]): CodebergRequest =
@@ -162,14 +137,7 @@ object CodebergRequest:
       body: String,
       mediaType: String,
   ): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = method,
-      path      = path,
-      query     = Nil,
-      headers   = Nil,
-      body      = Some(RequestBody.Text(body, mediaType)),
-    )
+    headerless(operation, method, path, Nil, Some(RequestBody.Text(body, mediaType)))
 
   /** A `POST` carrying a non-JSON body and a query, which the attachment and asset uploads need. */
   private[codeberg4s] def upload(
@@ -178,11 +146,16 @@ object CodebergRequest:
       query: List[(String, String)],
       body: RequestBody,
   ): CodebergRequest =
-    CodebergRequest(
-      operation = operation,
-      method    = HttpMethod.Post,
-      path      = path,
-      query     = query,
-      headers   = Nil,
-      body      = Some(body),
-    )
+    headerless(operation, HttpMethod.Post, path, query, Some(body))
+
+  /** The one constructor call every builder above makes, so `headers = Nil` is written once and no builder can forget
+    * it.
+    */
+  private def headerless(
+      operation: String,
+      method: HttpMethod,
+      path: List[String],
+      query: List[(String, String)],
+      body: Option[RequestBody],
+  ): CodebergRequest =
+    CodebergRequest(operation, method, path, query, headers = Nil, body)

@@ -16,14 +16,17 @@ import com.worxbend.codeberg4s.core.ResponseBody
 import com.worxbend.codeberg4s.core.Timer
 import com.worxbend.codeberg4s.core.TransportFailure
 
+import sttp.capabilities.Effect
 import sttp.capabilities.StreamMaxLengthExceededException
 import sttp.client4.Backend
 import sttp.client4.GenericRequest
+import sttp.client4.Response
 import sttp.client4.SttpClientException
 import sttp.client4.basicRequest
 import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
 import sttp.client4.testing.ResponseStub
+import sttp.client4.wrappers.DelegateBackend
 import sttp.model.Header
 import sttp.model.Method
 import sttp.model.StatusCode
@@ -254,6 +257,23 @@ final class SttpHttpPortSuite extends FunSuite:
     causeOf(new InterruptedException("interrupted")).map: cause =>
       assertEquals(cause, TransportCause.Interrupted("interrupted"))
 
+  test("a backend that throws an interrupt synchronously leaves the caller's interrupt status set"):
+    val port    = SttpHttpPort(interruptingSend("sync"), configFor(Auth.Anonymous), Idle)
+    val pending = send(port, awkwardRequest)
+    // Thread.interrupted() also clears the flag, so later tests on this thread are not interrupted.
+    assert(Thread.interrupted(), "the synchronous InterruptedException cleared the interrupt status")
+    assertEquals(Await.result(pending, 5.seconds), Left(TransportFailure(TransportCause.Interrupted("sync"))))
+
+  test("a deadline sleep that throws an interrupt synchronously leaves the caller's interrupt status set"):
+    val interrupt = InterruptedException("sleep")
+    val timer     = new Timer[Future]:
+      override def nowMillis: Future[Long]                       = Future.successful(0L)
+      override def sleep(duration: FiniteDuration): Future[Unit] = throw interrupt
+    val pending   = send(SttpHttpPort(respondingOk, configFor(Auth.Anonymous), timer), awkwardRequest)
+    assert(Thread.interrupted(), "the synchronous InterruptedException cleared the interrupt status")
+    // Scala's Future boxes an InterruptedException in an ExecutionException.
+    pending.failed.map(error => assert(error.getCause.eq(interrupt), s"expected the sleep's interrupt, got $error"))
+
   test("a plain I/O failure with no case of its own is a connection failure, so it is retried"):
     causeOf(new EOFException("unexpected end of stream")).map: cause =>
       assertEquals(cause, TransportCause.ConnectionFailed("unexpected end of stream"))
@@ -430,6 +450,14 @@ final class SttpHttpPortSuite extends FunSuite:
     send(port, awkwardRequest).map: result =>
       assertEquals(result, Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnparseableBaseUri))))
 
+  test("a negative body bound is refused before the request reaches the backend"):
+    val backend = recording(respondingOk)
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+
+    send(port, awkwardRequest, -1L).map: result =>
+      assertEquals(result, Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit))))
+      assertEquals(backend.allInteractions.size, 0)
+
   // --- fixtures -------------------------------------------------------------
 
   private def awkwardRequest: CodebergRequest =
@@ -484,6 +512,12 @@ final class SttpHttpPortSuite extends FunSuite:
 
   private def failingWith(error: Throwable): BackendStub[Future] =
     BackendStub.asynchronousFuture.whenAnyRequest.thenThrow(error)
+
+  /** A backend whose `send` throws an interrupt before returning a Future, as a blocking client does. */
+  private def interruptingSend(message: String): Backend[Future] =
+    new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        throw InterruptedException(message)
 
   /** A backend whose response never completes — a server that sent its headers and then stalled mid-body. */
   private def neverAnswering: BackendStub[Future] =

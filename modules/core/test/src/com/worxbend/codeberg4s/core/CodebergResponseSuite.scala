@@ -104,6 +104,13 @@ final class CodebergResponseSuite extends FunSuite:
   test("a missing Retry-After is absent"):
     assertEquals(headers().retryAfter, None)
 
+  test("x-total-count and Retry-After take ASCII digits only, without a sign"):
+    List("+5", "-0", "٣", "١٢", "５").foreach: value =>
+      assertEquals(headers("x-total-count" -> value).totalCount, None, value)
+      assertEquals(headers("retry-after" -> value).retryAfter, None, value)
+    assertEquals(headers("x-total-count" -> "5").totalCount, Some(5))
+    assertEquals(headers("retry-after" -> "5").retryAfter, Some(5.seconds))
+
   test("x-request-id is exposed as the correlation id"):
     assertEquals(headers("x-request-id" -> "abc123").requestId, Some("abc123"))
 

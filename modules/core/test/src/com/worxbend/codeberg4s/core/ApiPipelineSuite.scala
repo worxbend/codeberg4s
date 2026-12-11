@@ -103,6 +103,40 @@ final class ApiPipelineSuite extends FunSuite:
     assertEquals(result, Right("payload"))
     assertEquals(http.bounds, Vector(config.maxResponseBodyBytes))
 
+  test("every entry point reads its body under the bound of its kind"):
+    val bounded                                = config.copy(maxResponseBodyBytes = 1000L, maxDownloadBodyBytes = 5000L)
+    val text: Decode[String]                   = body => Right(body.text)
+    val items: Decode[Vector[String]]          = _    => Right(Vector.empty)
+    val envelope: Decode[ListEnvelope[String]] = _    => Right(ListEnvelope(Vector.empty, None))
+    val eligibility                            = RetryEligibility.IdempotentOnly
+    val response                               = bounded.maxResponseBodyBytes
+    val download                               = bounded.maxDownloadBodyBytes
+    val entryPoints: Vector[(String, ApiPipeline[Exec.Result] => Exec.Result[Any], Long)] = Vector(
+      ("call", _.call[String](listing, eligibility)(using text), response),
+      ("callSensitive", _.callSensitive[String](listing, eligibility)(using text), response),
+      ("callUnit", _.callUnit(listing, eligibility), response),
+      ("callUnitSensitive", _.callUnitSensitive(listing, eligibility), response),
+      ("callStatus", _.callStatus(listing, eligibility, true)(PartialFunction.empty), response),
+      ("callPage", _.callPage[String](listing, PageParams.First)(using items), response),
+      ("callPageSensitive", _.callPageSensitive[String](listing, PageParams.First)(using items), response),
+      ("callEnvelopePage", _.callEnvelopePage[String](listing, PageParams.First)(using envelope), response),
+      (
+        "callEnvelopePageSensitive",
+        _.callEnvelopePageSensitive[String](listing, PageParams.First)(using envelope),
+        response,
+      ),
+      ("callDownload", _.callDownload(listing), download),
+      ("callDownloadSensitive", _.callDownloadSensitive(listing), download),
+    )
+
+    entryPoints.foreach: (entry, invoke, expected) =>
+      val http     = FakeHttpPort.always(responseOf(200, "payload"))
+      val pipeline = ApiPipeline[Exec.Result](http, bounded, FakeTimer(0L), silent, stubErrorBody)(using
+        Exec.eitherExec)(using JitterSource.Deterministic)
+
+      assert(invoke(pipeline).isRight, entry)
+      assertEquals(http.bounds, Vector(expected), entry)
+
   test("a 404 becomes an Api failure carrying the parsed error body and the request id"):
     given Decode[String] = body => Right(body.text)
     val http             = FakeHttpPort.always(responseOf(404, forgejoErrorBody, "x-request-id" -> List("abc123")))
@@ -194,6 +228,32 @@ final class ApiPipelineSuite extends FunSuite:
         fail(s"expected a decoding failure, got $other")
 
     assertEquals(http.sends, 1)
+
+  test("a decode path whose rendering exceeds MaxSnippetLength is reported as the root"):
+    given Decode[String] = _ => Left(DecodeFailure(JsonPath.Root.field("k" * 600), "r"))
+    val http             = FakeHttpPort.always(responseOf(200, "{}"))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.IdempotentOnly)
+
+    result match
+      case Left(CodebergError.DecodingFailed(_, _, path, cause)) =>
+        assertEquals(path, JsonPath.Root)
+        assertEquals(cause, "r")
+      case other                                                 => fail(s"expected a decoding failure, got $other")
+
+  test("a decode reason beyond MaxSnippetLength is clipped while a short path is kept"):
+    given Decode[String] = _ => Left(DecodeFailure(JsonPath.Root.field("items"), "x" * 600))
+    val http             = FakeHttpPort.always(responseOf(200, "{}"))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.IdempotentOnly)
+
+    result match
+      case Left(CodebergError.DecodingFailed(_, _, path, cause)) =>
+        assertEquals(path, JsonPath.Root.field("items"))
+        assertEquals(cause, "x" * CodebergError.MaxSnippetLength)
+      case other                                                 => fail(s"expected a decoding failure, got $other")
 
   test("a sensitive body is replaced by the placeholder, never excerpted"):
     val credential = "gto_thisisarealtoken"
@@ -387,6 +447,57 @@ final class ApiPipelineSuite extends FunSuite:
     result match
       case Left(CodebergError.Api(_, 404, body, _)) => assertEquals(body.errors, List(forgejoErrorBody))
       case other                                    => fail(s"expected a 404, got $other")
+
+  test("every parsed error detail reaches the caller, each clipped, so describe can count the elided tail"):
+    // A 422 with more field errors than describe shows must still say how many it left out.
+    given Decode[String]                   = body => Right(body.text)
+    val long                               = "z" * 600
+    val manyErrors: String => ApiErrorBody =
+      _ => ApiErrorBody(Some("m" * 600), Some("u" * 600), List.tabulate(11)(i => s"e$i") :+ long)
+    val http = FakeHttpPort.always(responseOf(422, "{}"))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, manyErrors).call[String](listing, RetryEligibility.Never)
+
+    result match
+      case Left(error @ CodebergError.Api(_, 422, body, _)) =>
+        assertEquals(
+          body,
+          ApiErrorBody(
+            Some("m" * CodebergError.MaxSnippetLength),
+            Some("u" * CodebergError.MaxSnippetLength),
+            List.tabulate(11)(i => s"e$i") :+ long.take(CodebergError.MaxSnippetLength),
+          ),
+        )
+        assert(error.describe.contains("; and 4 more)"), error.describe)
+      case other                                            => fail(s"expected a 422, got $other")
+
+  test("an error body of exactly the bound reaches the parser whole"):
+    given Decode[String]                  = body => Right(body.text)
+    val handed                            = AtomicLong(0L)
+    val recording: String => ApiErrorBody = text =>
+      handed.set(text.length.toLong)
+      ApiErrorBody.Empty
+    val http                              = FakeHttpPort.always(responseOf(502, "x" * ApiPipeline.MaxErrorBodyBytes))
+
+    pipelineOf(http, FakeTimer(0L), silent, recording).call[String](listing, RetryEligibility.Never).discard
+
+    assertEquals(handed.get(), ApiPipeline.MaxErrorBodyBytes.toLong)
+
+  test("an error body one byte beyond the bound is withheld without consulting the parser"):
+    given Decode[String]                  = body => Right(body.text)
+    val handed                            = AtomicLong(0L)
+    val recording: String => ApiErrorBody = text =>
+      handed.set(text.length.toLong)
+      ApiErrorBody(Some("parsed"), None, Nil)
+    val http = FakeHttpPort.always(responseOf(502, "x" * (ApiPipeline.MaxErrorBodyBytes + 1)))
+
+    val result = pipelineOf(http, FakeTimer(0L), silent, recording).call[String](listing, RetryEligibility.Never)
+
+    assertEquals(handed.get(), 0L)
+    assertEquals(
+      result,
+      Left(CodebergError.Api(contextOf("issues.list", HttpMethod.Get, None), 502, ApiErrorBody.Empty, None)),
+    )
 
   test("an empty error body becomes Empty without consulting the parser"):
     given Decode[String] = body => Right(body.text)

@@ -153,6 +153,20 @@ final class RequestBodySuite extends FunSuite:
       SttpHttpPort.UnsafeMultipartMediaType
     )
 
+  test("a multipart file name carrying a line break is refused, and no request reaches the backend"):
+    // sttp escapes only '"' and '\' in Content-Disposition, so a CRLF here
+    // would end that header and open one of the caller's choosing.
+    assertRefused(
+      RequestBody.Multipart("attachment", "a.txt\r\nX-Injected: 1", Payload, "application/octet-stream"),
+      SttpHttpPort.UnsafeMultipartName,
+    )
+
+  test("a multipart field name carrying a line break is refused for the same reason"):
+    assertRefused(
+      RequestBody.Multipart("attach\nment", "a.txt", Payload, "application/octet-stream"),
+      SttpHttpPort.UnsafeMultipartName,
+    )
+
   test("a text media type carrying a line break is refused, and no request reaches the backend"):
     // Text and Binary are public case classes with a bare String media type,
     // which sttp would otherwise write straight into the Content-Type header.

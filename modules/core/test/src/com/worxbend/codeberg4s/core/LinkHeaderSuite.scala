@@ -87,6 +87,12 @@ final class LinkHeaderSuite extends FunSuite:
   test("a query parameter is read out of a target"):
     assertEquals(LinkHeader.queryParameter("https://x/api?limit=2&page=795", "page"), Some("795"))
 
+  test("a repeated query parameter yields its first value"):
+    assertEquals(LinkHeader.queryParameter("https://x/api?page=2&limit=5&page=9", "page"), Some("2"))
+
+  test("a parameter whose name only starts with the requested name does not match"):
+    assertEquals(LinkHeader.queryParameter("https://x/api?pages=3", "page"), None)
+
   test("a query parameter name is matched case-insensitively"):
     assertEquals(LinkHeader.queryParameter("https://x/api?PAGE=3", "page"), Some("3"))
 

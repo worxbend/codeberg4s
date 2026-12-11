@@ -21,7 +21,9 @@ final class StatusMappingSuite extends FunSuite:
     assert(StatusMapping.isSuccess(299))
 
   test("anything outside 2xx is not a success, redirects included"):
+    assert(!StatusMapping.isSuccess(100))
     assert(!StatusMapping.isSuccess(199))
+    assert(!StatusMapping.isSuccess(300))
     assert(!StatusMapping.isSuccess(301))
     assert(!StatusMapping.isSuccess(404))
     assert(!StatusMapping.isSuccess(500))

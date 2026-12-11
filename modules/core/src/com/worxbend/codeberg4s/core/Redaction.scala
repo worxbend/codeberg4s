@@ -58,11 +58,16 @@ object Redaction:
   def uri(baseUri: String, path: List[String], query: List[(String, String)]): String =
     s"${safeBase(baseUri)}${renderPath(path)}${renderQuery(query)}"
 
-  /** Strips the parts of a base URI that must never be rendered: anything from the first `?` or `#`, and the
-    * `user:password@` prefix of the authority.
+  /** Strips the parts of a base URI that must never be rendered: the `user:password@` prefix of the authority, and
+    * anything from the first `?` or `#`.
+    *
+    * User information is removed first, from the raw value, so a `?` or `#` inside a password cannot cut the value
+    * before its `@` and leave the credential behind. The trade-off: a path-less value with an `@` in its query, such as
+    * `https://forge.example?x=a@b`, renders as `https://b`. That is wrong but leaks nothing, which is the right
+    * direction to fail for a credential boundary.
     */
   private def safeBase(baseUri: String): String =
-    withoutUserInfo(withoutTail(baseUri))
+    withoutTail(withoutUserInfo(baseUri))
 
   /** The value up to its first `?` or `#`, dropping a query or fragment along with everything after it. */
   private def withoutTail(value: String): String =

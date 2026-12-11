@@ -15,9 +15,11 @@ import com.worxbend.codeberg4s.paging.{Page, PageNumber, PageParams}
   *
   * '''`Link` is authoritative when it is there.''' A response carrying at least one readable pagination relation
   * (`next`, `prev`, `previous`, `first` or `last`) has said where the collection ends: `rel="next"` present means
-  * another page, absent means this was the last. A `rel="next"` whose target has no readable page, or a relation that
-  * has nothing to do with paging (a proxy's `preload`, say), does not count, and the total decides. That is the only
-  * signal most Forgejo listings need, and `docs/HAZARDS.md` §5 has the measured evidence for it.
+  * another page, absent means this was the last. A `rel="next"` whose target has no readable page, or whose page is not
+  * greater than the one requested (a stale cache or rewriting proxy echoing the current page, which a walk would
+  * re-fetch until its page cap), or a relation that has nothing to do with paging (a proxy's `preload`, say), does not
+  * count, and the total decides. That is the only signal most Forgejo listings need, and `docs/HAZARDS.md` §5 has the
+  * measured evidence for it.
   *
   * '''The total count stands in when `Link` is not.''' Several Forgejo handlers set `X-Total-Count` and never a `Link`
   * header at all — repository, organisation and user webhooks, tree listings, wiki revisions, topics, issue
@@ -89,8 +91,11 @@ object Pages:
       prevPage   = response.prevPage.orElse(params.page.previous),
     )
 
-  /** The two-signal rule: a readable `rel="next"` when there is one, none when the response carried a readable
-    * pagination relation but no `rel="next"`, else the page synthesised from the total, else none.
+  /** The two-signal rule: a readable `rel="next"` past the requested page when there is one, none when the response
+    * carried a readable pagination relation but no `rel="next"`, else the page synthesised from the total, else none.
+    *
+    * A `rel="next"` whose page is not greater than `page` counts as unreadable: following it would request the same or
+    * an earlier page again. It still keeps `pagingSaidLast` false, so the total decides. A forward skip is accepted.
     *
     * "Carried a readable pagination relation" rather than "carried a `Link` header" is deliberate. A `Link` header a
     * proxy mangled into something unreadable yields no relations, and a response like that is better served by the
@@ -106,7 +111,7 @@ object Pages:
       served: Int,
       totalCount: Option[Int],
   ): Option[PageNumber] =
-    response.nextPage.orElse:
+    response.nextPage.filter(next => next.value > page.value).orElse:
       val pagingSaidLast =
         !response.links.contains(LinkHeader.Next) && response.links.keySet.exists(PagingRelations.contains)
       if pagingSaidLast then None

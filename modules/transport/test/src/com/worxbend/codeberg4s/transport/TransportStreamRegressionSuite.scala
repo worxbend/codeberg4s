@@ -141,11 +141,6 @@ final class TransportStreamRegressionSuite extends FunSuite:
                                        2L,
                                        TransportCause.ResponseTooLarge("decoded stream length limit of 2 bytes exceeded")
                                      ),
-                                     (
-                                       "negative limit",
-                                       -1L,
-                                       TransportCause.Unknown("response byte limit must not be negative")
-                                     ),
                                    )
     do
       test(s"native $name stays primary with $closing close IOException"):
@@ -155,7 +150,6 @@ final class TransportStreamRegressionSuite extends FunSuite:
           val result = Await.result(SttpHttpPort(backend, config, idle).send(request, "redacted", limit), 3.seconds)
           assertEquals(result, Left(TransportFailure(expected)))
           assert(stream.closes.get() >= 1, "cleanup was never attempted")
-          if limit < 0L then assertEquals(stream.reads.get(), 0)
         finally Await.result(backend.close(), 3.seconds)
 
     test(s"native gzip acquisition preserves its primary IOException with $closing close IOException"):

@@ -80,9 +80,12 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
 
   /** The page number of `rel="next"`, and nothing else.
     *
-    * This is the only sound end-of-collection test against Forgejo: the instance clamps `limit` to its own maximum
-    * while still echoing the requested limit in the `Link` header, so a short page does not mean the last page, and a
-    * page past the end comes back as `200` with `[]` rather than `404`. `None` means the collection ends here.
+    * This reports the `Link` relation only. `None` means the response offered no readable `rel="next"`, not that the
+    * collection ended: several Forgejo listings send `x-total-count` and no `Link` header at all. The full
+    * end-of-collection rule, which falls back to the total, is [[Pages.from]] and [[Pages.fromEnvelope]]. Never infer
+    * the end from the page size either: the instance clamps `limit` to its own maximum while still echoing the
+    * requested limit in the `Link` header, so a short page does not mean the last page, and a page past the end comes
+    * back as `200` with `[]` rather than `404`.
     */
   def nextPage: Option[PageNumber] =
     pageOfRel(LinkHeader.Next)
@@ -94,7 +97,7 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
   /** The page number of `rel="last"`, when the instance advertised one.
     *
     * Useful for reporting progress, never for deciding when to stop: an instance behind a proxy that drops the header
-    * still paginates correctly, and only [[nextPage]] decides that.
+    * still paginates correctly, and the two-signal rule in [[Pages]] decides that.
     */
   def lastPage: Option[PageNumber] =
     pageOfRel(LinkHeader.Last)
@@ -134,12 +137,16 @@ object CodebergResponse:
   /** The query parameter Forgejo takes the one-based page index from. */
   val PageParameter: String = "page"
 
+  /** True when `value` is one or more ASCII digits: no sign, and no other Unicode decimal digits. */
+  private def asciiDigits(value: String): Boolean =
+    value.nonEmpty && value.forall(c => c >= '0' && c <= '9')
+
   private def nonNegativeInt(value: String): Option[Int] =
-    value.toIntOption.filter(_ >= 0)
+    Option.when(asciiDigits(value))(value).flatMap(_.toIntOption)
 
   /** Delta-seconds per RFC 9111 §1.2.2: an all-digit value too large for an `Int` saturates rather than vanishing. */
   private def delaySeconds(value: String): Option[Int] =
-    nonNegativeInt(value).orElse(Option.when(value.nonEmpty && value.forall(c => c >= '0' && c <= '9'))(Int.MaxValue))
+    Option.when(asciiDigits(value))(value.toIntOption.getOrElse(Int.MaxValue))
 
   /** `headers` with every key lowercased, merging keys that differed only in case. Left untouched when nothing needs
     * lowercasing, which is the common case and costs one pass over the keys rather than a rebuilt map.
@@ -156,5 +163,5 @@ object CodebergResponse:
   private def pageIn(target: String): Option[PageNumber] =
     LinkHeader
       .queryParameter(target, PageParameter)
-      .flatMap(_.toIntOption)
+      .flatMap(nonNegativeInt)
       .flatMap(number => PageNumber.from(number).toOption)

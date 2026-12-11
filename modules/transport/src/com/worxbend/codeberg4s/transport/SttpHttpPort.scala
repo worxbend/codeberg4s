@@ -144,15 +144,20 @@ final class SttpHttpPort(
   /** Deliberately opaque: this object holds the configured credentials, so it renders nothing about its state. */
   override def toString: String = "SttpHttpPort"
 
-  /** Guard request construction and backend invocation, then adapt their outcome once. Preflight refusals never dial. */
+  /** Guard request construction and backend invocation, then adapt their outcome once. Preflight refusals, including a
+    * negative body bound, never dial.
+    */
   private def dispatch(
       request: CodebergRequest,
       maxBodyBytes: Long,
   ): Future[Either[TransportFailure, CodebergResponse]] =
     val sending = SttpHttpPort.guarded:
-      root.flatMap(uri => build(request, uri, maxBodyBytes)) match
-        case Left(failure) => Future.successful(Left(failure))
-        case Right(built)  => built.send(backend).map(SttpHttpPort.succeed)(using ExecutionContext.parasitic)
+      if maxBodyBytes < 0L then
+        Future.successful(Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit))))
+      else
+        root.flatMap(uri => build(request, uri, maxBodyBytes)) match
+          case Left(failure) => Future.successful(Left(failure))
+          case Right(built)  => built.send(backend).map(SttpHttpPort.succeed)(using ExecutionContext.parasitic)
     sending.transform(result => SttpHttpPort.adapt(result, redaction))(using ExecutionContext.parasitic)
 
   /** Required deadlines are armed before admission. Timeout abandons the physical Future; failure propagates as a
@@ -194,9 +199,9 @@ final class SttpHttpPort(
     * '''The order the headers go on is the security-relevant part.''' sttp's `header` defaults to
     * `DuplicateHeaderBehavior.Replace`, so a name written twice keeps the value written last. The order below is
     * therefore, from first to last: the user agent, from [[template]]; the body's own `Content-Type`, from
-    * [[SttpHttpPort.withBody]]; the caller's headers, which is what lets `POST /markdown/raw` send a `text/plain`
-    * content type over a body core models as JSON; and finally the credential, which nothing after it can overwrite
-    * because there is nothing after it.
+    * [[SttpHttpPort.withBody]]; the caller's headers; and finally the credential, which nothing after it can overwrite
+    * because there is nothing after it. Caller headers sit after the body's `Content-Type`, so a hand-built
+    * `CodebergRequest` could override it; no library route sets a header.
     */
   private def build(
       request: CodebergRequest,
@@ -230,6 +235,15 @@ object SttpHttpPort:
     * not sent either way.
     */
   val UnsafeMultipartMediaType: String = "the multipart part's media type is blank or contains a control character"
+
+  /** The detail reported when a multipart part's field or file name cannot be written into its `Content-Disposition`
+    * header. Never echoes the value.
+    *
+    * Reaching this means a [[com.worxbend.codeberg4s.core.RequestBody.Multipart]] was built from raw strings rather
+    * than from one of the upload commands, which use a fixed field name and an already checked file name. The request
+    * is not sent either way.
+    */
+  val UnsafeMultipartName: String = "the multipart part's field or file name is blank or contains a control character"
 
   /** The detail reported when a text or binary body's media type cannot be written as a header. Never echoes the value.
     *
@@ -423,14 +437,13 @@ object SttpHttpPort:
     * `User-Agent` is in the same set for a plainer reason: it is configuration too, and dropping it here is what lets
     * [[SttpHttpPort.template]] apply the configured one first and still win.
     *
-    * Every other name is passed through untouched, which is the point — a per-request `Content-Type` is a legitimate
-    * override and `POST /markdown/raw` depends on it.
+    * Every other name passes through untouched.
     */
   private def callerHeaders(headers: List[(String, String)]): List[Header] =
     headers.collect:
       case (name, value) if !PortOwnedHeaders.contains(name.toLowerCase(Locale.ROOT)) => Header(name, value)
 
-  /** Attaches the body, unless the body carries a media type that must not become a header.
+  /** Attaches the body, unless the body carries a media type or part name that must not become a header.
     *
     * '''Defence in depth, and deliberately a second copy of a rule the domain already enforces.'''
     * [[com.worxbend.codeberg4s.issues.UploadAttachment.as]] and
@@ -439,7 +452,9 @@ object SttpHttpPort:
     * exists because [[com.worxbend.codeberg4s.core.RequestBody.Multipart]],
     * [[com.worxbend.codeberg4s.core.RequestBody.Text]] and [[com.worxbend.codeberg4s.core.RequestBody.Binary]] are
     * plain public case classes that any code can build with a bare `String` media type, and this method is the last
-    * point at which that string is still a Scala value rather than wire bytes.
+    * point at which that string is still a Scala value rather than wire bytes. The same holds for a multipart part's
+    * field and file names, which sttp writes into `Content-Disposition` escaping only `"` and `\`, so a line break in
+    * either would end that header and open one of the caller's choosing.
     *
     * A refusal is a [[TransportFailure]] and not an exception: a request that was never sent is exactly what
     * [[com.worxbend.codeberg4s.TransportCause]] describes, and the pipeline above already knows how to report one.
@@ -449,6 +464,9 @@ object SttpHttpPort:
       request: PartialRequest[Either[String, String]],
   ): Either[TransportFailure, PartialRequest[Either[String, String]]] =
     body match
+      case Some(RequestBody.Multipart(fieldName, fileName, _, _))
+          if !ContentType.isSafe(fieldName) || !ContentType.isSafe(fileName) =>
+        Left(TransportFailure(TransportCause.Unknown(UnsafeMultipartName)))
       case Some(RequestBody.Multipart(_, _, _, mediaType)) if !ContentType.isSafe(mediaType) =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMultipartMediaType)))
       case Some(RequestBody.Text(_, mediaType)) if !ContentType.isSafe(mediaType)            =>
@@ -497,12 +515,14 @@ object SttpHttpPort:
       .map((name, values) => (name, values.toList))
 
   /** Obtaining a Future can itself fail at a foreign API boundary. Direct fatal throws remain fatal; already boxed
-    * fatal failures are preserved by [[adapt]].
+    * fatal failures are preserved by [[adapt]]. A caught interrupt restores the caller thread's interrupt status.
     */
   private def guarded[A](effect: => Future[A]): Future[A] =
     try effect
     catch
-      case error: InterruptedException => Future.failed(error)
+      case error: InterruptedException =>
+        Thread.currentThread().interrupt()
+        Future.failed(error)
       case NonFatal(error)             => Future.failed(error)
 
   private def adapt[A](

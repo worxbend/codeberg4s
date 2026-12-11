@@ -56,6 +56,14 @@ final class RedactionSuite extends FunSuite:
     assertEquals(rendered, "https://forge.example/api/v1")
     assert(!rendered.contains("ss@"), s"part of the password survived in: $rendered")
 
+  test("a '?' or '#' inside the password cannot hide the user information"):
+    List("https://u:p?ss@forge.example/api/v1", "https://u:p#ss@forge.example/api/v1").foreach: baseUri =>
+      val rendered = Redaction.uri(baseUri, Nil, Nil)
+
+      assertEquals(rendered, "https://forge.example/api/v1")
+      List("p?ss", "p#ss", "u:").foreach: secret =>
+        assert(!rendered.contains(secret), s"'$secret' survived in: $rendered")
+
   test("an '@' in a path segment of the base uri is not mistaken for user information"):
     assertEquals(Redaction.uri("https://forge.example/api/v1/@me", Nil, Nil), "https://forge.example/api/v1/@me")
 
@@ -78,6 +86,25 @@ final class RedactionSuite extends FunSuite:
 
   test("cookies are masked too"):
     assertEquals(Redaction.headers(List("cookie" -> "i_like_gitea=abc")), List("cookie" -> "***"))
+
+  test("the sensitive name sets are pinned"):
+    assertEquals(
+      Redaction.SensitiveHeaders,
+      Set("authorization", "proxy-authorization", "cookie", "set-cookie", "sudo", "x-forgejo-otp", "x-gitea-otp")
+    )
+    assertEquals(
+      Redaction.SensitiveQueryParameters,
+      Set("token", "access_token", "private_token", "password", "sudo")
+    )
+
+  test("the proxy-authorization and set-cookie headers are masked"):
+    val sent =
+      List("Proxy-Authorization" -> "Basic s3cret", "Set-Cookie" -> "i_like_gitea=abc", "Accept" -> "text/plain")
+
+    assertEquals(
+      Redaction.headers(sent),
+      List("Proxy-Authorization" -> Redaction.Mask, "Set-Cookie" -> Redaction.Mask, "Accept" -> "text/plain")
+    )
 
   test("the sudo and one-time-password headers are masked"):
     val sent   =

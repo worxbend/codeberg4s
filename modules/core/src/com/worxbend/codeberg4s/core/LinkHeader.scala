@@ -7,10 +7,11 @@ import java.util.regex.Pattern
 
 /** RFC 5988 `Link` header parsing.
   *
-  * This is the '''only''' trustworthy pagination signal Forgejo emits. The instance silently clamps `limit` to its
-  * `max_response_items` setting — 50 on codeberg.org — while echoing the limit that was asked for back in the `Link`
-  * header, so `items.size < requestedLimit` is a broken end-of-collection test: a caller asking for 100 gets 50 items
-  * on every page and would stop after the first. A walk ends when, and only when, the response carries no `rel="next"`.
+  * `Link` is the authoritative pagination signal when it carries a readable paging relation; when it does not, the
+  * `x-total-count` total takes over (see [[Pages]]). The page size is never a signal: the instance silently clamps
+  * `limit` to its `max_response_items` setting — 50 on codeberg.org — while echoing the limit that was asked for back
+  * in the `Link` header, so `items.size < requestedLimit` is a broken end-of-collection test: a caller asking for 100
+  * gets 50 items on every page and would stop after the first.
   *
   * '''Failure contract.''' Parsing never fails. A header this object cannot read yields an empty map, and a single
   * unreadable element is skipped while its neighbours are still returned. A header is metadata about a response that
@@ -103,7 +104,7 @@ object LinkHeader:
     * character after it, as RFC 9110 §5.6.4's `quoted-pair` allows, so an escaped quote does not end the string.
     */
   private def outsideQuotes(value: String, separator: Char): List[String] =
-    split(value, separator, 0, 0, false, false, Nil).reverse.map(_.trim).filter(_.nonEmpty)
+    split(value, separator, 0, 0, Scan.Plain, Nil).reverse.map(_.trim).filter(_.nonEmpty)
 
   /** The pieces of `value`, '''in reverse order''' — [[outsideQuotes]] puts them back.
     *
@@ -117,20 +118,24 @@ object LinkHeader:
       separator: Char,
       from: Int,
       at: Int,
-      inTarget: Boolean,
-      inQuotes: Boolean,
+      scan: Scan,
       reversed: List[String],
   ): List[String] =
     if at >= value.length then value.substring(from) :: reversed
     else
-      value.charAt(at) match
-        case '\\' if inQuotes => split(value, separator, from, at + 2, inTarget, inQuotes, reversed)
-        case '"' if !inTarget => split(value, separator, from, at + 1, inTarget, !inQuotes, reversed)
-        case '<' if !inQuotes => split(value, separator, from, at + 1, true, inQuotes, reversed)
-        case '>' if !inQuotes => split(value, separator, from, at + 1, false, inQuotes, reversed)
-        case found if found.equals(separator) && !inTarget && !inQuotes =>
-          split(value, separator, at + 1, at + 1, false, false, value.substring(from, at) :: reversed)
-        case _ => split(value, separator, from, at + 1, inTarget, inQuotes, reversed)
+      (value.charAt(at), scan) match
+        case ('\\', Scan.InQuotes) => split(value, separator, from, at + 2, scan, reversed)
+        case ('"', Scan.Plain)     => split(value, separator, from, at + 1, Scan.InQuotes, reversed)
+        case ('"', Scan.InQuotes)  => split(value, separator, from, at + 1, Scan.Plain, reversed)
+        case ('<', Scan.Plain)     => split(value, separator, from, at + 1, Scan.InTarget, reversed)
+        case ('>', Scan.InTarget)  => split(value, separator, from, at + 1, Scan.Plain, reversed)
+        case (found, Scan.Plain) if found.equals(separator) =>
+          split(value, separator, at + 1, at + 1, Scan.Plain, value.substring(from, at) :: reversed)
+        case _                                              => split(value, separator, from, at + 1, scan, reversed)
+
+  /** Where [[split]] stands: outside both, inside a `<…>` target, or inside a `"…"` quoted string — never both. */
+  private enum Scan:
+    case Plain, InTarget, InQuotes
 
   private def entriesOf(element: String): List[(String, String)] =
     val found =

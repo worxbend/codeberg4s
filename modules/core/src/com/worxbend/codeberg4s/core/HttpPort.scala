@@ -9,7 +9,15 @@ package com.worxbend.codeberg4s.core
   *
   * '''Security contract.''' `redactedUri` is what gets recorded in a [[com.worxbend.codeberg4s.CallContext]], so an
   * implementation must log or report that value and never the URI it actually dialled — see [[Redaction.uri]]. Adding
-  * the `Authorization` header is the adapter's job and its only credential-handling responsibility.
+  * the `Authorization` header is the adapter's job. Core also assumes, without checking, that every implementation:
+  *   - drops any `Authorization` or `Proxy-Authorization` entry in `request.headers` before it applies the configured
+  *     [[com.worxbend.codeberg4s.auth.Auth]];
+  *   - never follows redirects, so a `3xx` arrives as a `Right` response;
+  *   - scrubs the configured credentials from any failure detail it reports;
+  *   - never logs or renders `request` or its body, because `request.body` can carry credential material (Actions
+  *     secret values, a migration's `auth_password` or `auth_token`, push-mirror passwords).
+  *
+  * `com.worxbend.codeberg4s.transport.SttpHttpPort` is the reference implementation.
   *
   * @tparam F
   *   the effect the client runs in

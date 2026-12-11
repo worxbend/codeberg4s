@@ -52,6 +52,18 @@ final class FailureCausesSuite extends FunSuite:
     assertEquals(FailureCauses.inspect(root), None)
     assertEquals(root.reads.get(), 1)
 
+  test("a root with 63 suppressed entries fills the 64-node budget exactly and is still inspected"):
+    val root  = IOException("synthetic root")
+    (0 until 63).foreach(_ => root.addSuppressed(IOException("synthetic cleanup")))
+    val graph = FailureCauses.inspect(root).getOrElse(fail("a graph at the node budget was refused"))
+    assertEquals(graph.all.size, 64)
+    assertEquals(graph.primary, List(root))
+
+  test("a root with 64 suppressed entries exceeds the 64-node budget by one and is refused"):
+    val root = IOException("synthetic root")
+    (0 until 64).foreach(_ => root.addSuppressed(IOException("synthetic cleanup")))
+    assertEquals(FailureCauses.inspect(root), None)
+
   test("a foreign throwing cause accessor retains uncertainty rather than replacing the original failure"):
     val broken = new IOException("synthetic accessor"):
       override def getCause: Throwable = throw IllegalStateException("synthetic accessor defect")
@@ -63,3 +75,8 @@ final class FailureCausesSuite extends FunSuite:
     val nodes = Vector.fill(70)(Node())
     nodes.zip(nodes.tail).foreach((left, right) => left.pointsTo(right))
     assert(FailureCauses.mustPropagate(nodes.head))
+
+  test("mustPropagate keeps an interrupt that appears only on a suppressed cleanup branch"):
+    val error = IOException("synthetic primary")
+    error.addSuppressed(InterruptedException("synthetic cleanup interrupt"))
+    assert(FailureCauses.mustPropagate(error))
