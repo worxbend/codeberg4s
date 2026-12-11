@@ -2,10 +2,7 @@ package com.worxbend.codeberg4s
 
 import munit.FunSuite
 
-import scala.concurrent.Future
-
 import java.lang.reflect.Method
-import java.lang.reflect.Modifier
 
 /** Enforces ADR-0005 mechanically: the convenience rail and its hand-written `Attempt` mirror cannot disagree.
   *
@@ -68,7 +65,7 @@ final class AttemptParitySuite extends FunSuite:
 
   test("the pair registry covers exactly the API classes reachable from CodebergClient"):
     val registered = Pairs.map(_.rail).toSet
-    val reachable  = reachableApis
+    val reachable  = ApiSurface.reachableApis
     assertEquals(
       (reachable -- registered).map(_.getName).toList.sorted,
       List.empty[String],
@@ -173,21 +170,9 @@ object AttemptParitySuite:
   /** An operation's identity across the two rails: its name and erased parameter types. */
   private type Key = (String, List[Class[?]])
 
-  /** The public operations a class declares: public, non-synthetic methods returning `Future`, keyed for matching.
-    *
-    * Filtering on the `Future` return type is what separates operations from the other public members of a rail — the
-    * `attempt` accessor and the sub-API accessors return API classes, not futures. Synthetic and bridge methods are
-    * compiler plumbing, and `name$default$n` methods carry default-argument values, so none of them are operations
-    * either.
-    */
+  /** The public operations a class declares, as defined by [[ApiSurface.operations]], keyed for matching. */
   private def operations(cls: Class[?]): Map[Key, Method] =
-    cls.getDeclaredMethods.toList
-      .filterNot(method => method.isSynthetic || method.isBridge)
-      .filterNot(_.getName.contains("$default$"))
-      .filter(method => Modifier.isPublic(method.getModifiers))
-      .filter(_.getReturnType == classOf[Future[?]])
-      .map(method => (method.getName, method.getParameterTypes.toList) -> method)
-      .toMap
+    ApiSurface.operations(cls).map(method => (method.getName, method.getParameterTypes.toList) -> method).toMap
 
   private def operationKeys(cls: Class[?]): Set[Key] = operations(cls).keySet
 
@@ -200,27 +185,6 @@ object AttemptParitySuite:
       s"${railMethod.getDeclaringClass.getName}.${railMethod.getName}: expected a Future return, saw $typeName",
     )
     typeName.drop(prefix.length).dropRight(1)
-
-  /** Every API class reachable from [[CodebergClient]] through public accessors returning `*Api` types.
-    *
-    * This is the registry's completeness oracle: sub-APIs such as `client.issues.comments` are found transitively, so a
-    * newly added group shows up here before anyone remembers to register it above.
-    */
-  private def reachableApis: Set[Class[?]] =
-    def apiAccessors(cls: Class[?]): Set[Class[?]] =
-      cls.getDeclaredMethods.toSet
-        .filterNot(_.isSynthetic)
-        .filter(method => Modifier.isPublic(method.getModifiers))
-        .map(_.getReturnType)
-        .filter(returned => returned.getName.startsWith("com.worxbend.codeberg4s"))
-        .filter(_.getSimpleName.endsWith("Api"))
-
-    @scala.annotation.tailrec
-    def walk(frontier: Set[Class[?]], seen: Set[Class[?]]): Set[Class[?]] =
-      val discovered = frontier.flatMap(apiAccessors) -- seen
-      if discovered.isEmpty then seen else walk(discovered, seen ++ discovered)
-
-    walk(Set(classOf[CodebergClient]), Set.empty)
 
   private def render(keys: Set[Key]): String =
     keys.toList

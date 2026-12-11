@@ -9,11 +9,8 @@ import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -180,10 +177,7 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("issues.create is never retried, because a repeat would file a second issue"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(IssueApiSuite.IssueBody, StatusCode(201)),
-      )
+      flakyThen(201, IssueApiSuite.IssueBody)
     )
 
     onApi(backend): api =>
@@ -195,10 +189,7 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(IssueApiSuite.IssueBody, StatusCode(200)),
-      )
+      flakyThen(200, IssueApiSuite.IssueBody)
     )
 
     onApi(backend): api =>
@@ -219,10 +210,7 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("issues.edit is never retried either, because a partial update is not idempotent here"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(IssueApiSuite.IssueBody, StatusCode(201)),
-      )
+      flakyThen(201, IssueApiSuite.IssueBody)
     )
 
     onApi(backend): api =>

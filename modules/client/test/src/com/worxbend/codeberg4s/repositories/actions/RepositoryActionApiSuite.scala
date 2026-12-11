@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
+import com.worxbend.codeberg4s.ApiErrorBody
 import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
@@ -371,14 +372,15 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
         .map(_ => assertEquals(backend.allInteractions.size, 2, "the PUT was not retried"))
 
   test("a failed secret write never carries the material into the error a caller would log"):
-    onApi(responding(403, RepositoryActionApiSuite.ForbiddenBody)): api =>
+    onApi(responding(403, """{"message":"rejected hunter2"}""")): api =>
       api.config.attempt
         .setSecret(Handle, Name, Secret, orFail(SecretValue.from("hunter2")))
         .map:
-          case Left(error) =>
+          case Left(error @ CodebergError.Api(_, 403, ApiErrorBody.Empty, _)) =>
             assert(!error.describe.contains("hunter2"), s"the secret reached the error: ${error.describe}")
             assert(!error.toString.contains("hunter2"), "the secret reached the error's toString")
-          case Right(_)    => fail("expected a 403 to fail")
+          case other                                                          =>
+            fail(s"expected a 403 API error with a withheld body, got $other")
 
   test("actions.secrets.delete addresses the secret by name"):
     val backend = RecordingBackend(responding(204, ""))

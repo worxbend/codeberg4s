@@ -5,15 +5,19 @@ package com.worxbend.codeberg4s
   *
   * The order is the point, for the same reason [[PathSegment]] gives: a control character is rejected, not repaired.
   * `String.trim` removes every character up to `U+0020`, `U+0000`..`U+001F` included, so trimming first would turn
-  * `"\u0000codeberg4s"` into `"codeberg4s"` and hand back a value the caller never wrote. Whitespace controls (`\n`,
-  * `\t`, `\r`) are still ordinary padding and are trimmed away; an internal one is caught by [[rejectControl]].
+  * `"\u0000codeberg4s"` into `"codeberg4s"` and hand back a value the caller never wrote. Only the padding controls -
+  * tab, LF, VT, FF and CR - are trimmed away; an internal one is caught by [[rejectControl]]. The separators
+  * `U+001C`..`U+001F` count as hard controls even though Java calls them whitespace.
   */
 private[codeberg4s] object TrimmedText:
 
   private val ControlMessage: String = "must not contain a control character"
   private val BlankMessage: String   = "must not be blank"
 
-  /** Rejects a non-whitespace control character anywhere in the raw `value`, then trims it and rejects a blank result.
+  /** The control characters that count as padding: tab, LF, VT, FF and CR. */
+  private val Padding: String = "\t\n\u000b\f\r"
+
+  /** Rejects a non-padding control character anywhere in the raw `value`, then trims it and rejects a blank result.
     *
     * Caller-specific checks follow it; [[from]] adds the rejection of any remaining control character.
     *
@@ -24,7 +28,7 @@ private[codeberg4s] object TrimmedText:
     if hasHardControl(value) then Left(ValidationError(field, ControlMessage))
     else trimNonBlank(field, value)
 
-  /** Trims `value` and rejects a blank result, refusing a non-whitespace control character only where the trim would
+  /** Trims `value` and rejects a blank result, refusing a non-padding control character only where the trim would
     * delete it.
     *
     * For Markdown bodies: an interior control (an `ESC` in pasted terminal output, say) is the caller's content and is
@@ -53,15 +57,16 @@ private[codeberg4s] object TrimmedText:
     * `U+0001` away and handed back a value the caller never wrote, while the compile-time rule in [[SegmentLiteral]]
     * refuses the same literal outright — the two halves of one rule disagreeing about a security check.
     *
-    * Whitespace controls (`\n`, `\t`, `\r` and friends) are deliberately excluded, so ordinary padding such as a
-    * trailing newline is still trimmed away exactly as before; an '''internal''' `\n` is still caught by the check that
-    * runs after the trim.
+    * The padding controls (tab, LF, VT, FF, CR) are deliberately excluded, so ordinary padding such as a trailing
+    * newline is still trimmed away exactly as before; an '''internal''' `\n` is still caught by the check that runs
+    * after the trim. The separators `U+001C`..`U+001F` are not padding and count as hard, even though
+    * `Character.isWhitespace` is true for them.
     */
   def hasHardControl(value: String): Boolean =
     value.exists(isHardControl)
 
   private def isHardControl(character: Char): Boolean =
-    character.isControl && !character.isWhitespace
+    character.isControl && !Padding.contains(character)
 
   /** The characters `String.trim` deletes: every leading and every trailing one up to `U+0020`. */
   private def trimmedAway(value: String): Iterator[Char] =

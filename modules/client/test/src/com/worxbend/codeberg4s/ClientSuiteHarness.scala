@@ -29,6 +29,7 @@ import munit.FunSuite
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.duration.DurationInt
+import scala.util.Try
 
 /** The stub backend, the pipeline and the request assertions every API suite in this module shares.
   *
@@ -153,7 +154,7 @@ trait ClientSuiteHarness:
       ApiErrorBodyCodec.parse,
     )
 
-    use(pipeline).transform: outcome =>
+    Try(use(pipeline)).fold(Future.failed, identity).transform: outcome =>
       timer.close()
       outcome
 
@@ -164,6 +165,17 @@ trait ClientSuiteHarness:
         assertEquals(summary(materialised), summary(convenience))
       case (convenience, materialised)                          =>
         fail(s"the rails disagreed: $convenience versus $materialised")
+
+  /** Asserts that both rails agree, as the two-argument overload does, and that the failure they agree on is `expected`
+    * — its operation, status and message.
+    */
+  def assertRailsAgree[A](
+      raised: Throwable,
+      typed: Either[CodebergError, A],
+      expected: (String, Int, Option[String]),
+  ): Unit =
+    assertRailsAgree(raised, typed)
+    assertEquals(typed.swap.map(summary), Right(expected))
 
   /** The operation, status and message of an `Api` failure, which is what "the same failure" means here. */
   def summary(error: CodebergError): (String, Int, Option[String]) =

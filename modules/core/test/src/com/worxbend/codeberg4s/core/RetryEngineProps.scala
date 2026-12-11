@@ -135,7 +135,15 @@ final class RetryEngineProps extends PropertyBase:
         .label(s"${run.attempts.size} attempts against maxAttempts=${policy.maxAttempts}") &&
       (run.attempts ?= (1 to run.attempts.size).toVector).label("attempt numbers are consecutive and one-based") &&
       (run.sleeps.size ?= run.attempts.size - 1).label("the engine must not sleep after its final attempt") &&
-      Prop.propBoolean(run.result.isLeft).label("a call that never succeeds must fail")
+      (run.result ?= Left(
+        if run.attempts.size > 1 then
+          CodebergError.RetriesExhausted(
+            RetryEngine.contextOf("issues.list", method, error),
+            run.attempts.size,
+            error,
+          )
+        else error
+      )).label("a call that never succeeds must fail, wrapped only when it was repeated")
     }
 
   property("no delay the engine waits for exceeds the policy's ceiling".tag(Property)):

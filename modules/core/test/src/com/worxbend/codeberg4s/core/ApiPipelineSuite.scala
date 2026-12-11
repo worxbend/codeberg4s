@@ -169,7 +169,11 @@ final class ApiPipelineSuite extends FunSuite:
     val result = pipelineOf(http, timer, silent, stubErrorBody)
       .callUnit(creation, RetryEligibility.IdempotentOnly)
 
-    assert(result.isLeft)
+    result match
+      case Left(CodebergError.Api(ctx, 503, _, _)) =>
+        assertEquals(ctx.operation, "issues.create")
+        assertEquals(ctx.method, HttpMethod.Post)
+      case other => fail(s"expected the unwrapped 503 of the single attempt, got $other")
     assertEquals(http.sends, 1)
     assertEquals(timer.sleeps, Vector.empty[FiniteDuration])
 
@@ -247,7 +251,9 @@ final class ApiPipelineSuite extends FunSuite:
     val result = pipelineOf(http, FakeTimer(0L), silent, stubErrorBody)
       .call[String](listing, RetryEligibility.AlwaysRetry)
 
-    assert(result.isLeft)
+    result match
+      case Left(CodebergError.DecodingFailed(_, _, _, _)) => ()
+      case other                                          => fail(s"expected an unwrapped decoding failure, got $other")
     assertEquals(http.sends, 1)
 
   test("a request that never reaches the server becomes a Transport failure"):

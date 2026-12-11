@@ -5,6 +5,7 @@ import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.core.CodebergResponse
 import com.worxbend.codeberg4s.core.Pages
 import com.worxbend.codeberg4s.core.ResponseBody
+import com.worxbend.codeberg4s.syntax.discard
 
 import munit.FunSuite
 
@@ -344,5 +345,3 @@ final class PageWalkSuite extends FunSuite:
   /** The page a capped walk is offered and declines: one past the last it fetched. */
   private val cappedPage: PageNumber =
     PageNumber.from(PageWalk.MaxPages + 1).toOption.getOrElse(PageNumber.First)
-
-  extension [A](value: A) private def discard: Unit = ()

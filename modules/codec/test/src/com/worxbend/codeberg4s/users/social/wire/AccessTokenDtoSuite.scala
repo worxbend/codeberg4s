@@ -121,10 +121,15 @@ final class AccessTokenDtoSuite extends FunSuite:
     assert(!dto.toString.contains(ApiToken.Redacted), s"a token-free DTO printed the mask: $dto")
 
   test("a creation response without usable material fails at sha1, and never echoes it"):
-    val problem = createdFailure("""{"id": 42, "sha1": "   "}""")
+    val problem = createdFailure("""{"id": 42, "sha1": "gto_alpha\u0001omega"}""")
 
     assertEquals(problem.path.render, "$.sha1")
-    assert(!problem.message.contains("   "), s"the rejected value reached the failure: ${problem.message}")
+    assert(
+      problem.message.contains("control character"),
+      s"expected the control-character rejection: ${problem.message}"
+    )
+    assert(!problem.message.contains("gto_alpha"), s"the rejected value reached the failure: ${problem.message}")
+    assert(!problem.message.contains("omega"), s"the rejected value reached the failure: ${problem.message}")
 
   test("a creation response missing sha1 entirely fails at sha1, not silently"):
     assertEquals(createdFailure("""{"id": 42}""").path.render, "$.sha1")

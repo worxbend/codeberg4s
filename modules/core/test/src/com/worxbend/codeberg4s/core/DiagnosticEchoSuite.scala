@@ -313,7 +313,10 @@ final class DiagnosticEchoSuite extends FunSuite:
               case other => fail(s"expected nested retry failure, got $other")
           cleanEvents(telemetry, Vector(headerPasswordMaterial, basicWire))
           if header.contains("ordinary-id-") then
-            assert(telemetry.seen.filter(_.requestId.nonEmpty).forall(_.requestId.exists(_.contains("ordinary-id-"))))
+            val responseIds = telemetry.events.zip(telemetry.seen).collect:
+              case (event, ctx) if event.startsWith("response") => ctx.requestId
+            assert(responseIds.nonEmpty)
+            assert(responseIds.forall(_.exists(_.contains("ordinary-id-"))), responseIds.toString)
 
     Vector(200, 503).foreach: status =>
       test(s"Basic $entry status $status keeps an ordinary request id after header normalization"):

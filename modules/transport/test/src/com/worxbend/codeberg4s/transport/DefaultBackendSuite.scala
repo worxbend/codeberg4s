@@ -6,6 +6,7 @@ import sttp.client4.BackendOptions
 
 import munit.FunSuite
 
+import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.ExecutionContextExecutorService
 import scala.concurrent.duration.DurationInt
@@ -20,10 +21,10 @@ import java.util.concurrent.Executors
 
 /** What [[SttpHttpPort.defaultBackend]] builds, and what closing it actually releases.
   *
-  * These are the only tests in this module that create a real `java.net.http.HttpClient` rather than a `BackendStub`,
-  * because the behaviour under test is a lifecycle and a stub has none. No test here sends a request, so nothing
-  * touches the network: the JDK starts the client's selector thread when the client is built, and `isTerminated`
-  * reports on it without a socket ever being opened.
+  * Unlike the BackendStub suites, these tests build a real `java.net.http.HttpClient`, because the behaviour under test
+  * is a lifecycle and a stub has none. No test here sends a request, so nothing touches the network: the JDK starts the
+  * client's selector thread when the client is built, and `isTerminated` reports on it without a socket ever being
+  * opened.
   */
 final class DefaultBackendSuite extends FunSuite:
 
@@ -46,7 +47,7 @@ final class DefaultBackendSuite extends FunSuite:
       val backend =
         SttpHttpPort.owning(SttpHttpPort.defaultHttpClient(DefaultBackendSuite.ConnectTimeout, executor), executor)
 
-      backend.close().discard
+      Await.result(backend.close(), DefaultBackendSuite.TerminationLimit)
 
       assert(!executor.isShutdown, "closing the backend shut down an execution context the caller owns")
 
@@ -68,6 +69,7 @@ final class DefaultBackendSuite extends FunSuite:
       val first    = backend.close()
       val repeated = backend.close()
       assert(first eq repeated, "close did not reuse its release outcome")
+      Await.result(first, DefaultBackendSuite.TerminationLimit)
       assert(!executor.isShutdown, "default backend closed its caller executor")
 
   test("a proxy's credentials answer the proxy's own challenge"):

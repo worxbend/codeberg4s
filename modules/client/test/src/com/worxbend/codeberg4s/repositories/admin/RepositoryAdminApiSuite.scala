@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
+import com.worxbend.codeberg4s.ApiErrorBody
 import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
@@ -118,7 +119,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
         assert(bodyOf(backend).contains(""""auth_token":"ghp_SECRET""""), "the credential must reach the body")
 
   test("a migration credential reaches the request bytes and nothing else"):
-    val backend = RecordingBackend(responding(403, RepositoryAdminApiSuite.ForbiddenBody))
+    val backend = RecordingBackend(responding(403, """{"message":"rejected ghp_SECRET"}"""))
     val command = MigrateRepository
       .from("https://github.com/a/b.git", Name)
       .authenticatedWith(orFail(RemoteCredential.from("ghp_SECRET")))
@@ -126,6 +127,11 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt.migrate(command).map: outcome =>
         val rendered = outcome.fold(_.describe, _.toString)
+
+        outcome match
+          case Left(CodebergError.Api(_, 403, ApiErrorBody.Empty, _)) => ()
+          case other                                                  =>
+            fail(s"expected a 403 API error with a withheld body, got $other")
 
         assert(!rendered.contains("ghp_SECRET"), s"the failure leaked the credential: $rendered")
         assert(!dialled(backend).contains("ghp_SECRET"), "the credential must not reach the URI")
@@ -166,7 +172,20 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
 
     onApi(backend): api =>
       api.mirrors.syncMirror(Handle, Name).map: _ =>
+        assertEquals(methodOf(backend), "POST")
         assertEquals(pathOf(backend), s"$Endpoint/mirror-sync")
+
+  test("a mirror sync is never retried, because this library repeats no POST"):
+    val backend = retryProbe(200, "")
+
+    onApi(backend): api =>
+      api.mirrors.attempt
+        .syncMirror(Handle, Name)
+        .map: outcome =>
+          outcome match
+            case Left(CodebergError.Api(_, 503, _, _)) => ()
+            case other => fail(s"a 503 on a mirror sync must surface as a 503, got $other")
+          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
 
   test("repos.admin.pushMirrors.list pages the mirrors"):
     val backend = RecordingBackend(responding(200, "[]"))
@@ -210,13 +229,30 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     val backend = retryProbe(204, "")
 
     onApi(backend): api =>
-      api.mirrors.deletePushMirror(Handle, Name, Mirror).map(_ => assertEquals(backend.allInteractions.size, 2))
+      api.mirrors.deletePushMirror(Handle, Name, Mirror).map: _ =>
+        assertEquals(methodOf(backend), "DELETE")
+        assertEquals(pathOf(backend), s"$Endpoint/push_mirrors/remote_a1b2c3")
+        assertEquals(backend.allInteractions.size, 2)
 
   test("repos.admin.pushMirrors.sync posts to the hyphenated sync path"):
     val backend = RecordingBackend(responding(200, ""))
 
     onApi(backend): api =>
-      api.mirrors.syncPushMirrors(Handle, Name).map(_ => assertEquals(pathOf(backend), s"$Endpoint/push_mirrors-sync"))
+      api.mirrors.syncPushMirrors(Handle, Name).map: _ =>
+        assertEquals(methodOf(backend), "POST")
+        assertEquals(pathOf(backend), s"$Endpoint/push_mirrors-sync")
+
+  test("a push-mirror sync is never retried, because this library repeats no POST"):
+    val backend = retryProbe(200, "")
+
+    onApi(backend): api =>
+      api.mirrors.attempt
+        .syncPushMirrors(Handle, Name)
+        .map: outcome =>
+          outcome match
+            case Left(CodebergError.Api(_, 503, _, _)) => ()
+            case other => fail(s"a 503 on a push-mirror sync must surface as a 503, got $other")
+          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
 
   // --- fork syncing ---------------------------------------------------------
 
@@ -454,7 +490,10 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     val backend = retryProbe(204, "")
 
     onApi(backend): api =>
-      api.deleteAvatar(Handle, Name).map(_ => assertEquals(backend.allInteractions.size, 2))
+      api.deleteAvatar(Handle, Name).map: _ =>
+        assertEquals(methodOf(backend), "DELETE")
+        assertEquals(pathOf(backend), s"$Endpoint/avatar")
+        assertEquals(backend.allInteractions.size, 2)
 
   // --- reporting ------------------------------------------------------------
 

@@ -19,11 +19,8 @@ import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.syntax.discard
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -163,7 +160,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(pull.number.value, 13726L)
 
   test("pulls.create is never retried, because a repeat would open a second pull request"):
-    val backend = RecordingBackend(cycling(503, 201, PullRequestApiSuite.MergedBody))
+    val backend = RecordingBackend(flakyThen(201, PullRequestApiSuite.MergedBody))
     val command = orFail(CreatePullRequest.of("fix the quoting", PullRequestHead.branch(Topic), Base))
 
     onApi(backend): api =>
@@ -174,7 +171,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(backend.allInteractions.size, 1, "the POST was retried")
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
-    val backend = RecordingBackend(cycling(503, 200, PullRequestApiSuite.MergedBody))
+    val backend = RecordingBackend(flakyThen(200, PullRequestApiSuite.MergedBody))
 
     onApi(backend): api =>
       api.get(Handle, Name, Number).map: pull =>
@@ -193,7 +190,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(bodyOf(backend), """{"state":"closed"}""")
 
   test("pulls.edit is never retried either, because a partial update is not idempotent here"):
-    val backend = RecordingBackend(cycling(503, 201, PullRequestApiSuite.MergedBody))
+    val backend = RecordingBackend(flakyThen(201, PullRequestApiSuite.MergedBody))
 
     onApi(backend): api =>
       api.attempt
@@ -215,7 +212,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
 
   /** The most consequential assertion in the suite: a retried merge can merge commits the caller never approved. */
   test("pulls.merge is never retried, whatever the failure"):
-    val backend = RecordingBackend(cycling(503, 200, ""))
+    val backend = RecordingBackend(flakyThen(200, ""))
 
     onApi(backend): api =>
       api.attempt
@@ -337,13 +334,6 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: PullRequestApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(PullRequestApi(pipeline)))
-
-  /** Fails once, then succeeds — the shape every retry-eligibility test needs. */
-  private def cycling(first: Int, second: Int, body: String): BackendStub[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-      ResponseStub.adjust("", StatusCode(first)),
-      ResponseStub.adjust(body, StatusCode(second)),
-    )
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour. */
 object PullRequestApiSuite:

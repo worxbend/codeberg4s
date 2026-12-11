@@ -118,10 +118,11 @@ object PropertyBase:
   /** A character `Char.isControl` answers `true` for. */
   val controlCharacter: Gen[Char] = Gen.oneOf(ControlCharacters)
 
-  /** NUL, SOH and escape — control characters `String.trim` removes that are not whitespace, so a constructor that
-    * trims before it looks for a control character silently deletes them instead of rejecting the value.
+  /** NUL, SOH, escape, and the separators `U+001C` and `U+001F` — control characters `String.trim` removes that are not
+    * padding, so a constructor that trims before it looks for a control character silently deletes them instead of
+    * rejecting the value. The two separators are there because Java calls `U+001C`..`U+001F` whitespace.
     */
-  val hardControl: Gen[Char] = Gen.oneOf('\u0000', '\u0001', '\u001b')
+  val hardControl: Gen[Char] = Gen.oneOf('\u0000', '\u0001', '\u001b', '\u001c', '\u001f')
 
   private val hostileCharacter: Gen[Char] =
     Gen.frequency(

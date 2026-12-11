@@ -104,6 +104,14 @@ final class SttpHttpPortSuite extends FunSuite:
         "https://forge.example/api/v1/repos/ow%20ner/re%2Fpo/issues?state=open&q=a+b%26c&page=2",
       )
 
+  test("a plus sign in a query value is percent-encoded, so the server does not read it as a space"):
+    val backend = recording(respondingOk)
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+
+    send(port, awkwardRequest.copy(query = List("q" -> "c++ a=b"))).map: _ =>
+      val uri = sent(backend).uri.toString
+      assert(uri.endsWith("?q=c%2B%2B+a%3Db"), uri)
+
   test("the method is taken from the domain request"):
     val backend = recording(respondingOk)
     val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)

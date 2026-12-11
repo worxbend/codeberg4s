@@ -79,7 +79,9 @@ final class TransportLocalHttpRegressionSuite extends FunSuite:
       withServer(exchange => respond(exchange, 500, "application/json", encoding, wire, true)): server =>
         withBackend: backend =>
           val result = send(server, backend, 128L)
-          assert(result.isLeft, s"malformed compressed body was accepted: $result")
+          result match
+            case Left(TransportFailure(_: TransportCause.ConnectionFailed)) => ()
+            case other => fail(s"malformed compressed body was not a connection failure: $other")
 
   test("early EOF with misleading Content-Length fails rather than returning a partial body"):
     // A raw socket guarantees physical EOF; HttpServer's fixed-length writer
@@ -109,7 +111,9 @@ final class TransportLocalHttpRegressionSuite extends FunSuite:
           BaseUri.from(s"http://127.0.0.1:${listener.getLocalPort}/api/v1").fold(error => fail(error.toString), identity)
         val config = CodebergConfig(Auth.Anonymous).copy(baseUri = uri, readTimeout = 5.seconds)
         val result = Await.result(SttpHttpPort(backend, config, idle).send(request(), "redacted", 256L), 8.seconds)
-        assert(result.isLeft, s"partial fixed-length body was accepted: $result")
+        result match
+          case Left(TransportFailure(_: TransportCause.ConnectionFailed)) => ()
+          case other => fail(s"partial fixed-length body was not a connection failure: $other")
       peer.get(5L, TimeUnit.SECONDS)
     finally
       listener.close()

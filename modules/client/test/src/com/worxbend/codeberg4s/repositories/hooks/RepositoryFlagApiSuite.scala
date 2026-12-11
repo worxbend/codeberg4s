@@ -107,12 +107,7 @@ final class RepositoryFlagApiSuite extends FunSuite with HookStubs:
         typed  <- api.attempt.add(Handle, Name, Featured)
       yield
         assertRailsAgree(raised, typed)
-        assertEquals(summary(materialise(typed))._1, RepositoryFlagApi.AddOperation)
-
-  private def materialise[A](result: Either[CodebergError, A]): CodebergError =
-    result match
-      case Left(error) => error
-      case Right(_)    => fail("expected a failure")
+        assertEquals(operationOf(typed), RepositoryFlagApi.AddOperation)
 
   private def onApi[A](backend: Backend[Future])(use: RepositoryFlagApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryFlagApi(pipeline)))

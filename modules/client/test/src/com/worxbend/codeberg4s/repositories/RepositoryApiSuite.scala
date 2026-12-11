@@ -1,28 +1,22 @@
 package com.worxbend.codeberg4s.repositories
 
-import com.worxbend.codeberg4s.BaseUri
+import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergClient
 import com.worxbend.codeberg4s.CodebergConfig
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
-import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
 /** The repository endpoints end to end over a `BackendStub`: nothing here opens a socket.
@@ -31,15 +25,11 @@ import scala.concurrent.Future
   * the same failure. Decoding itself is `modules/codec`'s business and is asserted there against the golden captures,
   * so the bodies below are small and hand-written.
   */
-final class RepositoryApiSuite extends FunSuite:
-
-  private given ExecutionContext = munitExecutionContext
+final class RepositoryApiSuite extends FunSuite with ClientSuiteHarness:
 
   private val Handle: Owner = orFail(Owner.from("forgejo"))
 
   private val Name: RepoName = orFail(RepoName.from("forgejo"))
-
-  private val Instance: BaseUri = orFail(BaseUri.from("https://forge.example/api/v1"))
 
   private val FirstPage: PageParams = PageParams.First
 
@@ -215,42 +205,28 @@ final class RepositoryApiSuite extends FunSuite:
       for
         raised <- client.repos.getRelease(Handle, Name, id).failed
         typed  <- client.repos.attempt.getRelease(Handle, Name, id)
-      yield assertRailsAgree(raised, typed, RepositoryApi.GetReleaseOperation)
+      yield assertRailsAgreeOn(raised, typed, RepositoryApi.GetReleaseOperation)
 
   test("a 422 on search reaches both rails as the very same Api failure"):
     onStub(responding(422, RepositoryApiSuite.InvalidQueryBody, Nil)): client =>
       for
         raised <- client.repos.search(Keyword, FirstPage).failed
         typed  <- client.repos.attempt.search(Keyword, FirstPage)
-      yield assertRailsAgree(raised, typed, RepositoryApi.SearchOperation)
+      yield assertRailsAgreeOn(raised, typed, RepositoryApi.SearchOperation)
 
   test("a failing listing carries its own operation id, so alerts can tell the endpoints apart"):
     onStub(responding(404, RepositoryApiSuite.NotFoundBody, Nil)): client =>
       client.repos.attempt.commits(Handle, Name, FirstPage).map: result =>
-        assertEquals(operationOf(result), Some(RepositoryApi.ListCommitsOperation))
+        assertEquals(operationOf(result), RepositoryApi.ListCommitsOperation)
 
   // --- assertions -----------------------------------------------------------
 
-  private def assertRailsAgree[A](raised: Throwable, typed: Either[CodebergError, A], operation: String): Unit =
-    (raised, typed) match
-      case (CodebergException(convenience), Left(materialised)) =>
-        assertEquals(summary(materialised), summary(convenience))
-        assertEquals(summary(materialised)._1, operation)
-      case (convenience, materialised)                          =>
-        fail(s"the rails disagreed: $convenience versus $materialised")
-
-  private def summary(error: CodebergError): (String, Int, Option[String]) =
-    error match
-      case CodebergError.Api(ctx, status, body, _) => (ctx.operation, status, body.message)
-      case other                                   => fail(s"expected an Api failure, got ${other.describe}")
-
-  private def operationOf[A](result: Either[CodebergError, A]): Option[String] =
-    result.swap.toOption.map(error => summary(error)._1)
+  /** Both rails report the same failure, and it names `operation`. */
+  private def assertRailsAgreeOn[A](raised: Throwable, typed: Either[CodebergError, A], operation: String): Unit =
+    assertRailsAgree(raised, typed)
+    assertEquals(operationOf(typed), operation)
 
   // --- fixtures -------------------------------------------------------------
-
-  private def responding(status: Int, body: String, headers: List[Header]): BackendStub[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespond(ResponseStub.adjust(body, StatusCode(status), headers))
 
   /** Runs `call` against a recording backend and hands the dialled URI to `check`. */
   private def dialling[A](body: String)(call: CodebergClient => Future[A])(
@@ -259,11 +235,6 @@ final class RepositoryApiSuite extends FunSuite:
     val backend = RecordingBackend(responding(200, body, Nil))
 
     onStub(backend)(client => call(client).map(_ => check(dialled(backend))))
-
-  private def dialled(backend: RecordingBackend): String =
-    backend.allInteractions.headOption match
-      case Some((request, _)) => request.uri.toString
-      case None               => fail("no request reached the backend")
 
   private def onStub[A](backend: Backend[Future])(use: CodebergClient => Future[A]): Future[A] =
     val client = CodebergClient.usingBackend(
@@ -274,11 +245,6 @@ final class RepositoryApiSuite extends FunSuite:
     use(client).transform: outcome =>
       client.close()
       outcome
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour. */
 object RepositoryApiSuite:

@@ -70,8 +70,8 @@ import java.util.Locale
   *
   * The opaque types are all distinct, so nothing can hold a heterogeneous list of them; what the properties below
   * actually need is the `String => Either[ValidationError, String]` each smart constructor induces, plus the promise
-  * the accepted value makes. Erasing to that is what lets twenty types share seven properties instead of each growing
-  * its own copy.
+  * the accepted value makes. Erasing to that is what lets every string identifier in the tables below share seven
+  * properties instead of each growing its own copy.
   *
   * @param name
   *   the type's own name, so a counterexample says which constructor broke

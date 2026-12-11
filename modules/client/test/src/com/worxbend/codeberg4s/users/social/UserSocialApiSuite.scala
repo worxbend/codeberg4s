@@ -113,8 +113,17 @@ final class UserSocialApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("a 403 from the follow check is still a failure, so an unreadable account is not a negative answer"):
     onApi(responding(403, UserSocialApiSuite.ForbiddenBody)): api =>
+      api.attempt.isFollowing(Target).map:
+        case Left(CodebergError.Api(_, 403, _, _)) => ()
+        case other                                 => fail(s"a 403 was not reported as a 403 failure: $other")
+
+  test("a 503 on the follow check is retried, and the 404 that follows still means no"):
+    val backend = RecordingBackend(flakyThen(404, UserSocialApiSuite.NotFoundBody))
+
+    onApi(backend): api =>
       api.attempt.isFollowing(Target).map: outcome =>
-        assert(outcome.isLeft, s"a 403 was reported as 'not following': $outcome")
+        assertEquals(outcome, Right(false))
+        assertEquals(attemptsOn(backend), 2, "the 503 on the follow check was not retried")
 
   test("the third-party follow check names both accounts in the path"):
     val backend = RecordingBackend(responding(204, ""))

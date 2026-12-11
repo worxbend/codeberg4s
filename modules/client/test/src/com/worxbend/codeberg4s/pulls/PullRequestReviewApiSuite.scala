@@ -9,10 +9,7 @@ import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.users.Username
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -20,9 +17,10 @@ import scala.concurrent.Future
 
 /** The review-and-reviewer half of [[PullRequestApi]] over a `BackendStub`: nothing here opens a socket.
   *
-  * `PullRequestReviewApiSuite` covers the eight operations this group started with. This one covers the eighteen added
-  * after them, and the subject is the same: which URI is dialled, which method and body are sent, which failures are
-  * retried, and that both rails report a failure identically.
+  * `PullRequestApiSuite` covers the eight operations [[PullRequestApi]] started with. This suite covers the operations
+  * added after them, plus the [[PullRequestReviewApi]] group reached as `pulls.reviews`. The subject is the same: which
+  * URI is dialled, which method and body are sent, which failures are retried, and that both rails report a failure
+  * identically.
   */
 final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
 
@@ -127,7 +125,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertRailsAgree(raised, typed)
 
   test("pulls.merge.cancel deletes the scheduled merge and may be repeated"):
-    val backend = RecordingBackend(cycling(503, 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.cancelScheduledMerge(Handle, Name, Number).map: _ =>
@@ -148,7 +146,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
 
   /** A retried rebase would rewrite the branch a second time, off a base that may have moved in between. */
   test("pulls.update is never retried, because it rewrites a branch"):
-    val backend = RecordingBackend(cycling(503, 200, ""))
+    val backend = RecordingBackend(flakyThen(200, ""))
 
     onApi(backend): api =>
       api.attempt
@@ -170,7 +168,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(reviews.map(_.state), Vector(Some(ReviewState.Approved)))
 
   test("pulls.reviewRequests.create is never retried, because it creates rows and re-notifies"):
-    val backend = RecordingBackend(cycling(503, 201, PullRequestReviewApiSuite.ReviewListBody))
+    val backend = RecordingBackend(flakyThen(201, PullRequestReviewApiSuite.ReviewListBody))
 
     onApi(backend): api =>
       api.reviews.attempt
@@ -189,7 +187,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(bodyOf(backend), """{"reviewers":["mfenniak"]}""")
 
   test("withdrawing a request may be repeated, because the body names exactly who is to be removed"):
-    val backend = RecordingBackend(cycling(503, 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.reviews
@@ -218,7 +216,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(review.id.value, 1654076L)
 
   test("pulls.reviews.create is never retried, because a repeat leaves two reviews"):
-    val backend = RecordingBackend(cycling(503, 200, PullRequestReviewApiSuite.ReviewBody))
+    val backend = RecordingBackend(flakyThen(200, PullRequestReviewApiSuite.ReviewBody))
 
     onApi(backend): api =>
       api.reviews.attempt
@@ -247,7 +245,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(bodyOf(backend), """{"event":"APPROVED","body":"ship it"}""")
 
   test("pulls.reviews.submit is never retried, because a pending review is consumed by being submitted"):
-    val backend = RecordingBackend(cycling(503, 200, PullRequestReviewApiSuite.ReviewBody))
+    val backend = RecordingBackend(flakyThen(200, PullRequestReviewApiSuite.ReviewBody))
 
     onApi(backend): api =>
       api.reviews.attempt
@@ -255,7 +253,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         .map(_ => assertEquals(backend.allInteractions.size, 1, "the submission was sent twice"))
 
   test("pulls.reviews.delete removes the review and may be repeated, because ids are never reused"):
-    val backend = RecordingBackend(cycling(503, 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.reviews.delete(Handle, Name, Number, Reviewed).map: _ =>
@@ -275,7 +273,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(bodyOf(backend), """{"message":"superseded"}""")
 
   test("pulls.reviews.dismiss is never retried, because every call writes a timeline comment and notifies"):
-    val backend = RecordingBackend(cycling(503, 200, PullRequestReviewApiSuite.ReviewBody))
+    val backend = RecordingBackend(flakyThen(200, PullRequestReviewApiSuite.ReviewBody))
 
     onApi(backend): api =>
       api.reviews.attempt
@@ -306,7 +304,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(comments.flatMap(_.path), Vector("modules/git/hook_generate.go"))
 
   test("pulls.reviews.comments.create posts one remark and is never retried"):
-    val backend = RecordingBackend(cycling(503, 200, PullRequestReviewApiSuite.CommentBody))
+    val backend = RecordingBackend(flakyThen(200, PullRequestReviewApiSuite.CommentBody))
     val remark  = orFail(NewReviewComment.onNewLine("modules/git/hook_generate.go", 42L, "still wrong"))
 
     onApi(backend): api =>
@@ -339,7 +337,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         .map(_ => assertEquals(pathOf(backend), s"$Endpoint/13726/reviews/1654076/comments/918273"))
 
   test("pulls.reviews.comments.delete removes one remark and may be repeated"):
-    val backend = RecordingBackend(cycling(503, 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.reviews.comments.deleteComment(Handle, Name, Number, Reviewed, CommentId).map: _ =>
@@ -384,13 +382,6 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: PullRequestApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(PullRequestApi(pipeline)))
-
-  /** Fails once, then succeeds — the shape every retry-eligibility test needs. */
-  private def cycling(first: Int, second: Int, body: String): BackendStub[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-      ResponseStub.adjust("", StatusCode(first)),
-      ResponseStub.adjust(body, StatusCode(second)),
-    )
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour.
   *

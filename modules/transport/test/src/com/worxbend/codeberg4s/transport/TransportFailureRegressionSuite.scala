@@ -136,7 +136,8 @@ final class TransportFailureRegressionSuite extends FunSuite:
           closes.incrementAndGet().discard
           delegate.close()
       val result   = Await.result(SttpHttpPort(backend, config, idle).send(request, "redacted", 64L), 3.seconds)
-      assertEquals(result.isLeft, failSend)
+      if failSend then assertEquals(result, Left(TransportFailure(TransportCause.ConnectionFailed("synthetic I/O"))))
+      else assertEquals(result.map(_.status), Right(200))
       assertEquals(closes.get(), 0, "transport closed a caller-owned backend")
       Await.result(backend.close(), 3.seconds)
       assertEquals(closes.get(), 1)

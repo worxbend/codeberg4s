@@ -10,10 +10,7 @@ import com.worxbend.codeberg4s.repositories.TagName
 
 import sttp.client4.Backend
 import sttp.client4.MultipartBody
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -62,7 +59,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(release.id.value, 11189746L)
 
   test("repos.releases.create is never retried, because a repeat can move a tag as well as publish twice"):
-    val backend = RecordingBackend(flaky(201, RepositoryPublishingApiSuite.ReleaseBody))
+    val backend = RecordingBackend(flakyThen(201, RepositoryPublishingApiSuite.ReleaseBody))
 
     onApi(backend): api =>
       api.attempt
@@ -81,7 +78,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(release.tagName.value, "v16.0.2")
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
-    val backend = RecordingBackend(flaky(200, RepositoryPublishingApiSuite.ReleaseBody))
+    val backend = RecordingBackend(flakyThen(200, RepositoryPublishingApiSuite.ReleaseBody))
 
     onApi(backend): api =>
       api.latestRelease(Handle, Name).map: release =>
@@ -110,7 +107,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
           assertEquals(bodyOf(backend), """{"draft":false}""")
 
   test("repos.releases.edit is never retried, because a partial update is not idempotent here"):
-    val backend = RecordingBackend(flaky(200, RepositoryPublishingApiSuite.ReleaseBody))
+    val backend = RecordingBackend(flakyThen(200, RepositoryPublishingApiSuite.ReleaseBody))
 
     onApi(backend): api =>
       api.attempt
@@ -126,7 +123,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(pathOf(backend), s"$Base/releases/11189746")
 
   test("repos.releases.delete is never retried, so a 503 is reported rather than repeated"):
-    val backend = RecordingBackend(flaky(204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.attempt
@@ -192,7 +189,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         .map(_ => assertEquals(queryOf(backend), List("name" -> "forgejo-16.0.2-linux-amd64")))
 
   test("repos.releases.assets.upload is never retried, because a repeat attaches the file twice"):
-    val backend = RecordingBackend(flaky(201, RepositoryPublishingApiSuite.AssetBody))
+    val backend = RecordingBackend(flakyThen(201, RepositoryPublishingApiSuite.AssetBody))
     val upload  = orFail(UploadAsset.of("checksums.txt", RepositoryPublishingApiSuite.Bytes))
 
     onApi(backend): api =>
@@ -253,7 +250,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(found.commitSha.value, "5f7e2e5c003c066a865ea483e42809fa87d85eae")
 
   test("repos.tags.delete is never retried, because CI recreates tag names"):
-    val backend = RecordingBackend(flaky(204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.attempt
@@ -284,7 +281,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
       )
 
   test("repos.topics.replace is retried, because it re-states a value rather than destroying a resource"):
-    val backend = RecordingBackend(flaky(204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.replaceTopics(Handle, Name, Vector(Forge)).map: _ =>
@@ -300,7 +297,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(bodyOf(backend), "")
 
   test("repos.topics.add is retried, because asserting set membership twice asserts the same thing"):
-    val backend = RecordingBackend(flaky(204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api
@@ -308,7 +305,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         .map(_ => assertEquals(backend.allInteractions.size, 2, "the add was not retried"))
 
   test("repos.topics.remove DELETEs the topic and is retried, unlike every other delete in this group"):
-    val backend = RecordingBackend(flaky(204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.removeTopic(Handle, Name, Forge).map: _ =>
@@ -344,7 +341,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(repository.owner.login.value, "forgejo")
 
   test("repos.generate is never retried, because a repeat creates a second repository"):
-    val backend = RecordingBackend(flaky(201, RepositoryPublishingApiSuite.RepositoryBody))
+    val backend = RecordingBackend(flakyThen(201, RepositoryPublishingApiSuite.RepositoryBody))
 
     onApi(backend): api =>
       api.attempt
@@ -411,15 +408,6 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: RepositoryPublishingApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryPublishingApi(pipeline)))
-
-  /** A backend that fails once with a retryable status and then succeeds, so a retry is visible as a second interaction
-    * and its absence as a `Left`.
-    */
-  private def flaky(status: Int, body: String): BackendStub[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-      ResponseStub.adjust("", StatusCode(503)),
-      ResponseStub.adjust(body, StatusCode(status)),
-    )
 
   /** The multipart parts of the recorded request, as `(field name, file name)`. */
   private def partsOf(backend: RecordingBackend): List[(String, Option[String])] =

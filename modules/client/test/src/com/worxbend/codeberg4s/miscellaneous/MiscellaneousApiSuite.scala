@@ -6,10 +6,7 @@ import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.codec.Json
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -93,10 +90,7 @@ final class MiscellaneousApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("rendering is retried after a 503 even though it is a POST, because it changes nothing"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(MiscellaneousApiSuite.RenderedHtml, StatusCode(200)),
-      )
+      flakyThen(200, MiscellaneousApiSuite.RenderedHtml)
     )
 
     onApi(backend): api =>
@@ -267,10 +261,7 @@ final class MiscellaneousApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("rendering markup is retried after a 503 too, because it is as free of consequence as markdown is"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(MiscellaneousApiSuite.RenderedHtml, StatusCode(200)),
-      )
+      flakyThen(200, MiscellaneousApiSuite.RenderedHtml)
     )
 
     onApi(backend): api =>

@@ -65,7 +65,7 @@ final class RepositoryIssueConfigApiSuite extends FunSuite with HookStubs:
         typed  <- api.attempt.get(Handle, Name)
       yield
         assertRailsAgree(raised, typed)
-        assertEquals(summary(materialise(typed))._1, RepositoryIssueConfigApi.GetOperation)
+        assertEquals(operationOf(typed), RepositoryIssueConfigApi.GetOperation)
 
   test("a 404 on the template listing reaches both rails identically too"):
     onApi(responding(404, HookStubs.NotFoundBody)): api =>
@@ -79,11 +79,6 @@ final class RepositoryIssueConfigApiSuite extends FunSuite with HookStubs:
       api.attempt.templates(Handle, Name).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].file_name")
         case other                                             => fail(s"expected a decoding failure, got $other")
-
-  private def materialise[A](result: Either[CodebergError, A]): CodebergError =
-    result match
-      case Left(error) => error
-      case Right(_)    => fail("expected a failure")
 
   private def onApi[A](backend: Backend[Future])(use: RepositoryIssueConfigApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryIssueConfigApi(pipeline)))

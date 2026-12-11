@@ -94,7 +94,7 @@ final class TransportStreamRegressionSuite extends FunSuite:
     val backend = HttpClientFutureBackend.usingClient(AcquiringClient(wire, 500, "identity"))
     try
       val result = Await.result(SttpHttpPort(backend, config, idle).send(request, "redacted", 8192L), 3.seconds)
-      assert(result.isLeft, s"read failure was accepted: $result")
+      assertEquals(result, Left(TransportFailure(TransportCause.ConnectionFailed("synthetic read failure"))))
       assert(wire.closed.get(), "body remained open after reader failed")
     finally Await.result(backend.close(), 3.seconds)
 

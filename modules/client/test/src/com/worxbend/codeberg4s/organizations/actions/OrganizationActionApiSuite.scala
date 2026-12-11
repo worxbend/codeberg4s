@@ -18,11 +18,8 @@ import com.worxbend.codeberg4s.repositories.actions.UpdateVariable
 import com.worxbend.codeberg4s.repositories.actions.VariableName
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -85,7 +82,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("orgs.actions.runners.register POSTs the option body and is never repeated"):
     val backend = RecordingBackend(
-      cycling(503, "", 201, OrganizationActionApiSuite.RegisteredBody)
+      flakyThen(201, OrganizationActionApiSuite.RegisteredBody)
     )
 
     onApi(backend): api =>
@@ -104,7 +101,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(registered.token.toString, "***")
 
   test("orgs.actions.runners.delete is repeated, because a runner id is never reused"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.deleteRunner(Org, Runner).map: _ =>
@@ -141,7 +138,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(page.items.map(_.name.value), Vector("DEPLOY_KEY"))
 
   test("orgs.actions.secrets.set PUTs the material under 'data' and is repeated, because it sets a stated value"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.setSecret(Org, Secret, orFail(SecretValue.from("s3cr3t"))).map: _ =>
@@ -151,7 +148,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(backend.allInteractions.size, 2, "the 503 was not retried")
 
   test("orgs.actions.secrets.delete is NOT repeated, unlike the repository call of the same name"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.attempt.deleteSecret(Org, Secret).map: outcome =>
@@ -180,7 +177,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(variable.name.value, "ENVIRONMENT")
 
   test("orgs.actions.variables.create POSTs only the value and is never repeated"):
-    val backend = RecordingBackend(cycling(503, "", 201, ""))
+    val backend = RecordingBackend(flakyThen(201, ""))
 
     onApi(backend): api =>
       api.attempt.createVariable(Org, Variable, CreateVariable.of("staging")).map: outcome =>
@@ -191,7 +188,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assert(outcome.isLeft, "the 503 should have reached the caller")
 
   test("orgs.actions.variables.update without a rename is repeated"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.updateVariable(Org, Variable, UpdateVariable.of("production")).map: _ =>
@@ -200,7 +197,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(backend.allInteractions.size, 2, "the 503 was not retried")
 
   test("orgs.actions.variables.update carrying a rename is not repeated, because the old name stops existing"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       val command = UpdateVariable.of("production").movedTo(orFail(VariableName.from("STAGE")))
@@ -211,7 +208,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assert(outcome.isLeft, "the 503 should have reached the caller")
 
   test("orgs.actions.variables.delete is NOT repeated, for the reason the secret delete is not"):
-    val backend = RecordingBackend(cycling(503, "", 204, ""))
+    val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
       api.attempt.deleteVariable(Org, Variable).map: outcome =>
@@ -233,11 +230,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
       for
         raised <- api.secrets(Org, window(1, 30)).failed
         typed  <- api.attempt.secrets(Org, window(1, 30))
-      yield (raised, typed) match
-        case (CodebergException(convenience), Left(materialised)) =>
-          assertEquals(summary(materialised), summary(convenience))
-        case (convenience, materialised)                          =>
-          fail(s"the rails disagreed: $convenience versus $materialised")
+      yield assertRailsAgree(raised, typed)
 
   test("a 400 on a rejected secret name reaches both rails as the same Api failure"):
     onApi(responding(400, OrganizationActionApiSuite.BadRequestBody)): api =>
@@ -246,12 +239,9 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
       for
         raised <- api.setSecret(Org, Secret, value).failed
         typed  <- api.attempt.setSecret(Org, Secret, value)
-      yield (raised, typed) match
-        case (CodebergException(convenience), Left(materialised)) =>
-          assertEquals(summary(materialised), summary(convenience))
-          assertEquals(summary(materialised)._2, 400)
-        case (convenience, materialised)                          =>
-          fail(s"the rails disagreed: $convenience versus $materialised")
+      yield
+        assertRailsAgree(raised, typed)
+        assertEquals(typed.swap.map(summary(_)._2), Right(400))
 
   test("a 200 whose variable payload names nothing becomes DecodingFailed, never an exception"):
     onApi(responding(200, """{"data": "staging"}""")): api =>
@@ -270,13 +260,6 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: OrganizationActionApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(OrganizationActionApi(pipeline)))
-
-  /** A backend that answers the first pair once and the second from then on — how a retry is made observable. */
-  private def cycling(firstStatus: Int, firstBody: String, thenStatus: Int, thenBody: String): BackendStub[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-      ResponseStub.adjust(firstBody, StatusCode(firstStatus)),
-      ResponseStub.adjust(thenBody, StatusCode(thenStatus)),
-    )
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour.
   *

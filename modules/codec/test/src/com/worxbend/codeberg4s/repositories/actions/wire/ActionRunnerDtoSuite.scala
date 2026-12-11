@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.repositories.actions.wire
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.actions.ActionRunner
 import com.worxbend.codeberg4s.repositories.actions.RegisteredRunner
 import com.worxbend.codeberg4s.repositories.actions.RunnerRegistrationToken
@@ -81,8 +82,11 @@ final class ActionRunnerDtoSuite extends FunSuite:
   test("a registration result without a token is a failure, not a runner nobody can start"):
     assertEquals(registeredFailure("""{"id":37,"uuid":"abc"}"""), Some("$.token"))
 
-  test("a registration result with a blank token is rejected at the token's own path"):
-    assertEquals(registeredFailure("""{"token":"   "}"""), Some("$.token"))
+  test("a registration token the domain rejects is reported at $.token without echoing it"):
+    val problem = registeredProblem("""{"token":"\u0001QWERTY123"}""")
+
+    assertEquals(problem.path.render, "$.token")
+    assert(!problem.message.contains("QWERTY123"), s"the rejected token reached the failure: ${problem.message}")
 
   test("a registration result without an id is still usable, because the token is the point"):
     assertEquals(registered("""{"token":"QWERTY123"}""").id, None)
@@ -107,6 +111,11 @@ final class ActionRunnerDtoSuite extends FunSuite:
 
   private def registeredFailure(body: String): Option[String] =
     decodeRegistered(body).toDomain.swap.toOption.map(_.path.render)
+
+  private def registeredProblem(body: String): DecodeFailure =
+    decodeRegistered(body).toDomain match
+      case Left(problem) => problem
+      case Right(value)  => fail(s"expected the conversion to fail, got $value")
 
   private def decodeRegistered(body: String): RegisteredRunnerDto =
     Json.decode[RegisteredRunnerDto](body) match

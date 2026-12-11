@@ -33,10 +33,12 @@ final class HookRequestSuite extends FunSuite:
       """{"type":"forgejo","config":{"content_type":"json","url":"https://ci.example/hook"},"active":false}""",
     )
 
-  test("a create body emits events only when the caller subscribed to some"):
-    val body = HookOptionDto.renderCreate(create.subscribingTo(HookEvent.Push, HookEvent.Release))
-
-    assert(body.contains("""{"events":["push","release"]""".stripPrefix("{")), body)
+  test("a create body puts events and the branch filter at the top level, after config"):
+    assertEquals(
+      HookOptionDto.renderCreate(create.subscribingTo(HookEvent.Push, HookEvent.Release).filteringBranches("main")),
+      """{"type":"forgejo","config":{"content_type":"json","url":"https://ci.example/hook"},""" +
+        """"events":["push","release"],"branch_filter":"main","active":false}""",
+    )
 
   test("a create body puts the signing secret inside config, where Forgejo reads it from"):
     val body = HookOptionDto.renderCreate(create.signedWith(secret("hunter2")))

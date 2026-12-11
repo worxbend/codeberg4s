@@ -1,6 +1,10 @@
 package com.worxbend.codeberg4s
 
+import munit.Assertions
 import munit.FunSuite
+
+import scala.io.Source
+import scala.util.Using
 
 import java.lang.reflect.Modifier
 
@@ -13,7 +17,8 @@ import java.lang.reflect.Modifier
   *
   * Nothing in the compiler enforces any of that, and the split into per-concern rails already shipped one mistake of
   * exactly this kind — repository Actions ids that were not scoped under `repos.actions`, found by reading the diff
-  * rather than by a failing test. The three checks below are that missing test:
+  * rather than by a failing test. The checks below are that missing test. A first guard asserts that every rail
+  * declares at least one id, so none of the others can pass vacuously; then
   *
   *   - the ids are '''unique''' across all rails, so two endpoints cannot share a bucket,
   *   - each id is a '''dotted lowerCamel path''' such as `repos.actions.runs.list`, so the shape stays greppable,
@@ -22,19 +27,23 @@ import java.lang.reflect.Modifier
   * The root table is the load-bearing part, and it is written out by hand on purpose. Inferring the expected prefix
   * from the constants themselves would make a copy-pasted wrong scope agree with itself and pass — which is precisely
   * how the Actions mistake stayed invisible. Writing the root down means a rail's scope changes only when someone edits
-  * this table and says why. A fourth test keeps the table honest by asserting its keys are exactly the rails reachable
+  * this table and says why. Another test keeps the table honest by asserting its keys are exactly the rails reachable
   * from [[CodebergClient]], so a newly added group cannot skip the check by simply not being listed.
+  *
+  * The shape checks cannot see a rename that stays well-formed and in scope — `"repos.get"` becoming `"repos.fetch"`
+  * passes all of them. The last test therefore pins every id's value against `operation-ids.txt` in the test resources,
+  * so changing one takes a deliberate edit to that golden file.
   */
 final class OperationIdSuite extends FunSuite:
 
   import OperationIdSuite.*
 
   test("every rail declares at least one operation id, so the checks cannot pass vacuously"):
-    val silent = reachableApis.filter(rail => operationIds(rail).isEmpty).map(_.getName).toList.sorted
+    val silent = ApiSurface.reachableApis.filter(rail => operationIds(rail).isEmpty).map(_.getName).toList.sorted
     assertEquals(silent, List.empty[String], "rails whose companion declares no …Operation constant")
 
   test("no two rails declare the same operation id"):
-    val owners     = reachableApis.toList
+    val owners     = ApiSurface.reachableApis.toList
       .flatMap(rail => operationIds(rail).map((constant, id) => id -> s"${rail.getName}.$constant"))
       .groupMap((id, _) => id)((_, declaration) => declaration)
     val collisions = owners.toList
@@ -47,7 +56,7 @@ final class OperationIdSuite extends FunSuite:
   test("every operation id is a dotted lowerCamel path"):
     val malformed =
       for
-        rail           <- reachableApis.toList
+        rail           <- ApiSurface.reachableApis.toList
         (constant, id) <- operationIds(rail)
         if !IdShape.matches(id)
       yield s"${rail.getName}.$constant = \"$id\""
@@ -57,7 +66,7 @@ final class OperationIdSuite extends FunSuite:
   test("every operation id sits under a root declared for its rail"):
     val misscoped =
       for
-        rail           <- reachableApis.toList
+        rail           <- ApiSurface.reachableApis.toList
         roots          <- Roots.get(rail.getName).toList
         (constant, id) <- operationIds(rail)
         if !roots.exists(root => id == root || id.startsWith(s"$root."))
@@ -66,7 +75,7 @@ final class OperationIdSuite extends FunSuite:
     assertEquals(misscoped.sorted, List.empty[String], "operation ids scoped outside their rail's roots")
 
   test("the root table names exactly the rails reachable from CodebergClient"):
-    val reachable = reachableApis.map(_.getName)
+    val reachable = ApiSurface.reachableApis.map(_.getName)
     assertEquals(
       (reachable -- Roots.keySet).toList.sorted,
       List.empty[String],
@@ -78,10 +87,34 @@ final class OperationIdSuite extends FunSuite:
       "root table entries no CodebergClient accessor reaches",
     )
 
+  test("every operation id matches the golden file"):
+    val rendered =
+      for
+        rail           <- ApiSurface.reachableApis.toList
+        (constant, id) <- operationIds(rail)
+      yield s"${rail.getName}.$constant = $id"
+
+    assertEquals(
+      rendered.sorted,
+      goldenIds,
+      s"operation ids differ from $GoldenFile. An id is what callers' logs, metrics and dashboards group on, so " +
+        "changing, adding or removing one breaks their telemetry. Make the change deliberately, record it in " +
+        s"CHANGELOG.md, and update modules/client/test/resources$GoldenFile to match.",
+    )
+
 object OperationIdSuite:
 
   /** The shape every id must have: dotted segments, each starting lowercase, at least two of them. */
   private val IdShape = "[a-z][a-zA-Z]*(\\.[a-z][a-zA-Z]*)+".r
+
+  /** The classpath resource that pins every id, one sorted `<rail class>.<ConstantName> = <id>` line per constant. */
+  private val GoldenFile = "/operation-ids.txt"
+
+  /** The lines of [[GoldenFile]], failing the test rather than comparing against nothing when it is missing. */
+  private def goldenIds: List[String] =
+    Option(classOf[OperationIdSuite].getResourceAsStream(GoldenFile)) match
+      case Some(stream) => Using.resource(Source.fromInputStream(stream, "UTF-8"))(_.getLines().toList)
+      case None         => Assertions.fail(s"missing golden file: $GoldenFile")
 
   /** The id roots each rail is allowed to use, written out by hand so a mis-scoped id cannot agree with itself.
     *
@@ -178,24 +211,3 @@ object OperationIdSuite:
       .filter(_.getParameterCount == 0)
       .filter(_.getReturnType == classOf[String])
       .map(method => method.getName -> method.invoke(module).asInstanceOf[String])
-
-  /** Every API class reachable from [[CodebergClient]] through public accessors returning `*Api` types.
-    *
-    * Sub-APIs such as `client.issues.comments` are found transitively, so a newly added group appears here — and so
-    * fails the root-table test — before anyone remembers to register it.
-    */
-  private def reachableApis: Set[Class[?]] =
-    def apiAccessors(cls: Class[?]): Set[Class[?]] =
-      cls.getDeclaredMethods.toSet
-        .filterNot(_.isSynthetic)
-        .filter(method => Modifier.isPublic(method.getModifiers))
-        .map(_.getReturnType)
-        .filter(returned => returned.getName.startsWith("com.worxbend.codeberg4s"))
-        .filter(_.getSimpleName.endsWith("Api"))
-
-    @scala.annotation.tailrec
-    def walk(frontier: Set[Class[?]], seen: Set[Class[?]]): Set[Class[?]] =
-      val discovered = frontier.flatMap(apiAccessors) -- seen
-      if discovered.isEmpty then seen else walk(discovered, seen ++ discovered)
-
-    walk(Set(classOf[CodebergClient]), Set.empty)

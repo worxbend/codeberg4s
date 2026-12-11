@@ -135,11 +135,12 @@ fix the code, or write the narrow `@nowarn` with its reason.
 
 ### Scalafix
 
-`.scalafix.conf` bans, repo-wide: `var`, `throw`, `null`, `return`, default
+`.scalafix.conf` bans, in every production module: `var`, `throw`, `null`, `return`, default
 arguments, `finalize`, `val` patterns, universal equality (`==` between
 unrelated types), `asInstanceOf`, `isInstanceOf`, XML literals, `println`, and
 `Option`'s unsafe accessor. `ExplicitResultTypes` requires an explicit result
-type on every public and protected member.
+type on every public and protected member. Test modules are not linted, because
+some suites throw or reflect on purpose.
 
 Two of those need a note:
 

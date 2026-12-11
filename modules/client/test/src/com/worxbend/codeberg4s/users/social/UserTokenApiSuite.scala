@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
+import com.worxbend.codeberg4s.ApiErrorBody
 import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
@@ -143,14 +144,15 @@ final class UserTokenApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(attemptsOn(backend), 1, "the POST was retried")
 
   test("a failed creation puts nothing token-shaped into the error a caller would log"):
-    onApi(responding(403, UserTokenApiSuite.ForbiddenBody)): api =>
+    onApi(responding(403, s"""{"message":"rejected ${UserTokenApiSuite.Material}"}""")): api =>
       api.attempt
         .create(Handle, orFail(CreateAccessToken.named("ci")))
         .map:
-          case Left(error) =>
+          case Left(error @ CodebergError.Api(_, 403, body, _)) =>
+            assertEquals(body, ApiErrorBody.Empty, "a withheld call must not keep the echoed body")
             assert(!error.describe.contains(UserTokenApiSuite.Material), s"a credential reached: ${error.describe}")
             assert(!error.toString.contains(UserTokenApiSuite.Material), "a credential reached the error's toString")
-          case Right(_)    => fail("expected a 403 to fail")
+          case other                                            => fail(s"expected a 403 API error, got $other")
 
   test("a creation whose payload carried a credential but no id fails without echoing the body"):
     onApi(responding(201, UserTokenApiSuite.CreatedWithoutIdBody)): api =>

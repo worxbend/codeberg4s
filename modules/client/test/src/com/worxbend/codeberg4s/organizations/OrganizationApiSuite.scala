@@ -9,11 +9,8 @@ import com.worxbend.codeberg4s.users.UserVisibility
 import com.worxbend.codeberg4s.users.Username
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -164,10 +161,7 @@ final class OrganizationApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("every operation here is a GET, so a 503 is retried rather than surfaced"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(OrganizationApiSuite.OrgBody, StatusCode(200)),
-      )
+      flakyThen(200, OrganizationApiSuite.OrgBody)
     )
 
     onApi(backend): api =>

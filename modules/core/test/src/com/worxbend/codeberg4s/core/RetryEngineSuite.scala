@@ -225,11 +225,12 @@ final class RetryEngineSuite extends FunSuite:
   test("eligibility AlwaysRetry repeats a mutating method the caller vouched for"):
     val timer    = FakeTimer(0L)
     val attempts = ListBuffer.empty[Int]
+    val last     = apiFailure(503)
 
     val result = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
-      .runWith("issues.create", HttpMethod.Post, RetryEligibility.AlwaysRetry)(outcomes(attempts, apiFailure(503)))
+      .runWith("issues.create", HttpMethod.Post, RetryEligibility.AlwaysRetry)(outcomes(attempts, last))
 
-    assert(result.isLeft)
+    assertEquals(result, Left(CodebergError.RetriesExhausted(context, 3, last)))
     assertEquals(attempts.toList, List(1, 2, 3))
 
   test("Retry-After replaces the computed backoff when the policy honours it"):

@@ -168,6 +168,7 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.dependencies.addBlock(Handle, Name, Number, Other).map: _ =>
         assertEquals(methodOf(backend), "POST")
+        assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/blocks")
         assertEquals(bodyOf(backend), """{"owner":"Codeberg","repo":"Community","index":4242}""")
 
   test("removing a block is a DELETE carrying the same body, and is retried"):
@@ -176,6 +177,7 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.dependencies.removeBlock(Handle, Name, Number, Other).map: _ =>
         assertEquals(methodOf(backend), "DELETE")
+        assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/blocks")
         assertEquals(bodyOf(backend), """{"owner":"Codeberg","repo":"Community","index":4242}""")
         assertEquals(backend.allInteractions.size, 2, "the 503 on a block removal was not retried")
 
@@ -192,6 +194,7 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
         "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/dependencies",
       )
       assertEquals(methodOf(added), "POST")
+      assertEquals(pathOf(added), "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/dependencies")
       assertEquals(bodyOf(added), """{"owner":"Codeberg","repo":"Community","index":4242}""")
 
   test("adding a dependency is never retried, because it is a POST"):
@@ -210,6 +213,8 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.dependencies.removeDependency(Handle, Name, Number, Other).map: _ =>
         assertEquals(methodOf(backend), "DELETE")
+        assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/dependencies")
+        assertEquals(bodyOf(backend), """{"owner":"Codeberg","repo":"Community","index":4242}""")
         assertEquals(backend.allInteractions.size, 2, "the 503 on a dependency removal was not retried")
 
   // --- timeline -------------------------------------------------------------

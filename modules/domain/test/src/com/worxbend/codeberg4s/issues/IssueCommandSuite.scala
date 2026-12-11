@@ -136,6 +136,14 @@ final class IssueCommandSuite extends FunSuite:
       )
     assertEquals(CreateComment.of("  LGTM\n").map(_.body), Right("LGTM"))
 
+  test("an information separator at either edge of a comment body is rejected, though Java calls it whitespace"):
+    Vector("\u001fbody", "body\u001f").foreach: body =>
+      assertEquals(
+        CreateComment.of(body).left.map(error => (error.field, error.message)),
+        Left(("body", "must not contain a control character")),
+      )
+    assertEquals(CreateComment.of("a\u001fb").map(_.body), Right("a\u001fb"))
+
   test("a control character inside a comment body is the caller's Markdown and is kept"):
     assertEquals(CreateComment.of("a\u001bb").map(_.body), Right("a\u001bb"))
     assertEquals(CreateComment.of("line one\nline two").map(_.body), Right("line one\nline two"))

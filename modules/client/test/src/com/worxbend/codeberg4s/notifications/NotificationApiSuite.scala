@@ -9,11 +9,8 @@ import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
@@ -229,10 +226,7 @@ final class NotificationApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("a mark-all-read is retried after a 503, because repeating it marks nothing twice"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust("", StatusCode(205)),
-      )
+      flakyThen(205, "")
     )
 
     onApi(backend): api =>
@@ -242,10 +236,7 @@ final class NotificationApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("a mark-thread-read PATCH is retried too, unlike every other PATCH in this library"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust("", StatusCode(205)),
-      )
+      flakyThen(205, "")
     )
 
     onApi(backend): api =>
@@ -255,10 +246,7 @@ final class NotificationApiSuite extends FunSuite with ClientSuiteHarness:
 
   test("a read is retried as well, so the eligibility difference is only about mutating calls"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(NotificationApiSuite.ThreadBody, StatusCode(200)),
-      )
+      flakyThen(200, NotificationApiSuite.ThreadBody)
     )
 
     onApi(backend): api =>

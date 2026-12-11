@@ -13,10 +13,7 @@ import sttp.capabilities.Effect
 import sttp.client4.Backend
 import sttp.client4.GenericRequest
 import sttp.client4.Response
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
-import sttp.model.StatusCode
 import sttp.monad.MonadError
 
 import munit.FunSuite
@@ -30,10 +27,12 @@ import scala.concurrent.duration.FiniteDuration
 import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.util.Failure
 import scala.util.Success
+import scala.util.Try
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The published façade, end to end, over a `BackendStub`: nothing in this suite opens a socket.
   *
@@ -90,10 +89,7 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
 
   test("a 503 is retried and the retry's payload is what the caller receives"):
     val backend = RecordingBackend(
-      BackendStub.asynchronousFuture.whenAnyRequest.thenRespondCyclic(
-        ResponseStub.adjust("", StatusCode(503)),
-        ResponseStub.adjust(CodebergClientSuite.RepositoryBody, StatusCode(200)),
-      )
+      flakyThen(200, CodebergClientSuite.RepositoryBody)
     )
 
     onClientWith(backend, configFor(Auth.Anonymous)): client =>
@@ -246,9 +242,12 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
 
   private def assertOutstandingSettles[A](call: CodebergClient => Future[A]): Unit =
     val pending = Promise[Nothing]()
+    val closes  = AtomicInteger()
     val backend = new Backend[Future]:
       override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] = pending.future
-      override def close(): Future[Unit]     = fail("the client must not close an injected backend")
+      override def close(): Future[Unit]                                                          =
+        closes.incrementAndGet().discard
+        Future.unit
       override def monad: MonadError[Future] = responding(200, CodebergClientSuite.VersionBody).monad
     val client  = CodebergClient.usingBackend(configFor(Auth.Anonymous), backend)(using ExecutionContext.parasitic)
     try
@@ -261,6 +260,7 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
     finally
       client.close()
       pending.tryFailure(CancellationException("test teardown")).discard
+    assertEquals(closes.get(), 0, "the client closed an injected backend")
 
   // --- fixtures -------------------------------------------------------------
 
@@ -276,7 +276,7 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
   ): Future[A] =
     val client = CodebergClient.usingBackend(config, backend)
 
-    use(client).transform: outcome =>
+    Try(use(client)).fold(Future.failed, identity).transform: outcome =>
       client.close()
       outcome
 

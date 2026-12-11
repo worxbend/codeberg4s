@@ -2,10 +2,6 @@ package com.worxbend.codeberg4s
 
 import munit.FunSuite
 
-import scala.concurrent.Future
-
-import java.lang.reflect.Modifier
-
 /** Enforces the listing-naming rule in `SCALA_CODE_STYLE.md` mechanically, so it cannot drift back.
   *
   * The rule, in one line: on an API group, `list` names the listing of the group's '''own''' resource, and a listing of
@@ -75,39 +71,20 @@ object ListingNamingSuite:
 
   /** The public operations of a class whose name is `list` followed by something — `list` itself does not qualify.
     *
-    * An operation is a public, non-synthetic method returning `Future`, the same definition [[AttemptParitySuite]]
-    * uses: the other public members of a rail are the `attempt` accessor and the sub-API accessors, which return API
-    * classes rather than futures.
+    * An operation is whatever [[ApiSurface.operations]] says it is, the same definition [[AttemptParitySuite]] uses.
     */
   private def listPrefixedOperations(cls: Class[?]): Set[String] =
-    cls.getDeclaredMethods.toSet
-      .filterNot(method => method.isSynthetic || method.isBridge)
-      .filterNot(_.getName.contains("$default$"))
-      .filter(method => Modifier.isPublic(method.getModifiers))
-      .filter(_.getReturnType == classOf[Future[?]])
-      .map(_.getName)
-      .filter(name => name.startsWith("list") && name.length > "list".length)
+    ApiSurface.operations(cls).map(_.getName).filter(name =>
+      name.startsWith("list") && name.length > "list".length
+    ).toSet
 
-  /** Every API class reachable from [[CodebergClient]], plus the `Attempt` mirror nested in each one's companion.
+  /** Every API class in [[ApiSurface.reachableApis]], plus the `Attempt` mirror nested in each one's companion.
     *
     * The mirrors are included on purpose: they are hand-written, so a rename applied to only one rail is exactly the
     * kind of half-finished change this suite should fail on.
     */
   private def reachableApis: Set[Class[?]] =
-    def apiAccessors(cls: Class[?]): Set[Class[?]] =
-      cls.getDeclaredMethods.toSet
-        .filterNot(_.isSynthetic)
-        .filter(method => Modifier.isPublic(method.getModifiers))
-        .map(_.getReturnType)
-        .filter(returned => returned.getName.startsWith("com.worxbend.codeberg4s"))
-        .filter(_.getSimpleName.endsWith("Api"))
-
-    @scala.annotation.tailrec
-    def walk(frontier: Set[Class[?]], seen: Set[Class[?]]): Set[Class[?]] =
-      val discovered = frontier.flatMap(apiAccessors) -- seen
-      if discovered.isEmpty then seen else walk(discovered, seen ++ discovered)
-
-    val rails = walk(Set(classOf[CodebergClient]), Set.empty)
+    val rails = ApiSurface.reachableApis
 
     rails ++ rails.flatMap: rail =>
       scala.util.Try(Class.forName(s"${rail.getName}$$Attempt", false, rail.getClassLoader)).toOption

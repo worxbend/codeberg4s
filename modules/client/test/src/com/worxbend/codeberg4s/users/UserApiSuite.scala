@@ -1,37 +1,21 @@
 package com.worxbend.codeberg4s.users
 
-import com.worxbend.codeberg4s.BaseUri
-import com.worxbend.codeberg4s.CodebergConfig
+import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.auth.Auth
-import com.worxbend.codeberg4s.client.FutureExec
-import com.worxbend.codeberg4s.client.FutureTimer
-import com.worxbend.codeberg4s.codec.ApiErrorBodyCodec
-import com.worxbend.codeberg4s.core.ApiPipeline
-import com.worxbend.codeberg4s.core.Exec
-import com.worxbend.codeberg4s.core.Telemetry
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
 import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.retry.Jitter
-import com.worxbend.codeberg4s.retry.RetryPolicy
-import com.worxbend.codeberg4s.transport.SttpHttpPort
 
 import sttp.client4.Backend
-import sttp.client4.testing.BackendStub
 import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
 import sttp.model.Header
-import sttp.model.StatusCode
 
 import munit.FunSuite
 
-import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.concurrent.duration.DurationInt
 
 /** [[UserApi]] end to end over a `BackendStub`: nothing in this suite opens a socket.
   *
@@ -39,13 +23,9 @@ import scala.concurrent.duration.DurationInt
   * reads its own metadata, and that both rails report the same failure. Field-level decoding is asserted in
   * `modules/codec` against the golden captures, so the bodies here are reduced to the keys these tests name.
   */
-final class UserApiSuite extends FunSuite:
-
-  private given ExecutionContext = munitExecutionContext
+final class UserApiSuite extends FunSuite with ClientSuiteHarness:
 
   private val Handle: Username = orFail(Username.from("earl-warren"))
-
-  private val Instance: BaseUri = orFail(BaseUri.from("https://forge.example/api/v1"))
 
   private val FirstPage: PageParams = PageParams(PageNumber.First, orFail(PageSize.from(3)))
 
@@ -98,7 +78,7 @@ final class UserApiSuite extends FunSuite:
   // --- paging ---------------------------------------------------------------
 
   test("a page reads its neighbours from the Link header and its total from x-total-count"):
-    onApi(respondingWith(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders)): users =>
+    onApi(responding(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders.toList)): users =>
       users.repositories(Handle, FirstPage).map: page =>
         assertEquals(page.totalCount, Some(25))
         assertEquals(page.nextPage.map(_.value), Some(2))
@@ -106,20 +86,20 @@ final class UserApiSuite extends FunSuite:
         assertEquals(page.isLast, false)
 
   test("a page shorter than the requested limit is not the last page"):
-    onApi(respondingWith(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders)): users =>
+    onApi(responding(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders.toList)): users =>
       users.repositories(Handle, FirstPage).map: page =>
         assert(page.size < FirstPage.size.value, "the fixture must be shorter than the window it was asked for")
         assertEquals(page.isLast, false, "Forgejo clamps limit while echoing it, so a short page proves nothing")
 
   test("a page past the end is an empty page, not a failure"):
-    onApi(respondingWith(200, "[]", UserApiSuite.LastPageHeaders)): users =>
+    onApi(responding(200, "[]", UserApiSuite.LastPageHeaders.toList)): users =>
       users.repositories(Handle, FirstPage).map: page =>
         assertEquals(page.items, Vector.empty[Repository])
         assertEquals(page.isLast, true)
         assertEquals(page.totalCount, Some(25))
 
   test("repositories returns the repository model wave 2 owns, not a copy of it"):
-    onApi(respondingWith(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders)): users =>
+    onApi(responding(200, UserApiSuite.RepositoryListBody, UserApiSuite.PagedHeaders.toList)): users =>
       users.repositories(Handle, FirstPage).map: page =>
         assertEquals(page.items.map(_.slug.value), Vector("earl-warren/website", "earl-warren/woodpecker-forgejo"))
         assertEquals(page.items.head.starsCount, 4L)
@@ -222,39 +202,7 @@ final class UserApiSuite extends FunSuite:
       ),
     )
 
-  // --- assertions -----------------------------------------------------------
-
-  /** Both rails must report the same failure, so the choice between them is a choice of style and nothing else. */
-  private def assertRailsAgree[A](
-      raised: Throwable,
-      typed: Either[CodebergError, A],
-      expected: (String, Int, Option[String]),
-  ): Unit =
-    (raised, typed) match
-      case (CodebergException(convenience), Left(materialised)) =>
-        assertEquals(summary(materialised), summary(convenience))
-        assertEquals(summary(materialised), expected)
-      case (convenience, materialised)                          =>
-        fail(s"the rails disagreed: $convenience versus $materialised")
-
-  /** An `Api` failure projected onto the parts that do not depend on wall-clock time, so two calls are comparable. */
-  private def summary(error: CodebergError): (String, Int, Option[String]) =
-    error match
-      case CodebergError.Api(ctx, status, body, _) => (ctx.operation, status, body.message)
-      case other                                   => fail(s"expected an Api failure, got ${other.describe}")
-
   // --- fixtures -------------------------------------------------------------
-
-  private def responding(status: Int, body: String): Backend[Future] =
-    respondingWith(status, body, Seq.empty)
-
-  private def respondingWith(status: Int, body: String, headers: Seq[Header]): Backend[Future] =
-    BackendStub.asynchronousFuture.whenAnyRequest.thenRespond(ResponseStub.adjust(body, StatusCode(status), headers))
-
-  private def dialled(backend: RecordingBackend): String =
-    backend.allInteractions.headOption match
-      case Some((request, _)) => request.uri.toString
-      case None               => fail("no request reached the backend")
 
   /** Runs `use` against a [[UserApi]] recording what it dialled. */
   private def recording[A](status: Int, body: String)(
@@ -264,33 +212,9 @@ final class UserApiSuite extends FunSuite:
 
     onApi(backend)(users => use(backend, users))
 
-  /** Builds a [[UserApi]] on `backend`, releasing the timer thread whatever the outcome.
-    *
-    * The group is constructed directly rather than through `CodebergClient`, because wiring it into the façade is the
-    * orchestrator's step and this suite must not wait for it.
-    */
+  /** Builds a [[UserApi]] on `backend`, releasing the timer thread whatever the outcome. */
   private def onApi[A](backend: Backend[Future])(use: UserApi => Future[A]): Future[A] =
-    given Exec[Future] = FutureExec()
-
-    val timer  = FutureTimer()
-    val config = CodebergConfig(Auth.Anonymous).copy(baseUri = Instance, retry = UserApiSuite.PromptRetry)
-
-    val pipeline = ApiPipeline[Future](
-      SttpHttpPort(backend, config, timer),
-      config,
-      timer,
-      Telemetry.noOp[Future],
-      ApiErrorBodyCodec.parse,
-    )
-
-    use(UserApi(pipeline, Auth.Anonymous)).transform: outcome =>
-      timer.close()
-      outcome
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")
+    onPipeline(backend)(pipeline => use(UserApi(pipeline, Auth.Anonymous)))
 
 /** The response bodies and headers this suite stubs, kept out of the tests so each reads as one behaviour. */
 object UserApiSuite:
@@ -404,12 +328,3 @@ object UserApiSuite:
 
   private val ExpectedValidation: (String, Int, Option[String]) =
     (UserApi.SearchOperation, 422, Some(ValidationMessage))
-
-  /** Retries promptly and predictably: the default policy would make a retried failure take a quarter of a second. */
-  private val PromptRetry: RetryPolicy = RetryPolicy(
-    maxAttempts       = 3,
-    baseDelay         = 1.milli,
-    maxDelay          = 5.millis,
-    jitter            = Jitter.None,
-    respectRetryAfter = false,
-  )

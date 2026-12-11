@@ -11,8 +11,9 @@ import scala.concurrent.Future
 
 /** [[RepositoryHookApi]] over a `BackendStub`: which URI is dialled, which body is sent, and which writes are repeated.
   *
-  * The retry assertions are the point of this suite. Three of the write endpoints here are retried and two are not, and
-  * the difference is a promise the Scaladoc makes on each of them — a promise a comment cannot keep.
+  * The retry assertions are the point of this suite. `delete`, `editGitHook` and `deleteGitHook` are retried; `create`,
+  * `edit` and `test` are not. The difference is a promise the Scaladoc makes on each of them — a promise a comment
+  * cannot keep.
   */
 final class RepositoryHookApiSuite extends FunSuite with HookStubs:
 
@@ -194,7 +195,7 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
         typed  <- api.attempt.get(Handle, Name, Identifier)
       yield
         assertRailsAgree(raised, typed)
-        assertEquals(summary(materialise(typed))._1, RepositoryHookApi.GetOperation)
+        assertEquals(operationOf(typed), RepositoryHookApi.GetOperation)
 
   test("a 403 on the Git hook listing reaches both rails identically, as an administrative refusal does"):
     onApi(responding(403, HookStubs.NotFoundBody)): api =>
@@ -231,11 +232,6 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
       api.attempt.list(Handle, Name, window(1, 30)).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$")
         case other                                             => fail(s"expected a decoding failure, got $other")
-
-  private def materialise[A](result: Either[CodebergError, A]): CodebergError =
-    result match
-      case Left(error) => error
-      case Right(_)    => fail("expected a failure")
 
   private def onApi[A](backend: Backend[Future])(use: RepositoryHookApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryHookApi(pipeline)))
