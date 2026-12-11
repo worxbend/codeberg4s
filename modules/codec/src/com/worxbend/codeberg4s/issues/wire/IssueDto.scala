@@ -11,9 +11,10 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   * Every key observed across the thirteen issues in the golden fixtures — `golden/issue/single.json`, `list-open.json`,
   * `list-closed.json`, `list-labelled.json` and `search.json` — is represented, except two:
   *
-  *   - `assets` is an array of Forgejo's `Attachment` model, which no wave owns. It is `[]` on twelve of the thirteen
-  *     and carries one attachment on the thirteenth, so the shape is known but the model has no home yet; it belongs to
-  *     whichever wave first needs to read an attachment.
+  *   - `assets` is an array of Forgejo's `Attachment` model. It is `[]` on twelve of the thirteen and carries one
+  *     attachment on the thirteenth. The model is [[com.worxbend.codeberg4s.issues.IssueAttachment]] (decoded by
+  *     [[AttachmentDto]]), but this DTO does not decode `assets`; attachments are read through the dedicated attachment
+  *     endpoints.
   *   - `pull_request` is Forgejo's `PullRequestMeta`, which `docs/LEDGER.md` puts in the pull-request wave. Only its
   *     '''presence''' is read, into [[isPullRequest]], because a listing of issues contains pull requests
   *     (`list-labelled.json` is entirely pull requests) and a caller has to be able to tell. The payload itself —

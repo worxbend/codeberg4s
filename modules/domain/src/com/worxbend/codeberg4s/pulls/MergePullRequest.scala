@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.repositories.CommitSha
 
 /** Everything `POST /repos/{owner}/{repo}/pulls/{index}/merge` may be told, as one value.
   *
-  * This is the request behind the most destructive operation in this library, and the type is shaped accordingly.
+  * This is the request behind the most destructive operation in this library, and its builders are shaped accordingly.
   *
   * '''The style is mandatory and is not a `String`.''' [[MergeStyle]] is the only argument [[MergePullRequest.using]]
   * takes, because `MergePullRequestOption.Do` is the only property Forgejo declares as required, and the difference
@@ -23,6 +23,12 @@ import com.worxbend.codeberg4s.repositories.CommitSha
   * a merge sent twice after a timeout cannot merge a commit the caller never saw. Without it, a repeat merges whatever
   * the head has since become. [[com.worxbend.codeberg4s.pulls.PullRequestApi.merge]] never retries by itself for
   * exactly this reason.
+  *
+  * ==Validated and unvalidated construction==
+  *
+  * The validated constructor is [[MergePullRequest.using]]. The case class's generated `apply` and `copy` stay public
+  * for compatibility; they do not check the style, and a value built that way — [[MergeStyle.RebaseUpdateOnly]]
+  * included — is sent as-is, which Forgejo answers with a `405`.
   *
   * @param style
   *   how to integrate the commits; see [[MergeStyle]]

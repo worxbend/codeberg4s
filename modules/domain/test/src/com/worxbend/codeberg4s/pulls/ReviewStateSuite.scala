@@ -69,3 +69,6 @@ final class ReviewStateSuite extends FunSuite:
   test("a near miss is absent rather than being rounded to the case it resembles"):
     assertEquals(ReviewState.parse("REQUEST-REVIEW"), None)
     assertEquals(ReviewState.parse("APPROVE"), None)
+    assertEquals(ReviewState.parse("PEND\u0131NG"), None)
+    assertEquals(ReviewState.parse("REQUE\u017fT_CHANGES"), None)
+    assertEquals(ReviewState.parse("REQUEST_REV\u0131EW"), None)

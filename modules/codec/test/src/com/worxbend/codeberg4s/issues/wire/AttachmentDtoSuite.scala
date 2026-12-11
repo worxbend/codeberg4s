@@ -1,23 +1,24 @@
 package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.{GoldenFixtures, Json, JsonValue, WireModel}
 import com.worxbend.codeberg4s.issues.AttachmentKind
 
 import munit.FunSuite
 
 import java.time.Instant
 
-/** [[AttachmentDto]] against payloads written by hand from `spec/swagger.v1.json`.
+/** [[AttachmentDto]] against payloads written by hand from `spec/swagger.v1.json`, plus the one captured attachment.
   *
-  * '''No golden fixture covers an attachment.''' The harvest was anonymous, `assets` is `[]` on all thirteen captured
-  * issues and both captured comments, and uploading needs a token — so the payloads here are the spec's `Attachment`
-  * definition read literally, and they are evidence about this decoder rather than about Forgejo.
+  * '''One golden fixture covers an attachment:''' issue #2964 in `golden/issue/list-open.json` carries one uploaded
+  * image; `assets` is `[]` on the other twelve captured issues and both captured comments. The hand-written payloads
+  * are the spec's `Attachment` definition read literally, and they are evidence about this decoder rather than about
+  * Forgejo; the captured one is evidence about Forgejo.
   *
   * The property under test is the one `docs/HAZARDS.md` §1 makes non-negotiable: for every optional field, '''present,
   * JSON `null` and absent''' must decode to the same three answers, with `null` and absent indistinguishable.
   */
-final class AttachmentDtoSuite extends FunSuite:
+final class AttachmentDtoSuite extends FunSuite with GoldenFixtures:
 
   private val Full: String =
     """{
@@ -56,6 +57,21 @@ final class AttachmentDtoSuite extends FunSuite:
     assertEquals(attachment.uuid, Some("3a1c"))
     assertEquals(attachment.browserDownloadUrl, Some("https://forge.example/attachments/3a1c"))
     assertEquals(attachment.createdAt, Some(Instant.parse("2026-07-31T15:20:04Z")))
+
+  test("the one captured attachment (list-open.json, issue #2964) decodes field for field"):
+    val attachment = decoded(Json.render(capturedAttachment))
+
+    assertEquals(attachment.id.value, 1732304L)
+    assertEquals(attachment.name, "20260731_133256.jpg")
+    assertEquals(attachment.size, 115006L)
+    assertEquals(attachment.downloadCount, 0L)
+    assertEquals(attachment.kind, Some(AttachmentKind.Uploaded))
+    assertEquals(attachment.uuid, Some("ed831413-abb3-4fb6-b017-4fceba08e516"))
+    assertEquals(
+      attachment.browserDownloadUrl,
+      Some("https://codeberg.org/attachments/ed831413-abb3-4fb6-b017-4fceba08e516"),
+    )
+    assertEquals(attachment.createdAt, Some(Instant.parse("2026-07-31T11:33:12Z")))
 
   test("JSON null and an absent key decode identically, for every optional field"):
     assertEquals(decoded(Nulled), decoded(Minimal))
@@ -97,6 +113,17 @@ final class AttachmentDtoSuite extends FunSuite:
 
   test("a key the DTO does not model does not break the decode"):
     assertEquals(decoded("""{"id":88,"name":"a","download_url":"elsewhere"}""").id.value, 88L)
+
+  /** `$[2].assets[0]` of `golden/issue/list-open.json`; fails the test when the path finds no element. */
+  private def capturedAttachment: JsonValue =
+    val captured = Json.parse(golden("issue/list-open.json")) match
+      case Right(JsonValue.Arr(issues)) =>
+        issues.lift(2).collect { case JsonValue.Obj(fields) => fields }.flatMap(_.collectFirst {
+          case ("assets", JsonValue.Arr(assets)) => assets
+        }).flatMap(_.headOption)
+      case _                            => fail("list-open.json is not a JSON array")
+
+    captured.getOrElse(fail("list-open.json has no $[2].assets[0]"))
 
   private def decoded(body: String): com.worxbend.codeberg4s.issues.IssueAttachment =
     Json.decode[AttachmentDto](body).flatMap(_.toDomain) match

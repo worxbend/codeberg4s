@@ -31,7 +31,8 @@ import java.time.Instant
   * An [[EditPullRequest.Empty]] sent as-is is a well-formed request that changes nothing.
   *
   * @param milestone
-  *   the milestone to move into, or the instruction to leave the current one; absent leaves the milestone alone
+  *   the milestone to move into, or the instruction to take it out of the current one; absent leaves the milestone
+  *   alone
   * @param state
   *   the lifecycle transition to apply. [[com.worxbend.codeberg4s.issues.IssueStateChange]] and not a type of this
   *   group's own: Forgejo's `EditPullRequestOption.state` takes the same two `open`/`closed` spellings as

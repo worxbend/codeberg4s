@@ -1,8 +1,10 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.CodebergError
+import com.worxbend.codeberg4s.core.RequestBody
 
 import sttp.client4.Backend
+import sttp.client4.MultipartBody
 import sttp.client4.testing.RecordingBackend
 
 import munit.FunSuite
@@ -54,6 +56,16 @@ final class IssueAttachmentApiSuite extends FunSuite with IssueLaneHarness:
       api.uploadToIssue(Handle, Name, Number, upload).map: _ =>
         assertEquals(methodOf(backend), "POST")
         assert(bodyOf(backend).startsWith("multipart"), s"expected a multipart body, got ${bodyOf(backend)}")
+
+  test("an upload sends one part named attachment, carrying the file name and the default binary media type"):
+    val backend = RecordingBackend(responding(201, AttachmentBody))
+
+    onApi(backend): api =>
+      api.uploadToIssue(Handle, Name, Number, upload).map: _ =>
+        assertEquals(partsOf(backend), List(("attachment", Some("failing-run.txt"), Some(RequestBody.BinaryMediaType))))
+
+  test("the domain's default media type agrees with the transport's binary media type"):
+    assertEquals(UploadAttachment.DefaultMediaType, RequestBody.BinaryMediaType)
 
   test("an upload puts name and updated_at in the query string, which is where the spec declares them"):
     val backend = RecordingBackend(responding(201, AttachmentBody))
@@ -181,6 +193,16 @@ final class IssueAttachmentApiSuite extends FunSuite with IssueLaneHarness:
 
   private def onApi[A](backend: Backend[Future])(use: IssueAttachmentApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueAttachmentApi(pipeline)))
+
+  /** The multipart parts of the recorded request, as `(field name, file name, part content type)`. */
+  private def partsOf(backend: RecordingBackend): List[(String, Option[String], Option[String])] =
+    backend.allInteractions.headOption match
+      case Some((request, _)) =>
+        request.body match
+          case multipart: MultipartBody[?] =>
+            multipart.parts.map(part => (part.name, part.fileName, part.contentType)).toList
+          case other                       => fail(s"expected a multipart body, got ${other.show}")
+      case None               => fail("no request reached the backend")
 
 /** The error bodies this suite stubs. */
 object IssueAttachmentApiSuite:

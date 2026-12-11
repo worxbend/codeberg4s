@@ -65,7 +65,7 @@ final class IssueCommandSuite extends FunSuite:
     assertEquals(created.inMilestone(Release), created.copy(milestone = Some(Release)))
     assertEquals(created.dueBy(Friday), created.copy(dueDate = Some(Friday)))
     assertEquals(created.onRef("refs/heads/main"), created.copy(ref = Some("refs/heads/main")))
-    assertEquals(created.createdClosed, created.copy(closed = true))
+    assertEquals(created.copy(closed = false).createdClosed, created)
 
   test("assignedTo replaces the whole list on a create, so an empty vector leaves the issue unassigned"):
     assertEquals(populatedCreate.assignedTo(Vector.empty).assignees, Vector.empty[String])
@@ -164,6 +164,15 @@ final class IssueCommandSuite extends FunSuite:
     assertEquals(command.exclusive.isArchived, false)
     assertEquals(command.archived.describedAs("stale").description, Some("stale"))
 
+  test("every label builder sets its own field and leaves every sibling alone"):
+    val name  = orFail(LabelName.from("bug"))
+    val color = orFail(LabelColor.from("ee0701"))
+    val all   = CreateLabel(name, color, Some("d"), isExclusive = true, isArchived = true)
+
+    assertEquals(all.copy(isExclusive = false).exclusive, all)
+    assertEquals(all.copy(isArchived = false).archived, all)
+    assertEquals(all.describedAs("x"), all.copy(description = Some("x")))
+
   private def populatedCreate: CreateIssue =
     orFail(CreateIssue.of("original"))
       .withBody("original body")
@@ -172,6 +181,7 @@ final class IssueCommandSuite extends FunSuite:
       .inMilestone(orFail(MilestoneId.from(3110L)))
       .dueBy(Instant.parse("2026-08-10T09:00:00Z"))
       .onRef("refs/heads/next")
+      .createdClosed
 
   private def populatedEdit: EditIssue =
     EditIssue(

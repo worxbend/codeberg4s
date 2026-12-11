@@ -14,11 +14,11 @@ import java.time.Instant
   *
   * `docs/HAZARDS.md` §3 is emphatic that a payload with per-case fields belongs in a Scala 3 enum, and it names exactly
   * one endpoint where the spec documents such a union. This is not that endpoint. Forgejo declares a single object with
-  * thirty optional properties and a `type` string; which properties are populated for which value of `type` is
-  * '''nowhere in the spec''', and the set of values is not enumerated either. Inventing an enum here would mean
-  * inventing the discriminator mapping, and a `type` this library had not heard of would then have nowhere to go. So
-  * the model is the object the spec declares, [[eventType]] is the raw discriminator, and a caller who cares matches on
-  * it and reads the fields that value populates.
+  * twenty-nine optional properties, one of them the `type` string; which properties are populated for which value of
+  * `type` is '''nowhere in the spec''', and the set of values is not enumerated either. Inventing an enum here would
+  * mean inventing the discriminator mapping, and a `type` this library had not heard of would then have nowhere to go.
+  * So the model is the object the spec declares, [[eventType]] is the raw discriminator, and a caller who cares matches
+  * on it and reads the fields that value populates.
   *
   * ==One field of the wire model is dropped==
   *

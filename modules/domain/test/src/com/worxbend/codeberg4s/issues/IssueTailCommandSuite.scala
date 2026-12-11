@@ -52,6 +52,10 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(edit.exclusive(false), edit.copy(isExclusive = Some(false)))
     assertEquals(edit.archived(false), edit.copy(isArchived = Some(false)))
 
+    val off = edit.copy(isExclusive = Some(false), isArchived = Some(false))
+    assertEquals(off.exclusive(true), off.copy(isExclusive = Some(true)))
+    assertEquals(off.archived(true), off.copy(isArchived = Some(true)))
+
   test("a label edit can turn a flag off, which an absent flag cannot say and a create cannot express"):
     assertEquals(EditLabel.Empty.isExclusive, None)
     assertEquals(EditLabel.Empty.exclusive(false).isExclusive, Some(false))
@@ -177,6 +181,9 @@ final class IssueTailCommandSuite extends FunSuite:
       fieldsOf(upload.recordedAt(Monday)),
       (upload.fileName, upload.storedName, upload.mediaType, Some(Monday)),
     )
+    assert(upload.named("x").content.eq(upload.content))
+    assert(orFail(upload.as("application/json")).content.eq(upload.content))
+    assert(upload.recordedAt(Monday).content.eq(upload.content))
 
   test("a media type that would inject a header into the part is refused, on the mediaType field"):
     val upload = orFail(UploadAttachment.of("run.txt", bytes))
@@ -251,6 +258,10 @@ final class IssueTailCommandSuite extends FunSuite:
     assertNotEquals(upload, upload.named("failing-run.txt"))
     assertNotEquals(upload, orFail(upload.as("application/json")))
     assertNotEquals(upload, upload.recordedAt(Monday))
+    assertNotEquals(
+      upload,
+      orFail(orFail(UploadAttachment.of("other.txt", bytes)).named("run.txt").as("text/plain")).recordedAt(Friday),
+    )
 
   test("an upload is not equal to a value of some other type"):
     // A hand-written equals owns this case. Getting it wrong turns a harmless

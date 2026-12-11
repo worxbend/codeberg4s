@@ -63,6 +63,14 @@ final class PullRequestStateSuite extends FunSuite:
 
     assertEquals(state, Right(PullRequestState.Merged(Some(Merged), None, Some(sha))))
 
+  test("a merge commit alone is not merge evidence, so a closed pull request stays Closed"):
+    val sha = orFail(CommitSha.from("38615e78ed86c1eaaadd086f00a807ea4cc96a19"))
+
+    assertEquals(
+      PullRequestState.from("closed", false, None, None, Some(sha), Some(Closed)),
+      Right(PullRequestState.Closed(Some(Closed))),
+    )
+
   test("a closing instant sent beside an open state is dropped, not smuggled into the domain"):
     assertEquals(
       PullRequestState.from("open", false, None, None, None, Some(Closed)),

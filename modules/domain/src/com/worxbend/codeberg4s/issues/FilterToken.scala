@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
+import com.worxbend.codeberg4s.{PathSegment, TrimmedText, ValidationError}
 
 /** Validation shared by every value that Forgejo expects inside a '''comma-separated''' query parameter.
   *
@@ -43,9 +43,4 @@ private[issues] object FilterToken:
     else
       TrimmedText
         .rejectControl(field, trimmed)
-        .filterOrElse(token => !isTraversal(token), ValidationError(field, "must not be '.' or '..'"))
-
-  private def isTraversal(token: String): Boolean =
-    token match
-      case "." | ".." => true
-      case _ => false
+        .flatMap(PathSegment.rejectTraversal(field, _))

@@ -42,8 +42,8 @@ import java.time.Instant
   * @param state
   *   which lifecycle states to include; absent means Forgejo's own default of open only
   * @param labels
-  *   label names, all of which an issue must carry. Joined with commas on the wire, which is why the element type is
-  *   [[LabelName]] and not `String`
+  *   label names; an issue carrying any of them matches, and a name the repository does not have is ignored. Joined
+  *   with commas on the wire, which is why the element type is [[LabelName]] and not `String`
   * @param milestones
   *   milestone titles to restrict to, joined with commas for the same reason
   * @param kind
@@ -83,7 +83,7 @@ final case class IssueQuery(
   /** Restricts the listing to `filter`. */
   def withState(filter: StateFilter): IssueQuery = copy(state = Some(filter))
 
-  /** Requires every one of `names`; an empty vector removes the filter. */
+  /** Restricts to issues carrying any of `names`; an empty vector removes the filter. */
   def withLabels(names: Vector[LabelName]): IssueQuery = copy(labels = names)
 
   /** Restricts to issues in any of `titles`; an empty vector removes the filter. */

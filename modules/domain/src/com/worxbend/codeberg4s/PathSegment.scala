@@ -40,7 +40,7 @@ private[codeberg4s] object PathSegment:
     else
       TrimmedText
         .rejectControl(field, trimmed)
-        .filterOrElse(segment => !isTraversal(segment), ValidationError(field, "must not be '.' or '..'"))
+        .flatMap(rejectTraversal(field, _))
 
   /** Trims `value` and accepts it only if every `/`-separated part can stand alone as one path segment.
     *
@@ -73,7 +73,13 @@ private[codeberg4s] object PathSegment:
       else if parts.exists(isTraversal) then Left(ValidationError(field, "must not contain a '.' or '..' segment"))
       else Right(candidate)
 
-  private def isTraversal(segment: String): Boolean =
+  /** Accepts `token` unless it is the traversal segment `.` or `..`, which every single-segment rule rejects. */
+  private[codeberg4s] def rejectTraversal(field: String, token: String): Either[ValidationError, String] =
+    if isTraversal(token) then Left(ValidationError(field, "must not be '.' or '..'"))
+    else Right(token)
+
+  /** Whether `segment` is `.` or `..`: the one traversal predicate, shared by every path-bound validator. */
+  private[codeberg4s] def isTraversal(segment: String): Boolean =
     segment match
       case "." | ".." => true
       case _ => false

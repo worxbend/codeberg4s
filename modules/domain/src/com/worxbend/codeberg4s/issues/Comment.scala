@@ -11,9 +11,9 @@ import java.time.Instant
   * URL is `""`, which this model reads as absent. Nothing here interprets that difference; the pull-request wave layers
   * its own meaning on top rather than forking the model.
   *
-  * A comment is the only thing in this group whose author may genuinely be missing. Issues and comments imported from
-  * another forge keep the original author's display name in [[originalAuthor]] and carry a placeholder account, so
-  * [[author]] is an `Option` and [[originalAuthor]] is what a renderer falls back to.
+  * Like an [[Issue]], a comment imported from another forge keeps the original author's display name in
+  * [[originalAuthor]] and carries a placeholder account, so [[author]] is an `Option` and [[originalAuthor]] is what a
+  * renderer falls back to.
   *
   * @param id
   *   the instance-wide identifier; comments are addressed without their issue, see [[CommentId]]

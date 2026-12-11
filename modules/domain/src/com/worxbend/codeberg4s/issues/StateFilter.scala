@@ -25,6 +25,6 @@ enum StateFilter:
   /** The value to put in the `state` query parameter. */
   def wireValue: String =
     this match
-      case Open   => "open"
-      case Closed => "closed"
+      case Open   => LifecycleState.OpenWire
+      case Closed => LifecycleState.ClosedWire
       case All    => "all"

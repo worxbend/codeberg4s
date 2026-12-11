@@ -97,6 +97,14 @@ final class ReviewCommandSuite extends FunSuite:
     assertEquals(remark.spanning(3L).extraLinesCount, Some(3L))
     assertEquals(remark.spanning(0L).extraLinesCount, None)
     assertEquals(remark.spanning(-2L).extraLinesCount, None)
+    assertEquals(remark.spanning(1L).extraLinesCount, Some(1L))
+    assertEquals(remark.extraLinesCount, None)
+
+  test("a non-positive span clears an earlier one, leaving the remark single-line again"):
+    val remark = orFail(NewReviewComment.onNewLine("a.go", 1L, "x"))
+
+    assertEquals(remark.spanning(3L).spanning(0L).extraLinesCount, None)
+    assertEquals(remark.spanning(3L).spanning(-1L).extraLinesCount, None)
 
   // --- creating and submitting ----------------------------------------------
 
@@ -140,6 +148,7 @@ final class ReviewCommandSuite extends FunSuite:
     assertEquals(SubmitReview.saying(ReviewState.Comment).withBody("b"), SubmitReview(ReviewState.Comment, Some("b")))
     assertEquals(DiffRequest.of(DiffFormat.Patch).includingBinary, DiffRequest(DiffFormat.Patch, true))
     assertEquals(DismissReview(Some("m"), false).includingPriors, DismissReview(Some("m"), true))
+    assertEquals(DismissReview(None, true).withMessage("m"), DismissReview(Some("m"), true))
 
   test("a summary and a verdict are separate statements, because Forgejo answers 422 to a comment review with none"):
     assertEquals(CreateReview.Empty.saying(ReviewState.Comment).body, None)
@@ -202,6 +211,14 @@ final class ReviewCommandSuite extends FunSuite:
 
     assertEquals(request.reviewers, Vector.empty[Username])
     assertEquals(request.isEmpty, true)
+
+  test("each review-request builder leaves the other list alone"):
+    val both = ReviewRequest(Vector(Reviewer), Vector("owners"))
+
+    assertEquals(both.requesting(Second), both.copy(reviewers = Vector(Reviewer, Second)))
+    assertEquals(both.requestingAll(Vector(Second)), both.copy(reviewers = Vector(Second)))
+    assertEquals(both.requestingTeam(Reviewers), both.copy(teams = Vector("owners", "reviewers")))
+    assertEquals(both.requestingAllTeams(Vector(Reviewers)), both.copy(teams = Vector("reviewers")))
 
   // --- identifiers and enums ------------------------------------------------
 

@@ -5,6 +5,7 @@ import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
+import com.worxbend.codeberg4s.core.RequestBody
 import com.worxbend.codeberg4s.repositories.ReleaseId
 import com.worxbend.codeberg4s.repositories.TagName
 
@@ -171,6 +172,9 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
         assertEquals(pathOf(backend), s"$Base/releases/11189746/assets")
         assertEquals(partsOf(backend), List("attachment" -> Some("forgejo-16.0.2-linux-amd64")))
         assertEquals(asset.id, 1730449L)
+
+  test("the domain's default asset media type agrees with the transport's binary media type"):
+    assertEquals(UploadAsset.DefaultMediaType, RequestBody.BinaryMediaType)
 
   test("an upload sends no name query parameter when the stored name is the file name"):
     val backend = RecordingBackend(responding(201, RepositoryPublishingApiSuite.AssetBody))

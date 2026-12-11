@@ -4,8 +4,8 @@ package com.worxbend.codeberg4s.pulls
   *
   * Forgejo's `DismissPullReviewOptions`. Dismissing does '''not''' delete a review: it stays on the listing with
   * [[Review.isDismissed]] set and stops counting towards the base branch's required-approval rule. Deleting one is
-  * [[com.worxbend.codeberg4s.pulls.PullRequestApi.deleteReview]] and is irreversible;
-  * [[com.worxbend.codeberg4s.pulls.PullRequestApi.undismissReview]] undoes this.
+  * [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.delete]] and is irreversible;
+  * [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.undismiss]] undoes this.
   *
   * @param message
   *   the reason recorded against the dismissal, absent to record none. Worth setting — it is the only explanation the

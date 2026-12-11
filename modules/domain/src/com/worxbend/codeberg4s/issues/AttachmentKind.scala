@@ -5,8 +5,8 @@ import java.util.Locale
 /** Whether an [[IssueAttachment]]'s bytes live on the instance or somewhere else.
   *
   * Derived from `spec/swagger.v1.json`: `Attachment.type` is the one field of that model the spec constrains with an
-  * `enum`, and it declares exactly two values, `attachment` and `external`. No golden fixture covers it — the harvest
-  * was anonymous and no captured issue carried an attachment — so this enum is the spec read literally.
+  * `enum`, and it declares exactly two values, `attachment` and `external`. The `attachment` spelling is captured once
+  * (issue #2964 in `golden/issue/list-open.json`); `external` is the spec read literally, with no capture behind it.
   *
   * A third case exists on purpose. Forgejo may add a kind, and a caller who has already shipped must not lose an
   * attachment listing over a word this library has not heard of; [[AttachmentKind.Other]] carries that word verbatim so
@@ -17,7 +17,10 @@ enum AttachmentKind:
   /** The instance stores the bytes and serves them from [[IssueAttachment.browserDownloadUrl]]. */
   case Uploaded
 
-  /** The attachment is a link the instance recorded; the bytes are somebody else's. */
+  /** The attachment is a link the instance recorded; the bytes are somebody else's.
+    *
+    * The URL may be on any host; do not send API credentials to it.
+    */
   case External
 
   /** A kind this library does not know, kept verbatim — trimmed, in its own case — rather than discarded. */

@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.ValidationError
   *
   * '''One-based, and that is the API's choice, not a convention invented here.''' Forgejo's own `Issue.pin_order` is
   * `0` for an issue that is not pinned and counts from `1` for one that is, so `0` as an argument would ask to move an
-  * issue to the position that means "unpinned" — which is what [[com.worxbend.codeberg4s.issues.IssueApi.unpin]] is
+  * issue to the position that means "unpinned" — which is what [[com.worxbend.codeberg4s.issues.IssuePinApi.unpin]] is
   * for. Rejecting it here keeps a caller from discovering that distinction from a `404`.
   *
   * An `Int` rather than a `Long` because the spec declares this parameter as a plain `integer` with no `format`, unlike

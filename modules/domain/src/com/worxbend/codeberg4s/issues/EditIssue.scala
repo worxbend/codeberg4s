@@ -30,7 +30,8 @@ import java.time.Instant
   *   That is why the field is `Option[Vector[String]]` and not `Vector[String]` — absent leaves the assignees alone,
   *   present-and-empty clears them
   * @param milestone
-  *   the milestone to move into, or the instruction to leave the current one; absent leaves the milestone alone
+  *   the milestone to move into, or the instruction to take it out of the current one; absent leaves the milestone
+  *   alone
   * @param state
   *   the lifecycle transition to apply; see [[IssueStateChange]] for why this is not a [[LifecycleState]]
   * @param dueDate

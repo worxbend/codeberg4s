@@ -6,8 +6,8 @@ import com.worxbend.codeberg4s.repositories.CommitSha
   *
   * Forgejo's `CreatePullReviewOptions`. One call posts a summary, an intent, and any number of inline remarks at once,
   * which is what the web UI's "submit review" button does; posting the remarks one at a time through
-  * [[com.worxbend.codeberg4s.pulls.PullRequestApi.createReviewComment]] produces a different thing — comments attached
-  * to a pending review — and is the reason both endpoints exist.
+  * [[com.worxbend.codeberg4s.pulls.ReviewCommentApi.createComment]] produces a different thing — comments attached to a
+  * pending review — and is the reason both endpoints exist.
   *
   * ==The event decides whether a review is submitted or left pending==
   *
@@ -17,9 +17,9 @@ import com.worxbend.codeberg4s.repositories.CommitSha
   *   - [[ReviewState.Approved]], [[ReviewState.RequestChanges]] and [[ReviewState.Comment]] submit the review
   *     immediately;
   *   - [[ReviewState.Pending]] — and an absent event, which Forgejo treats the same way — leaves it as the reviewer's
-  *     own unsent draft, to be finished later with [[com.worxbend.codeberg4s.pulls.PullRequestApi.submitReview]];
+  *     own unsent draft, to be finished later with [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.submit]];
   *   - [[ReviewState.RequestReview]] is not an event at all. Forgejo rejects it with a `422`, because asking someone
-  *     else to review is [[com.worxbend.codeberg4s.pulls.PullRequestApi.requestReviews]] and a different endpoint.
+  *     else to review is [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.request]] and a different endpoint.
   *
   * '''Only what is set is sent''', so an unset field lets the instance apply its own default rather than this library's
   * idea of one.

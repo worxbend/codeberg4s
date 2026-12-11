@@ -82,6 +82,7 @@ final class IssueTailValueSuite extends FunSuite:
 
     assertEquals(upload.fileName, "build.log")
     assertEquals(upload.mediaType, UploadAttachment.DefaultMediaType)
+    assertEquals(UploadAttachment.DefaultMediaType, "application/octet-stream")
     assertEquals(upload.size, 3)
 
   test("a slash is allowed, because a file name is a quoted header parameter and not a path segment"):

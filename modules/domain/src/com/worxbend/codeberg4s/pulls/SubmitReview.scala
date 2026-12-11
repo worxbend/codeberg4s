@@ -4,7 +4,7 @@ package com.worxbend.codeberg4s.pulls
   *
   * Forgejo's `SubmitPullReviewOptions`: it finishes a review that already exists as the reviewer's pending draft —
   * created by [[CreateReview]] with no event, and filled in with
-  * [[com.worxbend.codeberg4s.pulls.PullRequestApi.createReviewComment]] — and turns it into a submitted verdict that
+  * [[com.worxbend.codeberg4s.pulls.ReviewCommentApi.createComment]] — and turns it into a submitted verdict that
   * everyone can see.
   *
   * '''The event is required here''', unlike on [[CreateReview]], because submitting without saying what the review says
