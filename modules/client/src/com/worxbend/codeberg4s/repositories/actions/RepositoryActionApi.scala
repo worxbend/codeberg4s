@@ -60,10 +60,13 @@ import scala.concurrent.Future
   *   - `PUT` of a secret, and `PUT` of a variable that does not rename it, use
   *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]: they set a named resource to a stated value, so
   *     doing it twice leaves the instance in the state doing it once would have;
-  *   - every `DELETE` uses [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] for the same reason, with one
-  *     consequence a caller has to know: if the first attempt succeeded and its response was lost, the retry addresses
-  *     something that no longer exists and answers `404`. A `404` from a delete therefore means "it is gone", not
-  *     necessarily "it was never there".
+  *   - a `DELETE` addressed by a server-issued id (artifact, run, runner) uses
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] for the same reason, with one consequence a caller
+  *     has to know: if the first attempt succeeded and its response was lost, the retry addresses something that no
+  *     longer exists and answers `404`. A `404` from such a delete therefore means "it is gone", not necessarily "it
+  *     was never there";
+  *   - a `DELETE` of a secret or variable uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]: it is addressed
+  *     by a reusable name, so a retry after a lost success can delete an entry recreated in between.
   *
   * ==Secrets==
   *
@@ -160,11 +163,11 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Lists a repository's workflow runs — `GET /repos/{owner}/{repo}/actions/runs`.
     *
-    * '''The body is an envelope, not an array.''' This endpoint answers `{"total_count", "workflow_runs"}`, unlike
-    * every other listing in this group; see
+    * '''The body is an envelope, not an array.''' This endpoint answers `{"total_count", "workflow_runs"}`, as
+    * [[tasks]] does, unlike the other listings in this group; see
     * [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]]. The body's own `total_count` is
     * '''not''' what [[com.worxbend.codeberg4s.paging.Page.totalCount]] reports — that comes from the `X-Total-Count`
-    * header, as it does for every other paged call.
+    * header, as it does for the bare-array listings.
     *
     * '''Paging.''' As [[artifacts]]: the `Link` header decides, not the number of items.
     *
@@ -268,8 +271,10 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * `String` and not as a failure. There is no way to tell the two apart from the return value; a caller who needs to
     * know reads the log's own tail.
     *
-    * '''This is the supported way to read a run's logs.''' The whole-run log endpoint answers a ZIP and is not
-    * implemented; see the class note.
+    * '''One job, not the whole run.''' For a whole run's logs as one ZIP, use [[downloadRunLogs]]. This method reads
+    * one job's log as text under [[com.worxbend.codeberg4s.CodebergConfig.maxResponseBodyBytes]], so a larger log fails
+    * as an oversized response, while [[downloadRunLogs]] reads under
+    * [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]].
     *
     * '''Failures.''' The group contract above.
     *

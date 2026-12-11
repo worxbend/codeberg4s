@@ -3,7 +3,7 @@ package com.worxbend.codeberg4s.repositories.actions
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.{Json, WireModel}
-import com.worxbend.codeberg4s.core.{Decode, ResponseBody}
+import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.miscellaneous.PlainText
 import com.worxbend.codeberg4s.repositories.actions.wire.{
   ActionArtifactDto,
@@ -60,22 +60,18 @@ private[actions] object RepositoryActionDecoders:
     *
     * These are re-exported rather than re-derived so that this object stays the one decoder table
     * [[RepositoryActionApi]] reads, while the definitions — including the
-    * [[com.worxbend.codeberg4s.core.Decode.sensitive]] marking on the two credential-carrying shapes — exist once.
+    * [[com.worxbend.codeberg4s.core.Decode.sensitive]] marking on the credential-carrying registeredRunner — exist
+    * once.
     */
   export ActionDecoders.{jobs, registeredRunner, runner, runners, secrets, variable, variables}
 
   /** The dispatch acknowledgement, which is present only when the request asked for it.
     *
-    * '''An empty body is a success here, not a decoding failure.''' The endpoint answers `204` with nothing unless
-    * `return_run_info` was set, and both outcomes reach this decoder because both are `2xx`. Treating the empty body as
-    * `None` is what lets one method serve both, rather than the caller having to know which status they will get before
-    * they call. Anything non-blank is decoded as a run description, so an instance that answers `204` with whitespace
-    * is still understood and one that answers with a malformed body still fails.
+    * The endpoint answers `204` with nothing unless `return_run_info` was set. How a blank or malformed body is read is
+    * [[com.worxbend.codeberg4s.client.WireDecode.optional]].
     */
   val dispatchedRun: Decode[Option[DispatchedWorkflowRun]] =
-    val present = WireDecode.single(Json.decoder[DispatchedWorkflowRunDto])(_.toDomain)
-
-    (body: ResponseBody) => if body.isBlank then Right(None) else present(body).map(Some.apply)
+    WireDecode.optional(WireDecode.single(Json.decoder[DispatchedWorkflowRunDto])(_.toDomain))
 
   /** A job's log, exactly as the instance sent it.
     *

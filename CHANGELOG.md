@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog][kac], and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Repository-scope Actions secret and variable deletes are no longer retried
+  automatically, matching the organisation and user scopes: they are addressed
+  by a reusable name, so a retry after a lost success could delete an entry
+  recreated in between.
+
 ## [0.1.1] — 2026-10-15
 
 ### Fixed

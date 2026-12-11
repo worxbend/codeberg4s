@@ -84,8 +84,9 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
 
   /** Asks whether one more action of a given kind would fit — `GET /user/quota/check`.
     *
-    * '''The whole body is a JSON boolean''', which is unique in this library: `true` means the instance would accept
-    * the action, `false` that it would refuse it for quota reasons. There is no model to decode and nothing else in the
+    * '''The whole body is a JSON boolean''', as for the organisation check
+    * ([[com.worxbend.codeberg4s.organizations.OrganizationQuotaApi.check]]): `true` means the instance would accept the
+    * action, `false` that it would refuse it for quota reasons. There is no model to decode and nothing else in the
     * response.
     *
     * '''It is a question, not a reservation.''' Nothing holds the room between this call and the one it was asked

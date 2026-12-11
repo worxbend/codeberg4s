@@ -390,6 +390,14 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(methodOf(backend), "DELETE")
         assertEquals(pathOf(backend), s"$Endpoint/secrets/DEPLOY_KEY")
 
+  test("actions.secrets.delete is never retried, because the name is reusable and the act is destructive"):
+    val backend = RecordingBackend(flakyThen(204, ""))
+
+    onApi(backend): api =>
+      api.config.attempt
+        .deleteSecret(Handle, Name, Secret)
+        .map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+
   // --- variables ------------------------------------------------------------
 
   test("actions.variables.list returns values, unlike the secret listing"):
@@ -459,6 +467,14 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(methodOf(backend), "DELETE")
         assertEquals(pathOf(backend), s"$Endpoint/variables/ENVIRONMENT")
 
+  test("actions.variables.delete is never retried, because the name is reusable and the act is destructive"):
+    val backend = RecordingBackend(flakyThen(204, ""))
+
+    onApi(backend): api =>
+      api.config.attempt
+        .deleteVariable(Handle, Name, Variable)
+        .map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+
   // --- workflows ------------------------------------------------------------
 
   test("actions.workflows.dispatch POSTs the ref to the workflow's dispatches endpoint"):
@@ -480,6 +496,18 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
       api.dispatchWorkflow(Handle, Name, Workflow, command).map: outcome =>
         assertEquals(outcome.flatMap(_.id).map(_.value), Some(4711L))
         assertEquals(outcome.map(_.jobs), Some(Vector("build")))
+
+  test("a dispatch answered with a whitespace-padded 204 is still read as no run info"):
+    onApi(responding(204, " \n")): api =>
+      api
+        .dispatchWorkflow(Handle, Name, Workflow, orFail(DispatchWorkflow.on("main")))
+        .map(outcome => assertEquals(outcome, None))
+
+  test("a dispatch answered with a malformed body is a decoding failure, not an absent run"):
+    onApi(responding(201, "not json")): api =>
+      api.attempt.dispatchWorkflow(Handle, Name, Workflow, orFail(DispatchWorkflow.on("main"))).map:
+        case Left(CodebergError.DecodingFailed(_, _, _, _)) => ()
+        case other                                          => fail(s"expected DecodingFailed, got $other")
 
   test("actions.workflows.dispatch is never retried, because a repeat starts a second run"):
     val backend =

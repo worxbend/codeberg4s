@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
-import com.worxbend.codeberg4s.core.{Decode, ResponseBody}
+import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.issues.wire.{
   AttachmentDto,
   CommentDto,
@@ -51,16 +51,13 @@ private[issues] object IssueDecoders:
 
   /** One comment object, on the endpoints where an empty body is also a success.
     *
-    * '''An empty body is a success here, not a decoding failure.''' Both the single-comment read and the comment edit
-    * declare `204` alongside `200` in `spec/swagger.v1.json`, and Forgejo answers `204` when the row behind the id is
-    * not a user-written comment but one of the system entries the timeline is made of. Both statuses are `2xx`, so both
-    * reach this decoder; treating the empty body as `None` is what lets one method serve both, rather than the caller
-    * having to know which status they will get before they call. Anything non-blank is decoded as a comment, so an
-    * instance that pads a `204` with whitespace is still understood and one that answers with a malformed body still
-    * fails. See [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionDecoders]] for the same shape.
+    * Both the single-comment read and the comment edit declare `204` alongside `200` in `spec/swagger.v1.json`, and
+    * Forgejo answers `204` when the row behind the id is not a user-written comment but one of the system entries the
+    * timeline is made of. How a blank or malformed body is read is
+    * [[com.worxbend.codeberg4s.client.WireDecode.optional]].
     */
   val comment: Decode[Option[Comment]] =
-    (body: ResponseBody) => if body.isBlank then Right(None) else presentComment(body).map(Some.apply)
+    WireDecode.optional(presentComment)
 
   /** A bare array of comment objects, as the repository-wide comment listing returns it. */
   val comments: Decode[Vector[Comment]] =

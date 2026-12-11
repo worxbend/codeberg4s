@@ -1,17 +1,9 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.actions.ActionRequests.actionsPath
-import com.worxbend.codeberg4s.repositories.actions.wire.{
-  ActionQueries,
-  RegisterRunnerOptionDto,
-  SecretOptionDto,
-  VariableOptionDto
-}
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
+import com.worxbend.codeberg4s.{CodebergError, Owner, RepoName}
 
 import scala.concurrent.Future
 
@@ -184,19 +176,14 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Deletes a secret — `DELETE /repos/{owner}/{repo}/actions/secrets/{secretname}`.
     *
-    * '''Retried''', because N deletes of one name leave the instance as one delete does. Unlike the organisation and
-    * user scopes, which use `Never` (see
-    * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi.deleteSecret]]), a retry after a lost
-    * success here can delete a same-named secret recreated in between.
-    *
-    * The `404`-after-a-lost-success consequence, spelled out: if the first attempt succeeded and its response was lost,
-    * the retry finds no secret of that name and Forgejo answers `404`, so a deletion that '''did''' happen surfaces as
-    * `Api(404)`. Read that `404` as "it is gone", not as "it was never there"; [[secrets]] settles it.
+    * '''Never retried''', unlike [[setSecret]]. The request names a reusable name, so a retry after a lost success can
+    * delete a same-named secret recreated in between; the organisation and user scopes decide the same way, for the
+    * reason [[ActionRetries.deleteByName]] gives.
     *
     * '''Failures.''' The group contract above.
     */
   def deleteSecret(owner: Owner, name: RepoName, secret: SecretName): Future[Unit] =
-    pipeline.callUnit(RepositoryActionConfigApi.deleteSecretRequest(owner, name, secret), RetryEligibility.AlwaysRetry)
+    pipeline.callUnit(RepositoryActionConfigApi.deleteSecretRequest(owner, name, secret), ActionRetries.deleteByName)
 
   // --- variables ------------------------------------------------------------
 
@@ -270,21 +257,15 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Deletes a variable — `DELETE /repos/{owner}/{repo}/actions/variables/{variablename}`.
     *
-    * '''Retried''', because N deletes of one name leave the instance as one delete does. Unlike the organisation and
-    * user scopes, which use `Never` (see
-    * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi.deleteVariable]]), a retry after a lost
-    * success here can delete a same-named variable recreated in between.
-    *
-    * The `404`-after-a-lost-success consequence, spelled out: if the first attempt succeeded and its response was lost,
-    * the retry finds no variable of that name and Forgejo answers `404`, so a deletion that '''did''' happen surfaces
-    * as `Api(404)`. Read that `404` as "it is gone", not as "it was never there"; [[variables]] settles it.
+    * '''Never retried''', for the reason [[ActionRetries.deleteByName]] gives: the request names a reusable name, so a
+    * retry after a lost success can delete a same-named variable recreated in between.
     *
     * '''Failures.''' The group contract above.
     */
   def deleteVariable(owner: Owner, name: RepoName, variableName: VariableName): Future[Unit] =
     pipeline.callUnit(
       RepositoryActionConfigApi.deleteVariableRequest(owner, name, variableName),
-      RetryEligibility.AlwaysRetry,
+      ActionRetries.deleteByName,
     )
 
   // --- workflows ------------------------------------------------------------
@@ -442,35 +423,26 @@ object RepositoryActionConfigApi:
       visibility: RunnerVisibility,
       params: PageParams,
   ): CodebergRequest =
-    read(
-      ListRunnersOperation,
-      runnersPath(owner, name),
-      ActionQueries.runners(visibility) ++ PagingQuery.window(params),
-    )
+    ActionScopeRequests.runners(ListRunnersOperation, actionsPath(owner, name), visibility, params)
 
   private def runnerRequest(owner: Owner, name: RepoName, id: RunnerId): CodebergRequest =
-    read(GetRunnerOperation, runnerPath(owner, name, id), Nil)
+    ActionScopeRequests.runner(GetRunnerOperation, actionsPath(owner, name), id)
 
   private def registerRunnerRequest(owner: Owner, name: RepoName, command: RegisterRunner): CodebergRequest =
-    write(
-      RegisterRunnerOperation,
-      HttpMethod.Post,
-      runnersPath(owner, name),
-      RegisterRunnerOptionDto.render(command),
-    )
+    ActionScopeRequests.registerRunner(RegisterRunnerOperation, actionsPath(owner, name), command)
 
   private def deleteRunnerRequest(owner: Owner, name: RepoName, id: RunnerId): CodebergRequest =
-    remove(DeleteRunnerOperation, runnerPath(owner, name, id))
+    ActionScopeRequests.deleteRunner(DeleteRunnerOperation, actionsPath(owner, name), id)
 
   private def searchRunnerJobsRequest(
       owner: Owner,
       name: RepoName,
       labels: Vector[RunnerLabel],
   ): CodebergRequest =
-    read(SearchRunnerJobsOperation, runnersPath(owner, name) :+ "jobs", ActionQueries.runnerJobs(labels))
+    ActionScopeRequests.runnerJobs(SearchRunnerJobsOperation, actionsPath(owner, name), labels)
 
   private def secretsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListSecretsOperation, secretsPath(owner, name), PagingQuery.window(params))
+    ActionScopeRequests.secrets(ListSecretsOperation, actionsPath(owner, name), params)
 
   private def setSecretRequest(
       owner: Owner,
@@ -478,16 +450,16 @@ object RepositoryActionConfigApi:
       secret: SecretName,
       value: SecretValue,
   ): CodebergRequest =
-    write(SetSecretOperation, HttpMethod.Put, secretPath(owner, name, secret), SecretOptionDto.render(value))
+    ActionScopeRequests.setSecret(SetSecretOperation, actionsPath(owner, name), secret, value)
 
   private def deleteSecretRequest(owner: Owner, name: RepoName, secret: SecretName): CodebergRequest =
-    remove(DeleteSecretOperation, secretPath(owner, name, secret))
+    ActionScopeRequests.deleteSecret(DeleteSecretOperation, actionsPath(owner, name), secret)
 
   private def variablesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListVariablesOperation, variablesPath(owner, name), PagingQuery.window(params))
+    ActionScopeRequests.variables(ListVariablesOperation, actionsPath(owner, name), params)
 
   private def variableRequest(owner: Owner, name: RepoName, variableName: VariableName): CodebergRequest =
-    read(GetVariableOperation, variablePath(owner, name, variableName), Nil)
+    ActionScopeRequests.variable(GetVariableOperation, actionsPath(owner, name), variableName)
 
   private def createVariableRequest(
       owner: Owner,
@@ -495,12 +467,7 @@ object RepositoryActionConfigApi:
       variableName: VariableName,
       command: CreateVariable,
   ): CodebergRequest =
-    write(
-      CreateVariableOperation,
-      HttpMethod.Post,
-      variablePath(owner, name, variableName),
-      VariableOptionDto.renderCreate(command),
-    )
+    ActionScopeRequests.createVariable(CreateVariableOperation, actionsPath(owner, name), variableName, command)
 
   private def updateVariableRequest(
       owner: Owner,
@@ -508,30 +475,7 @@ object RepositoryActionConfigApi:
       variableName: VariableName,
       command: UpdateVariable,
   ): CodebergRequest =
-    write(
-      UpdateVariableOperation,
-      HttpMethod.Put,
-      variablePath(owner, name, variableName),
-      VariableOptionDto.renderUpdate(command),
-    )
+    ActionScopeRequests.updateVariable(UpdateVariableOperation, actionsPath(owner, name), variableName, command)
 
   private def deleteVariableRequest(owner: Owner, name: RepoName, variableName: VariableName): CodebergRequest =
-    remove(DeleteVariableOperation, variablePath(owner, name, variableName))
-
-  private def runnersPath(owner: Owner, name: RepoName): List[String] =
-    actionsPath(owner, name) :+ "runners"
-
-  private def runnerPath(owner: Owner, name: RepoName, id: RunnerId): List[String] =
-    runnersPath(owner, name) :+ id.value
-
-  private def secretsPath(owner: Owner, name: RepoName): List[String] =
-    actionsPath(owner, name) :+ "secrets"
-
-  private def secretPath(owner: Owner, name: RepoName, secret: SecretName): List[String] =
-    secretsPath(owner, name) :+ secret.value
-
-  private def variablesPath(owner: Owner, name: RepoName): List[String] =
-    actionsPath(owner, name) :+ "variables"
-
-  private def variablePath(owner: Owner, name: RepoName, variableName: VariableName): List[String] =
-    variablesPath(owner, name) :+ variableName.value
+    ActionScopeRequests.deleteVariable(DeleteVariableOperation, actionsPath(owner, name), variableName)

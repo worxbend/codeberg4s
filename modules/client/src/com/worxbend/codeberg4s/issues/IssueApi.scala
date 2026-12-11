@@ -12,7 +12,7 @@ import com.worxbend.codeberg4s.issues.wire.{
   IssueQueries
 }
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
+import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName, RepositoryRequests}
 
 import scala.concurrent.Future
 
@@ -518,7 +518,7 @@ object IssueApi:
   private def searchRequest(query: IssueSearchQuery, params: PageParams): CodebergRequest =
     read(
       SearchOperation,
-      List("repos", "issues", "search"),
+      RepositoryRequests.reposPath ++ List("issues", "search"),
       IssueQueries.search(query) ++ PagingQuery.window(params),
     )
 

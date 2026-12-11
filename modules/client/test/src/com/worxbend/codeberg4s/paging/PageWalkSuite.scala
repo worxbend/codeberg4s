@@ -325,6 +325,40 @@ final class PageWalkSuite extends FunSuite:
 
     assertEquals(result, Left(CodebergError.WalkTruncated(PageWalk.MaxPages, PageParams(cappedPage, size))))
 
+  test("both rails follow the page the server offers, not the one after the page just fetched"):
+    // Page one offers page three. A walk that stepped to page + 1 would ask for
+    // page two here, which this listing never offered.
+    val visited = ListBuffer.empty[Int]
+
+    def fetch(params: PageParams): Future[Page[Int]] =
+      val number = params.page.value
+      visited.append(number)
+      val next   = if number < 3 then PageNumber.from(3).toOption else None
+      Future.successful(Page(Vector(number * 10, number * 10 + 1), params, None, next, None))
+
+    val items = await(PageWalk.all(PageParams.First)(fetch))
+    assertEquals(visited.toList, List(1, 3))
+    assertEquals(items, Vector(10, 11, 30, 31))
+
+    visited.clear()
+    val typed = await(PageWalk.attempt.all(PageParams.First)(params => fetch(params).map(Right(_))))
+    assertEquals(visited.toList, List(1, 3))
+    assertEquals(typed, Right(Vector(10, 11, 30, 31)))
+
+  test("the truncation window resumes at the page the last fetched page offered"):
+    // Every page offers page + 2, so the last of MaxPages fetches is page
+    // 2 * MaxPages - 1 and the refused offer is 2 * MaxPages + 1, not MaxPages + 1.
+    def fetch(params: PageParams): Future[Either[CodebergError, Page[Int]]] =
+      Future.successful(Right(Page(Vector(1), params, None, PageNumber.from(params.page.value + 2).toOption, None)))
+
+    val result = await(PageWalk.attempt.fold(PageParams.First, 0)(fetch)((count, page) => count + page.items.size))
+
+    result match
+      case Left(CodebergError.WalkTruncated(pagesVisited, resumeFrom)) =>
+        assertEquals(pagesVisited, PageWalk.MaxPages)
+        assertEquals(resumeFrom.page.value, 2 * PageWalk.MaxPages + 1)
+      case other                                                       => fail(s"expected a truncated walk, got $other")
+
   test("the attempt rail runs the effect once per page and reports success"):
     val listing = Listing(count = 3, size = 2)
     val sizes   = ListBuffer.empty[Int]

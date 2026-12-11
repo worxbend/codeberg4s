@@ -301,8 +301,11 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
     val observed = Observed()
 
     onClient(responding(403, PullRequestApiSuite.NotFoundBody), observed): client =>
-      client.pulls.isMerged(Handle, Name, Number).failed.map: _ =>
-        assert(observed.events.contains("error"), s"no error was reported: ${observed.events}")
+      client.pulls.isMerged(Handle, Name, Number).failed.map:
+        case CodebergException(CodebergError.Api(_, 403, _, _)) =>
+          // One error for the attempt, one for the final failure, as ApiPipeline documents.
+          assertEquals(observed.events, Vector("request", "response 403", "error", "error"))
+        case other                                              => fail(s"expected a 403 Api failure, got $other")
 
   // --- harness --------------------------------------------------------------
 

@@ -21,6 +21,9 @@ final case class SearchEnvelopeDto[A](ok: Option[Boolean], data: Vector[A])
 
 object SearchEnvelopeDto:
 
+  /** The key every search endpoint puts its results under, whatever those results are. */
+  val EntriesKey: String = "data"
+
   /** Reads a search envelope around any element type that already has a reader.
     *
     * Elements are decoded one at a time, so an element that fails fails the whole envelope — the same contract as a
@@ -30,6 +33,6 @@ object SearchEnvelopeDto:
     */
   given [A](using JsonDecoder[A]): JsonDecoder[SearchEnvelopeDto[A]] =
     JsonDecoder.objectOfEitherAt: (fields, at) =>
-      JsonDecoder.allAt(at.field("data"), fields.values("data")).map(decoded =>
+      JsonDecoder.allAt(at.field(EntriesKey), fields.values(EntriesKey)).map(decoded =>
         SearchEnvelopeDto(ok = fields.boolean("ok"), data = decoded)
       )

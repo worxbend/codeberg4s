@@ -1,21 +1,15 @@
 package com.worxbend.codeberg4s.organizations.actions
 
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
+import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.organizations.OrgName
+import com.worxbend.codeberg4s.organizations.{OrgName, OrganizationRequests}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.actions.wire.{
-  ActionQueries,
-  RegisterRunnerOptionDto,
-  SecretOptionDto,
-  VariableOptionDto
-}
 import com.worxbend.codeberg4s.repositories.actions.{
   ActionDecoders,
   ActionRetries,
   ActionRunJob,
   ActionRunner,
+  ActionScopeRequests,
   ActionSecret,
   ActionVariable,
   CreateVariable,
@@ -29,7 +23,6 @@ import com.worxbend.codeberg4s.repositories.actions.{
   UpdateVariable,
   VariableName
 }
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
 
@@ -95,13 +88,9 @@ import scala.concurrent.Future
   * sets a named thing to a stated value. It is '''not''' true when the request destroys something addressed by a name
   * that can be handed to a different object between the attempts.
   *
-  * That rule puts [[deleteSecret]] and [[deleteVariable]] on [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]
-  * while [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.deleteSecret]] and its variable counterpart
-  * are on [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]. '''The two groups genuinely disagree, and this
-  * is the deliberate choice''': an organisation secret is shared by every repository in the organisation, so the window
-  * in which some other actor recreates `DEPLOY_KEY` between a lost success and its retry is wider here than anywhere
-  * else in the library, and the cost of losing that race is destroying a credential this caller never asked to touch.
-  * Reconciling the two surfaces means changing the repository group, which this group does not own.
+  * That rule puts [[deleteSecret]] and [[deleteVariable]] on [[com.worxbend.codeberg4s.core.RetryEligibility.Never]].
+  * The repository, organisation and user scopes share that decision through
+  * [[com.worxbend.codeberg4s.repositories.actions.ActionRetries.deleteByName]], so it cannot drift one copy at a time.
   *
   * ==Secrets==
   *
@@ -256,7 +245,7 @@ final class OrganizationActionApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     * '''Failures.''' The group contract above.
     */
   def deleteSecret(org: OrgName, secret: SecretName): Future[Unit] =
-    pipeline.callUnit(OrganizationActionApi.deleteSecretRequest(org, secret), RetryEligibility.Never)
+    pipeline.callUnit(OrganizationActionApi.deleteSecretRequest(org, secret), ActionRetries.deleteByName)
 
   // --- variables ------------------------------------------------------------
 
@@ -329,7 +318,7 @@ final class OrganizationActionApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     * '''Failures.''' The group contract above.
     */
   def deleteVariable(org: OrgName, name: VariableName): Future[Unit] =
-    pipeline.callUnit(OrganizationActionApi.deleteVariableRequest(org, name), RetryEligibility.Never)
+    pipeline.callUnit(OrganizationActionApi.deleteVariableRequest(org, name), ActionRetries.deleteByName)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object OrganizationActionApi:
@@ -451,71 +440,43 @@ object OrganizationActionApi:
       exec.attempt(rail.deleteVariable(org, name))
 
   private def runnersRequest(org: OrgName, visibility: RunnerVisibility, params: PageParams): CodebergRequest =
-    read(ListRunnersOperation, runnersPath(org), ActionQueries.runners(visibility) ++ PagingQuery.window(params))
+    ActionScopeRequests.runners(ListRunnersOperation, actionsPath(org), visibility, params)
 
   private def runnerRequest(org: OrgName, id: RunnerId): CodebergRequest =
-    read(GetRunnerOperation, runnerPath(org, id), Nil)
+    ActionScopeRequests.runner(GetRunnerOperation, actionsPath(org), id)
 
   private def registerRunnerRequest(org: OrgName, command: RegisterRunner): CodebergRequest =
-    write(RegisterRunnerOperation, HttpMethod.Post, runnersPath(org), RegisterRunnerOptionDto.render(command))
+    ActionScopeRequests.registerRunner(RegisterRunnerOperation, actionsPath(org), command)
 
   private def deleteRunnerRequest(org: OrgName, id: RunnerId): CodebergRequest =
-    remove(DeleteRunnerOperation, runnerPath(org, id))
+    ActionScopeRequests.deleteRunner(DeleteRunnerOperation, actionsPath(org), id)
 
   private def searchRunnerJobsRequest(org: OrgName, labels: Vector[RunnerLabel]): CodebergRequest =
-    read(SearchRunnerJobsOperation, runnersPath(org) :+ "jobs", ActionQueries.runnerJobs(labels))
+    ActionScopeRequests.runnerJobs(SearchRunnerJobsOperation, actionsPath(org), labels)
 
   private def secretsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(ListSecretsOperation, secretsPath(org), PagingQuery.window(params))
+    ActionScopeRequests.secrets(ListSecretsOperation, actionsPath(org), params)
 
   private def setSecretRequest(org: OrgName, secret: SecretName, value: SecretValue): CodebergRequest =
-    write(SetSecretOperation, HttpMethod.Put, secretPath(org, secret), SecretOptionDto.render(value))
+    ActionScopeRequests.setSecret(SetSecretOperation, actionsPath(org), secret, value)
 
   private def deleteSecretRequest(org: OrgName, secret: SecretName): CodebergRequest =
-    remove(DeleteSecretOperation, secretPath(org, secret))
+    ActionScopeRequests.deleteSecret(DeleteSecretOperation, actionsPath(org), secret)
 
   private def variablesRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(ListVariablesOperation, variablesPath(org), PagingQuery.window(params))
+    ActionScopeRequests.variables(ListVariablesOperation, actionsPath(org), params)
 
   private def variableRequest(org: OrgName, name: VariableName): CodebergRequest =
-    read(GetVariableOperation, variablePath(org, name), Nil)
+    ActionScopeRequests.variable(GetVariableOperation, actionsPath(org), name)
 
   private def createVariableRequest(org: OrgName, name: VariableName, command: CreateVariable): CodebergRequest =
-    write(
-      CreateVariableOperation,
-      HttpMethod.Post,
-      variablePath(org, name),
-      VariableOptionDto.renderCreate(command),
-    )
+    ActionScopeRequests.createVariable(CreateVariableOperation, actionsPath(org), name, command)
 
   private def updateVariableRequest(org: OrgName, name: VariableName, command: UpdateVariable): CodebergRequest =
-    write(
-      UpdateVariableOperation,
-      HttpMethod.Put,
-      variablePath(org, name),
-      VariableOptionDto.renderUpdate(command),
-    )
+    ActionScopeRequests.updateVariable(UpdateVariableOperation, actionsPath(org), name, command)
 
   private def deleteVariableRequest(org: OrgName, name: VariableName): CodebergRequest =
-    remove(DeleteVariableOperation, variablePath(org, name))
+    ActionScopeRequests.deleteVariable(DeleteVariableOperation, actionsPath(org), name)
 
   private def actionsPath(org: OrgName): List[String] =
-    List("orgs", org.value, "actions")
-
-  private def runnersPath(org: OrgName): List[String] =
-    actionsPath(org) :+ "runners"
-
-  private def runnerPath(org: OrgName, id: RunnerId): List[String] =
-    runnersPath(org) :+ id.value
-
-  private def secretsPath(org: OrgName): List[String] =
-    actionsPath(org) :+ "secrets"
-
-  private def secretPath(org: OrgName, secret: SecretName): List[String] =
-    secretsPath(org) :+ secret.value
-
-  private def variablesPath(org: OrgName): List[String] =
-    actionsPath(org) :+ "variables"
-
-  private def variablePath(org: OrgName, name: VariableName): List[String] =
-    variablesPath(org) :+ name.value
+    OrganizationRequests.organizationPath(org) :+ "actions"

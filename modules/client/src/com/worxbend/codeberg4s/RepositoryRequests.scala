@@ -19,7 +19,9 @@ private[codeberg4s] object RepositoryRequests:
   /** The collection segment `/repos`, which is both a path of its own and the prefix of every repository path. */
   val ReposSegment: String = "repos"
 
-  /** The `/repos` collection root, for the operations that address no single repository — search and migrate. */
+  /** The `/repos` collection root, for the operations that address no single repository — repository search, issue
+    * search and migrate.
+    */
   def reposPath: List[String] =
     List(ReposSegment)
 

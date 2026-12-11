@@ -74,7 +74,7 @@ private[admin] object RepositoryAdminDecoders:
   val activities: Decode[Vector[RepositoryActivity]] =
     WireDecode.vector(Json.decoder[Vector[ActivityDto]])
 
-  /** A bare array of tracked-time entries, shared with the per-issue listings. */
+  /** A bare array of tracked-time entries, the same shape the per-issue listings decode. */
   val trackedTimes: Decode[Vector[TrackedTime]] =
     WireDecode.vector(Json.decoder[Vector[TrackedTimeDto]])
 

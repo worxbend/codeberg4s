@@ -2,7 +2,12 @@ package com.worxbend.codeberg4s.repositories.publishing
 
 import com.worxbend.codeberg4s.core.CodebergRequest.{empty, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.repositories.publishing.PublishingRequests.{releasePath, releasesPath}
+import com.worxbend.codeberg4s.repositories.publishing.PublishingRequests.{
+  releasePath,
+  releasesPath,
+  tagsPath,
+  topicsPath
+}
 import com.worxbend.codeberg4s.repositories.publishing.wire.{
   CreateForkOptionDto,
   CreateReleaseOptionDto,
@@ -19,7 +24,8 @@ import scala.concurrent.Future
 /** The publishing surface of a repository: releases, tags, topics, forking and templating.
   *
   * The files attached to a release are on [[assets]], a group of its own: an asset is a file rather than a record, and
-  * uploading one is the only multipart request this library sends.
+  * uploading one is a multipart request, as the issue and comment attachment uploads on
+  * [[com.worxbend.codeberg4s.issues.IssueAttachmentApi]] are.
   *
   * Reached as `client.repos.publishing`. Both error rails are here (ADR-0005): the methods on this class fail the
   * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
@@ -503,9 +509,3 @@ object RepositoryPublishingApi:
     */
   private def releaseByTagPath(owner: Owner, name: RepoName, tag: TagName): List[String] =
     releasesPath(owner, name) ++ List("tags", tag.value)
-
-  private def tagsPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "tags"
-
-  private def topicsPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "topics"

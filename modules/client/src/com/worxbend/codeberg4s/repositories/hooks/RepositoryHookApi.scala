@@ -53,8 +53,9 @@ import scala.concurrent.Future
   *     the token lacks the scope or the route is administrative. `422` '''and''' `400` both mean the request was
   *     rejected as invalid; `docs/HAZARDS.md` §4 records Forgejo using `400` where a reader would expect `422`.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; for the
+  *     webhook reads the `path` is reported as `$` and the reason is a fixed placeholder, because their decoders are
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; for the git-hook reads `path` names the offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument

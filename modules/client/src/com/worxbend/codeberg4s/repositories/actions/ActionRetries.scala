@@ -20,3 +20,12 @@ private[codeberg4s] object ActionRetries:
     */
   def updateVariable(command: UpdateVariable): RetryEligibility =
     if command.renamedTo.isEmpty then RetryEligibility.AlwaysRetry else RetryEligibility.Never
+
+  /** Whether a secret or variable delete may be repeated: it may not.
+    *
+    * A secret or variable is addressed by a '''reusable''' name, not by an id the server never hands out again. If the
+    * first attempt succeeded, its response was lost, and the same name was set again in between, a retry deletes an
+    * entry the caller never asked to delete — and a deleted secret cannot be read back to notice. A caller who knows no
+    * one else writes these entries can re-issue the call themselves.
+    */
+  val deleteByName: RetryEligibility = RetryEligibility.Never

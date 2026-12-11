@@ -55,8 +55,9 @@ import scala.concurrent.Future
   *     the scope, and `404` when no application of the account has that id. `400` is what the creation answers for a
   *     payload it rejects; `docs/HAZARDS.md` §4 records Forgejo using `400` where a reader would expect `422`.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field, which for this group is `$.id` or `$[n].id`.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
+  *     reported as `$` and the reason is a fixed placeholder, because every decoder in this group is
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is

@@ -59,6 +59,24 @@ final class IssueCommentApiSuite extends FunSuite with IssueLaneHarness:
     onApi(responding(204, "")): api =>
       api.get(Handle, Name, CommentRef).map(comment => assertEquals(comment, None))
 
+  test("a 204 padded with whitespace on the single-comment read is still read as no comment"):
+    onApi(responding(204, " \n")): api =>
+      api.get(Handle, Name, CommentRef).map(comment => assertEquals(comment, None))
+
+  test("a 204 on an edit is a success carrying nothing, not a decoding failure"):
+    onApi(responding(204, "")): api =>
+      api.edit(Handle, Name, CommentRef, orFail(EditComment.of("looks right"))).map(edited => assertEquals(edited, None))
+
+  test("a 204 padded with whitespace on an edit is still read as no comment"):
+    onApi(responding(204, " \n")): api =>
+      api.edit(Handle, Name, CommentRef, orFail(EditComment.of("looks right"))).map(edited => assertEquals(edited, None))
+
+  test("a malformed non-blank body on the single-comment read is a decoding failure, not an absent comment"):
+    onApi(responding(200, "{\"body\":")): api =>
+      api.attempt.get(Handle, Name, CommentRef).map:
+        case Left(CodebergError.DecodingFailed(_, _, _, _)) => ()
+        case other                                          => fail(s"expected DecodingFailed, got $other")
+
   test("an edit PATCHes the replacement body, and nothing else unless the caller asked"):
     val backend = RecordingBackend(responding(200, CommentBody))
 

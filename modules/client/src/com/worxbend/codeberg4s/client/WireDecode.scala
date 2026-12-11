@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s.client
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.WireModel
 import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
+import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 /** Joins the two halves of reading a response: parse the wire DTO, then project it into the domain.
   *
@@ -41,11 +42,37 @@ private[codeberg4s] object WireDecode:
     * The conversion itself needs no argument because [[com.worxbend.codeberg4s.codec.WireModel.toDomainAt]] is what
     * `D <: WireModel[A]` promises. That is also what fixes `A`: naming the DTO names the domain model it converts into.
     *
-    * Use [[single]] instead when the array is nested inside an envelope object, because then the base path is that
-    * envelope's field, not the root — see [[com.worxbend.codeberg4s.codec.WireModel.all]], which takes the path.
+    * Use [[searchResults]] for the `{"ok", "data"}` search envelope, and [[single]] for any other envelope object,
+    * because then the base path is that envelope's field, not the root — see
+    * [[com.worxbend.codeberg4s.codec.WireModel.all]], which takes the path.
     *
     * @param wire
     *   the codec module's reader for the array of wire DTOs
     */
   def vector[D <: WireModel[A], A](wire: Decode[Vector[D]]): Decode[Vector[A]] =
     single(wire)(dtos => WireModel.all(JsonPath.Root, dtos))
+
+  /** A decoder for the `{"ok", "data"}` envelope Forgejo's search endpoints return, converted element by element.
+    *
+    * This is [[vector]] for the one envelope several groups share: the base path handed to each element is
+    * [[com.worxbend.codeberg4s.wire.SearchEnvelopeDto.EntriesKey]] under the root, the same key the codec reader takes
+    * the array from, so an element failure reads as `$.data[1].login` and the two can never disagree.
+    *
+    * @param wire
+    *   the codec module's reader for the search envelope of wire DTOs
+    */
+  def searchResults[D <: WireModel[A], A](wire: Decode[SearchEnvelopeDto[D]]): Decode[Vector[A]] =
+    single(wire)(envelope => WireModel.all(JsonPath.Root.field(SearchEnvelopeDto.EntriesKey), envelope.data))
+
+  /** A decoder for an endpoint that declares `204` beside `200`/`201`, where an absent body is a success.
+    *
+    * Both statuses are `2xx`, so both reach the decoder; reading a blank body as `None` lets one method serve both
+    * without the caller knowing in advance which status the instance will send. Blank means empty or whitespace-only,
+    * so an instance that pads a `204` is still understood. Anything else goes to `present`, so a malformed body still
+    * fails rather than being read as "nothing".
+    *
+    * @param present
+    *   the decoder for the body when there is one
+    */
+  def optional[A](present: Decode[A]): Decode[Option[A]] =
+    (body: ResponseBody) => if body.isBlank then Right(None) else present(body).map(Some.apply)

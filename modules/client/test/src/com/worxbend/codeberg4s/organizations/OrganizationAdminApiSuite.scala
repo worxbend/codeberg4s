@@ -256,6 +256,27 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.members.attempt.isMember(Org, Account).map(result => assertEquals(result, Right(false)))
 
+  for status <- List(300, 302, 307, 399) do
+    test(s"a $status from the membership probe falls back to the public probe, as every 3xx does"):
+      val backend = RecordingBackend(cycling(stub(status, ""), stub(204, "")))
+
+      onApi(backend): api =>
+        api.members.isMember(Org, Account).map: member =>
+          assertEquals(member, true)
+          assertEquals(attemptsOn(backend), 2, "the public probe was not asked")
+          assertEquals(
+            backend.allInteractions.map((request, _) => request.uri.toString).lastOption,
+            Some("https://forge.example/api/v1/orgs/forgejo/public_members/earl-warren"),
+          )
+
+  test("a 400 from the membership probe is a failure, not a redirect to the public probe"):
+    val backend = RecordingBackend(responding(400, ""))
+
+    onApi(backend): api =>
+      api.members.attempt.isMember(Org, Account).map:
+        case Left(CodebergError.Api(_, 400, _, _)) => assertEquals(attemptsOn(backend), 1, "the public probe was asked")
+        case other                                 => fail(s"expected a 400 Api failure, got $other")
+
   // --- blocks ---------------------------------------------------------------
 
   test("orgs.blocks.add and orgs.blocks.remove are both PUT, at two different segments"):

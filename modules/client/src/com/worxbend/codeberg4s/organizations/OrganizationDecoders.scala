@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.issues.Label
 import com.worxbend.codeberg4s.issues.wire.LabelDto
@@ -84,8 +83,7 @@ private[organizations] object OrganizationDecoders:
 
   /** The `{"ok", "data"}` envelope the team search returns; see the object note. */
   val teamSearchResults: Decode[Vector[Team]] =
-    WireDecode.single(Json.decoder[SearchEnvelopeDto[TeamDto]]): envelope =>
-      WireModel.all(JsonPath.Root.field("data"), envelope.data)
+    WireDecode.searchResults(Json.decoder[SearchEnvelopeDto[TeamDto]])
 
   /** One label object, as the organisation label routes return it. */
   val label: Decode[Label] =

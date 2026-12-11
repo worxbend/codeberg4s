@@ -15,7 +15,7 @@ import com.worxbend.codeberg4s.repositories.hooks.{
   RepositoryIssueConfigApi,
   RepositoryWikiApi
 }
-import com.worxbend.codeberg4s.repositories.publishing.{RepositoryPublishingApi, Topic}
+import com.worxbend.codeberg4s.repositories.publishing.{PublishingRequests, RepositoryPublishingApi, Topic}
 import com.worxbend.codeberg4s.repositories.wire.RepositoryQueries
 import com.worxbend.codeberg4s.{CodebergError, Owner, RepoName, RepositoryRequests}
 
@@ -453,7 +453,7 @@ object RepositoryApi:
     read(GetBranchOperation, (RepositoryRequests.repositoryPath(owner, name) :+ "branches") ++ branch.segments, Nil)
 
   private def tagsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListTagsOperation, RepositoryRequests.repositoryPath(owner, name) :+ "tags", PagingQuery.window(params))
+    read(ListTagsOperation, PublishingRequests.tagsPath(owner, name), PagingQuery.window(params))
 
   private def commitsRequest(owner: Owner, name: RepoName, query: CommitQuery, params: PageParams): CodebergRequest =
     read(
@@ -463,13 +463,13 @@ object RepositoryApi:
     )
 
   private def releasesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListReleasesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "releases", PagingQuery.window(params))
+    read(ListReleasesOperation, PublishingRequests.releasesPath(owner, name), PagingQuery.window(params))
 
   private def releaseRequest(owner: Owner, name: RepoName, id: ReleaseId): CodebergRequest =
-    read(GetReleaseOperation, RepositoryRequests.repositoryPath(owner, name) ++ List("releases", id.value.toString), Nil)
+    read(GetReleaseOperation, PublishingRequests.releasePath(owner, name, id), Nil)
 
   private def topicsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListTopicsOperation, RepositoryRequests.repositoryPath(owner, name) :+ "topics", PagingQuery.window(params))
+    read(ListTopicsOperation, PublishingRequests.topicsPath(owner, name), PagingQuery.window(params))
 
   private def contentsRequest(owner: Owner, name: RepoName, path: ContentPath, ref: Option[RefName]): CodebergRequest =
     read(

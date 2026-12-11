@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.users
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.repositories.Repository
 import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
@@ -30,8 +29,7 @@ private[users] object UserDecoders:
 
   /** The `{"ok", "data"}` envelope the user search returns. */
   val searchResults: Decode[Vector[User]] =
-    WireDecode.single(Json.decoder[SearchEnvelopeDto[UserDto]]): envelope =>
-      WireModel.all(JsonPath.Root.field("data"), envelope.data)
+    WireDecode.searchResults(Json.decoder[SearchEnvelopeDto[UserDto]])
 
   /** A bare array of repository objects, read by the model `client.repos` already uses. */
   val repositories: Decode[Vector[Repository]] =

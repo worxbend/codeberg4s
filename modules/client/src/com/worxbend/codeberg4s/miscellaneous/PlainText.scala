@@ -29,9 +29,9 @@ private[codeberg4s] object PlainText:
     * carries the bytes and the charset the response declared, so that the JSON endpoints, which are nearly all of them,
     * never pay for a decoding they do not want. Here the decoding is exactly what was asked for, and it uses the
     * charset the response declared rather than one picked here: see [[com.worxbend.codeberg4s.core.ResponseBody.text]].
-    * In practice that charset is UTF-8, because Forgejo answers `text/plain; charset=utf-8` on every endpoint that
-    * reaches this decoder, but the header is read rather than assumed and an instance behind a proxy that rewrote it is
-    * still understood.
+    * In practice that charset is UTF-8, because Forgejo answers `text/plain; charset=utf-8` (signing keys, logs, diffs)
+    * or `text/html; charset=utf-8` (rendered markup) on the endpoints that reach this decoder, but the header is read
+    * rather than assumed and an instance behind a proxy that rewrote it is still understood.
     */
   val decoder: Decode[String] =
     (body: ResponseBody) => Right(body.text)

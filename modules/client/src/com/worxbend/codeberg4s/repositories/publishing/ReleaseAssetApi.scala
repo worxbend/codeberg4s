@@ -13,9 +13,9 @@ import scala.concurrent.Future
   *
   * Reached as `client.repos.publishing.assets`. It is a group of its own rather than more methods on
   * [[RepositoryPublishingApi]] because that class had grown past what a reader can hold in their head, and because an
-  * asset is the one thing on the publishing surface that is a '''file''' rather than a record: it is the only place in
-  * the library that sends a multipart body. The endpoints, the models and the retry decisions are unchanged by the
-  * move.
+  * asset is the one thing on the publishing surface that is a '''file''' rather than a record: it is sent as a
+  * multipart body, as the issue and comment attachment uploads on [[com.worxbend.codeberg4s.issues.IssueAttachmentApi]]
+  * are. The endpoints, the models and the retry decisions are unchanged by the move.
   *
   * Both error rails are here (ADR-0005): the methods on this class fail the `Future` with
   * [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[ReleaseAssetApi.attempt]] return library
@@ -79,9 +79,11 @@ final class ReleaseAssetApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
 
   /** Uploads a file and attaches it to a release — `POST /repos/{owner}/{repo}/releases/{id}/assets`.
     *
-    * '''The only `multipart/form-data` request this library sends.''' The bytes go in a part named `attachment`, which
-    * is the name the spec declares, and [[UploadAsset.name]] — when set — goes in the `name` query parameter, which is
-    * what Forgejo stores the attachment as. The boundary is chosen by the transport, never here.
+    * '''A `multipart/form-data` request''', like the attachment uploads on
+    * [[com.worxbend.codeberg4s.issues.IssueAttachmentApi]] and unlike every JSON call around it. The bytes go in a part
+    * named `attachment`, which is the name the spec declares, and [[UploadAsset.name]] — when set — goes in the `name`
+    * query parameter, which is what Forgejo stores the attachment as. The boundary is chosen by the transport, never
+    * here.
     *
     * '''The bytes are held in memory, whole.''' A caller uploading a multi-gigabyte artefact should not use this
     * method; streaming an upload is a different shape of API that this library does not offer yet, and pretending
@@ -136,7 +138,8 @@ final class ReleaseAssetApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
 
   /** Removes an attachment from a release — `DELETE /repos/{owner}/{repo}/releases/{id}/assets/{attachment_id}`.
     *
-    * '''Never retried''' — see the group's retry note.
+    * '''Never retried''', as a conservative choice: a repeat of an applied delete answers `404`, which would report a
+    * success as a failure. After a lost `204` the caller confirms with [[getAsset]] or [[assets]].
     *
     * '''Failures.''' The group contract above. Success is `204` with no body.
     */

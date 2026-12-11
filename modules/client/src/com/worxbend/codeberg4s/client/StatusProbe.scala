@@ -9,7 +9,9 @@ import scala.concurrent.Future
   * Several Forgejo `GET`s answer with a status and no body — merged or not, member or not, following or not, starred or
   * not. Written once here so those checks cannot drift, and so a negative answer is a successful call rather than a
   * failure: the `404` reaches telemetry as a response, never as [[com.worxbend.codeberg4s.core.Telemetry.onError]].
-  * Retried under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]] like any other `GET`.
+  * Retried under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]] like any other `GET`. Forgejo also
+  * answers `404` for a subject that does not exist or that the credentials cannot see, so `false` covers those too;
+  * only `401` and `403` stay on the error channel, and a caller reads the subject itself to tell them apart.
   */
 private[codeberg4s] object StatusProbe:
 

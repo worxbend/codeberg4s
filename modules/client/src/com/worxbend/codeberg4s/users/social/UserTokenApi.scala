@@ -104,8 +104,9 @@ final class UserTokenApi private[codeberg4s] (pipeline: ApiPipeline[Future], aut
     * nowhere to put one even if a release started sending it. What identifies a token to a human is
     * [[AccessToken.lastEight]].
     *
-    * '''Failures.''' The group contract above; a decoding failure means an element carried no `id`, reported at `$[n]`.
-    * `GET` is safe, so the call is retried under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
+    * '''Failures.''' The group contract above; a decoding failure means an element carried no `id`, reported at `$`,
+    * because the listing is read through a sensitive decoder. `GET` is safe, so the call is retried under
+    * [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
     */
   def list(username: Username, params: PageParams): Future[Page[AccessToken]] =
     basicOnly(pipeline.callPage(UserTokenApi.listRequest(username, params), params)(using SocialDecoders.accessTokens))
@@ -139,9 +140,9 @@ final class UserTokenApi private[codeberg4s] (pipeline: ApiPipeline[Future], aut
     * The decoder this call passes to the pipeline is therefore marked
     * [[com.worxbend.codeberg4s.core.Decode.sensitive]], and the pipeline substitutes
     * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] for the excerpt as it builds the failure. The `path`
-    * and the reason survive untouched, so the failure is still diagnosable, and the placeholder still reports that a
-    * body arrived and how many bytes it held; what is lost is the payload dump, which for this one endpoint is the part
-    * nobody may see.
+    * is reported as `$` and the reason is a fixed placeholder; the status, the operation, the timing and the withheld
+    * byte count remain, so the placeholder still reports that a body arrived and how many bytes it held; what is lost
+    * is the payload dump, which for this one endpoint is the part nobody may see.
     *
     * '''The substitution happens inside the pipeline, and that is the point.''' Scrubbing the failure here, after the
     * call returned, would have left [[com.worxbend.codeberg4s.core.Telemetry.onError]] observing the un-scrubbed one:

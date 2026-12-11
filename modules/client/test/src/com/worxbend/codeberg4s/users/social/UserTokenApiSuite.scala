@@ -46,28 +46,40 @@ final class UserTokenApiSuite extends FunSuite with ClientSuiteHarness:
 
   // --- pre-flight -----------------------------------------------------------
 
-  test("without basic credentials the listing is refused before any request is sent"):
-    val backend = RecordingBackend(responding(200, UserTokenApiSuite.ListBody))
+  for (credentials, auth) <- List[(String, Auth)](
+                               "anonymous" -> Auth.Anonymous,
+                               "a token"   -> Auth.Token(orFail(ApiToken.from("t0ken"))),
+                             )
+  do
+    test(s"with $credentials instead of basic credentials the listing is refused before any request is sent"):
+      val backend = RecordingBackend(responding(200, UserTokenApiSuite.ListBody))
 
-    onApi(backend, Auth.Anonymous): api =>
-      api.attempt.list(Handle, PageParams.First).map:
-        case Left(CodebergError.Validation(field, message)) =>
-          assertEquals(field, "auth")
-          assertEquals(message, UserTokenApi.BasicOnlyMessage)
+      onApi(backend, auth): api =>
+        api.attempt.list(Handle, PageParams.First).map:
+          case Left(CodebergError.Validation(field, message)) =>
+            assertEquals(field, "auth")
+            assertEquals(message, UserTokenApi.BasicOnlyMessage)
+            assertEquals(attemptsOn(backend), 0, "a request reached the instance")
+          case other                                          => fail(s"expected a Validation failure, got $other")
+
+    test(s"with $credentials the same refusal covers list, create and delete, on both rails"):
+      val backend = RecordingBackend(responding(204, ""))
+      val refusal = CodebergError.Validation("auth", UserTokenApi.BasicOnlyMessage)
+
+      onApi(backend, auth): api =>
+        for
+          listed       <- api.list(Handle, PageParams.First).failed
+          created      <- api.create(Handle, orFail(CreateAccessToken.named("ci"))).failed
+          deleted      <- api.delete(Handle, ById).failed
+          typedCreated <- api.attempt.create(Handle, orFail(CreateAccessToken.named("ci")))
+          typedDeleted <- api.attempt.delete(Handle, ById)
+        yield
+          assertEquals(refusedField(created), Some("auth"))
+          assertEquals(refusedField(deleted), Some("auth"))
+          assertEquals(List(listed, created, deleted), List.fill(3)(CodebergException(refusal)))
+          assertEquals(typedCreated, Left(refusal))
+          assertEquals(typedDeleted, Left(refusal))
           assertEquals(attemptsOn(backend), 0, "a request reached the instance")
-        case other                                          => fail(s"expected a Validation failure, got $other")
-
-  test("the same refusal covers create and delete, on the convenience rail too"):
-    val backend = RecordingBackend(responding(204, ""))
-
-    onApi(backend, Auth.Anonymous): api =>
-      for
-        created <- api.create(Handle, orFail(CreateAccessToken.named("ci"))).failed
-        deleted <- api.delete(Handle, ById).failed
-      yield
-        assertEquals(refusedField(created), Some("auth"))
-        assertEquals(refusedField(deleted), Some("auth"))
-        assertEquals(attemptsOn(backend), 0, "a request reached the instance")
 
   private def refusedField(raised: Throwable): Option[String] =
     raised match

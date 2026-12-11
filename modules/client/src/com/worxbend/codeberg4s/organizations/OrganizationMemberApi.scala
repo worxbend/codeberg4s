@@ -151,9 +151,10 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]] like any other `GET`. A `404`
     * is not a retryable status, so the `false` answer is never reached by way of an exhausted retry budget.
     *
-    * '''Failures.''' The group contract above, minus `404` and minus the decoding case — nothing is parsed. `401` and
-    * `403` still arrive as [[com.worxbend.codeberg4s.CodebergError.Api]], so an unreadable organisation does not
-    * masquerade as a non-member.
+    * '''Failures.''' The group contract above, minus `404` and minus the decoding case — nothing is parsed. `false`
+    * also covers an organisation or user that does not exist or that these credentials cannot see, because Forgejo
+    * answers `404` for all of them; only `401` and `403` stay on the error channel, as
+    * [[com.worxbend.codeberg4s.CodebergError.Api]]. Read the subject (`organizations.get`) to tell them apart.
     *
     * @param org
     *   the organisation handle

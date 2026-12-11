@@ -1,20 +1,14 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
+import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.actions.wire.{
-  ActionQueries,
-  RegisterRunnerOptionDto,
-  SecretOptionDto,
-  VariableOptionDto
-}
 import com.worxbend.codeberg4s.repositories.actions.{
   ActionDecoders,
   ActionRetries,
   ActionRunJob,
   ActionRunner,
+  ActionScopeRequests,
   ActionVariable,
   CreateVariable,
   RegisterRunner,
@@ -27,7 +21,6 @@ import com.worxbend.codeberg4s.repositories.actions.{
   UpdateVariable,
   VariableName
 }
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
 
@@ -215,7 +208,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def deleteSecret(secret: SecretName): Future[Unit] =
-    pipeline.callUnit(UserActionApi.deleteSecretRequest(secret), RetryEligibility.Never)
+    pipeline.callUnit(UserActionApi.deleteSecretRequest(secret), ActionRetries.deleteByName)
 
   // --- variables ------------------------------------------------------------
 
@@ -286,7 +279,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def deleteVariable(name: VariableName): Future[Unit] =
-    pipeline.callUnit(UserActionApi.deleteVariableRequest(name), RetryEligibility.Never)
+    pipeline.callUnit(UserActionApi.deleteVariableRequest(name), ActionRetries.deleteByName)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object UserActionApi:
@@ -387,71 +380,39 @@ object UserActionApi:
       exec.attempt(rail.deleteVariable(name))
 
   private def runnersRequest(visibility: RunnerVisibility, params: PageParams): CodebergRequest =
-    read(
-      ListRunnersOperation,
-      runnersPath,
-      ActionQueries.runners(visibility) ++ PagingQuery.window(params),
-    )
+    ActionScopeRequests.runners(ListRunnersOperation, actionsPath, visibility, params)
 
   private def runnerRequest(id: RunnerId): CodebergRequest =
-    read(GetRunnerOperation, runnerPath(id), Nil)
+    ActionScopeRequests.runner(GetRunnerOperation, actionsPath, id)
 
   private def registerRunnerRequest(command: RegisterRunner): CodebergRequest =
-    write(
-      RegisterRunnerOperation,
-      HttpMethod.Post,
-      runnersPath,
-      RegisterRunnerOptionDto.render(command),
-    )
+    ActionScopeRequests.registerRunner(RegisterRunnerOperation, actionsPath, command)
 
   private def deleteRunnerRequest(id: RunnerId): CodebergRequest =
-    remove(DeleteRunnerOperation, runnerPath(id))
+    ActionScopeRequests.deleteRunner(DeleteRunnerOperation, actionsPath, id)
 
   private def searchRunnerJobsRequest(labels: Vector[RunnerLabel]): CodebergRequest =
-    read(SearchRunnerJobsOperation, runnersPath :+ "jobs", ActionQueries.runnerJobs(labels))
+    ActionScopeRequests.runnerJobs(SearchRunnerJobsOperation, actionsPath, labels)
 
   private def setSecretRequest(secret: SecretName, value: SecretValue): CodebergRequest =
-    write(SetSecretOperation, HttpMethod.Put, secretPath(secret), SecretOptionDto.render(value))
+    ActionScopeRequests.setSecret(SetSecretOperation, actionsPath, secret, value)
 
   private def deleteSecretRequest(secret: SecretName): CodebergRequest =
-    remove(DeleteSecretOperation, secretPath(secret))
+    ActionScopeRequests.deleteSecret(DeleteSecretOperation, actionsPath, secret)
 
   private def variablesRequest(params: PageParams): CodebergRequest =
-    read(ListVariablesOperation, variablesPath, PagingQuery.window(params))
+    ActionScopeRequests.variables(ListVariablesOperation, actionsPath, params)
 
   private def variableRequest(name: VariableName): CodebergRequest =
-    read(GetVariableOperation, variablePath(name), Nil)
+    ActionScopeRequests.variable(GetVariableOperation, actionsPath, name)
 
   private def createVariableRequest(name: VariableName, command: CreateVariable): CodebergRequest =
-    write(
-      CreateVariableOperation,
-      HttpMethod.Post,
-      variablePath(name),
-      VariableOptionDto.renderCreate(command),
-    )
+    ActionScopeRequests.createVariable(CreateVariableOperation, actionsPath, name, command)
 
   private def updateVariableRequest(name: VariableName, command: UpdateVariable): CodebergRequest =
-    write(
-      UpdateVariableOperation,
-      HttpMethod.Put,
-      variablePath(name),
-      VariableOptionDto.renderUpdate(command),
-    )
+    ActionScopeRequests.updateVariable(UpdateVariableOperation, actionsPath, name, command)
 
   private def deleteVariableRequest(name: VariableName): CodebergRequest =
-    remove(DeleteVariableOperation, variablePath(name))
+    ActionScopeRequests.deleteVariable(DeleteVariableOperation, actionsPath, name)
 
-  private def runnersPath: List[String] =
-    AccountRequests.path("actions", "runners")
-
-  private def runnerPath(id: RunnerId): List[String] =
-    runnersPath :+ id.value
-
-  private def secretPath(secret: SecretName): List[String] =
-    AccountRequests.path("actions", "secrets", secret.value)
-
-  private def variablesPath: List[String] =
-    AccountRequests.path("actions", "variables")
-
-  private def variablePath(name: VariableName): List[String] =
-    variablesPath :+ name.value
+  private val actionsPath: List[String] = AccountRequests.path("actions")

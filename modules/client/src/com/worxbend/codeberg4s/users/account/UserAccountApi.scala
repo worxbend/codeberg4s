@@ -110,10 +110,10 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** Replaces the account's avatar — `POST /user/avatar`.
     *
-    * '''A base64 string in a JSON body, not a multipart upload.''' That is unusual — release assets and repository
-    * avatars elsewhere in Forgejo are multipart — and it is what `spec/swagger.v1.json` declares: the body is an
-    * `UpdateUserAvatarOption` whose one `image` property is documented as base64. See [[AvatarImage]], which is how a
-    * caller gets from a file on disk to a value this method takes.
+    * '''A base64 string in a JSON body, not a multipart upload.''' Release assets and issue attachments are multipart;
+    * the repository and organisation avatars take the same base64 JSON body. It is what `spec/swagger.v1.json`
+    * declares: the body is an `UpdateUserAvatarOption` whose one `image` property is documented as base64. See
+    * [[AvatarImage]], which is how a caller gets from a file on disk to a value this method takes.
     *
     * '''Never retried''', because it is a `POST` and this library never repeats one. The effect of a repeat would in
     * fact be harmless — the second upload overwrites the first with the same bytes — but Forgejo offers no idempotency
@@ -197,8 +197,8 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** Removes email addresses from the account — `DELETE /user/emails`.
     *
-    * '''This `DELETE` carries a body''', which is unusual and is the only one in the library: the addresses to remove
-    * are named in a `DeleteEmailOption` and nowhere else, so there is no other way to issue the call. See
+    * '''This `DELETE` carries a body''', which is unusual: the addresses to remove are named in a `DeleteEmailOption`
+    * and nowhere else, so there is no other way to issue the call. See
     * [[com.worxbend.codeberg4s.core.CodebergRequest.removeWithBody]].
     *
     * '''Retried''', because the request is idempotent by address: it names the exact values to remove, and after any

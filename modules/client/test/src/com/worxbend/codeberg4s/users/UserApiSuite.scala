@@ -75,6 +75,12 @@ final class UserApiSuite extends FunSuite with ClientSuiteHarness:
         case Left(CodebergError.DecodingFailed(ctx, _, _, _)) => assertEquals(ctx.operation, UserApi.SearchOperation)
         case other                                            => fail(s"expected a decoding failure, got $other")
 
+  test("a bad element of the search envelope reports its position inside data, not at the root"):
+    onApi(responding(200, UserApiSuite.SearchWithBadElementBody)): users =>
+      users.attempt.search(Keyword, FirstPage).map:
+        case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.data[1].login")
+        case other                                             => fail(s"expected a decoding failure, got $other")
+
   // --- paging ---------------------------------------------------------------
 
   test("a page reads its neighbours from the Link header and its total from x-total-count"):
@@ -246,6 +252,10 @@ object UserApiSuite:
       |  ],
       |  "ok": true
       |}""".stripMargin
+
+  /** A search envelope whose second element carries no `login`, so the failure must be reported at `$.data[1].login`. */
+  private val SearchWithBadElementBody: String =
+    """{"ok": true, "data": [{"id": 165118, "login": "0x20fearless"}, {"id": 73579}]}"""
 
   private val UserListBody: String =
     """[{"id": 165118, "login": "0x20fearless"}, {"id": 73579, "login": "earl-warren"}]"""

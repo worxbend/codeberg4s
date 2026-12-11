@@ -81,9 +81,10 @@ import scala.concurrent.Future
   *
   * [[isFollowing]], [[follows]] and [[isStarred]] are `GET`s whose whole payload is the status code: `204` for yes,
   * `404` for no. They are exposed as `Future[Boolean]` rather than as a `Future[Unit]` that throws on a negative
-  * answer, because "I do not follow this account" is not an error. `401` and `403` still arrive as
-  * [[com.worxbend.codeberg4s.CodebergError.Api]], so an account the credentials cannot see does not masquerade as an
-  * account they do not follow. All three go through [[com.worxbend.codeberg4s.client.StatusProbe]], so they cannot
+  * answer, because "I do not follow this account" is not an error. `false` also covers an account or repository that
+  * does not exist or that these credentials cannot see, because Forgejo answers `404` for all of them; only `401` and
+  * `403` stay on the error channel, as [[com.worxbend.codeberg4s.CodebergError.Api]]. Read the subject (`users.get` or
+  * `repos.get`) to tell them apart. All three go through [[com.worxbend.codeberg4s.client.StatusProbe]], so they cannot
   * drift from each other or from the library's other status-as-answer probes.
   *
   * @param pipeline

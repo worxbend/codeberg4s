@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.users.Username
 
-/** The path prefixes the five API classes of this package share.
+/** The path prefixes the API classes of this package and its subpackages share.
   *
   * The request shapes these paths are handed to live in the companion of
   * [[com.worxbend.codeberg4s.core.CodebergRequest]], shared with the whole library.

@@ -57,8 +57,10 @@ import scala.concurrent.Future
   *     `422` '''and''' `400` both mean the request was rejected as invalid; `docs/HAZARDS.md` §4 captured Forgejo using
   *     both, so a caller checking only for `422` will miss half of them.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field, at its position for a listing.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
+  *     reported as `$` and the reason is a fixed placeholder, because every read here goes through a
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]] decoder; the status, operation, timing and withheld byte count
+  *     remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is

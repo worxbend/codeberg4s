@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.repositories.wire.{
@@ -38,8 +37,7 @@ private[repositories] object RepositoryDecoders:
 
   /** The `{"ok", "data"}` envelope the search endpoint returns. */
   val searchResults: Decode[Vector[Repository]] =
-    WireDecode.single(Json.decoder[SearchEnvelopeDto[RepositoryDto]]): envelope =>
-      WireModel.all(JsonPath.Root.field("data"), envelope.data)
+    WireDecode.searchResults(Json.decoder[SearchEnvelopeDto[RepositoryDto]])
 
   /** One branch object. */
   val branch: Decode[Branch] =

@@ -57,8 +57,9 @@ import scala.concurrent.Future
   *     `404` for these operations at all: the spec's response list is incomplete here, and treating its silence as a
   *     promise would be exactly the guesswork `docs/HAZARDS.md` warns against.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field, which for this group is `$.id` or `$[n].id`.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
+  *     reported as `$` and the reason is a fixed placeholder, because every decoder in this group is
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is
