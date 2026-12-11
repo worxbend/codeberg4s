@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.repositories.actions.wire
 
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.actions.{DispatchedWorkflowRun, RunId}
+import com.worxbend.codeberg4s.repositories.actions.DispatchedWorkflowRun
 
 /** Forgejo's `DispatchWorkflowRun` model — what a dispatch reports when it was asked to report anything.
   *
@@ -34,7 +34,7 @@ final case class DispatchedWorkflowRunDto(
   def toDomain: Either[DecodeFailure, DispatchedWorkflowRun] =
     Right(
       DispatchedWorkflowRun(
-        id        = id.flatMap(value => RunId.from(value).toOption),
+        id        = ActionWire.run(id),
         runNumber = runNumber,
         jobs      = jobs,
       )
@@ -53,5 +53,5 @@ object DispatchedWorkflowRunDto:
     DispatchedWorkflowRunDto(
       id        = fields.number("id"),
       runNumber = fields.number("run_number"),
-      jobs      = ActionWire.strings(fields, "jobs"),
+      jobs      = fields.texts("jobs"),
     )

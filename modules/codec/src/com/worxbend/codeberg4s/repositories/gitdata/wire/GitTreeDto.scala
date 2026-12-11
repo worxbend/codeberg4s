@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.gitdata.GitTreeEntry
 
@@ -45,7 +45,7 @@ final case class GitTreeDto(
     * instance omitted is still a usable list of entries.
     */
   def toDomain: Either[DecodeFailure, Vector[GitTreeEntry]] =
-    ArrayElements.convert(JsonPath.Root.field("tree"), entries)((dto, path) => dto.toDomainAt(path))
+    WireModel.all(JsonPath.Root.field("tree"), entries)
 
 object GitTreeDto:
 

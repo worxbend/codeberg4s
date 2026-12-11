@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.{Release, ReleaseId, TagName}
 import com.worxbend.codeberg4s.users.wire.UserDto
@@ -80,7 +80,7 @@ final case class ReleaseDto(
       identifier <- Wire.validated(at, "id", id)(ReleaseId.from)
       tag        <- Wire.validated(at, "tag_name", tagName)(TagName.from)
       publisher  <- Wire.nested(at, "author", author)(_.toDomainAt(_))
-      attached   <- ArrayElements.convert(at.field("assets"), assets)((dto, path) => dto.toDomainAt(path))
+      attached   <- WireModel.all(at.field("assets"), assets)
     yield Release(
       id                = identifier,
       tagName           = tag,

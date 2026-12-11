@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
-import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditGitHook, EditHook, HookConfig, HookSecret}
+import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditGitHook, EditHook, HookConfig, HookEvent, HookSecret}
 
 /** Forgejo's `CreateHookOption`, `EditHookOption` and `EditGitHookOption` request models.
   *
@@ -64,7 +64,7 @@ private[codeberg4s] object HookOptionDto:
     val fields = List(
       Some(TypeKey                                   -> JsonValue.Str(command.hookType.wireValue)),
       Some(ConfigKey                                 -> config(command.config.sortedEntries, command.secret)),
-      Option.when(command.events.nonEmpty)(EventsKey -> events(command)),
+      Option.when(command.events.nonEmpty)(EventsKey -> events(command.events)),
       command.branchFilter.map(glob        => BranchFilterKey -> JsonValue.Str(glob)),
       command.authorizationHeader.map(head => HookConfig.AuthorizationHeaderKey -> JsonValue.Str(head.reveal)),
       Some(ActiveKey -> JsonValue.Bool(command.isActive)),
@@ -89,9 +89,7 @@ private[codeberg4s] object HookOptionDto:
 
     val fields = List(
       Option.when(entries.nonEmpty || command.secret.isDefined)(ConfigKey -> config(entries, command.secret)),
-      command.events.map(subscriptions     =>
-        EventsKey -> JsonValue.Arr.from(subscriptions.map(event => JsonValue.Str(event.wireValue)))
-      ),
+      command.events.map(subscriptions     => EventsKey -> events(subscriptions)),
       command.branchFilter.map(glob        => BranchFilterKey -> JsonValue.Str(glob)),
       command.authorizationHeader.map(head => HookConfig.AuthorizationHeaderKey -> JsonValue.Str(head.reveal)),
       command.isActive.map(active          => ActiveKey -> JsonValue.Bool(active)),
@@ -114,5 +112,6 @@ private[codeberg4s] object HookOptionDto:
 
     JsonValue.Obj.from(stated ++ signing)
 
-  private def events(command: CreateHook): JsonValue.Arr =
-    JsonValue.Arr.from(command.events.map(event => JsonValue.Str(event.wireValue)))
+  /** The `events` array: each subscription's wire spelling, in the caller's order. */
+  private def events(subscriptions: Vector[HookEvent]): JsonValue.Arr =
+    JsonValue.Arr.from(subscriptions.map(event => JsonValue.Str(event.wireValue)))

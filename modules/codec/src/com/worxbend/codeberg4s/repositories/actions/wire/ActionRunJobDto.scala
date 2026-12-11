@@ -3,7 +3,7 @@ package com.worxbend.codeberg4s.repositories.actions.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.actions.{ActionRunJob, JobAttempt, JobId, RunId}
+import com.worxbend.codeberg4s.repositories.actions.{ActionRunJob, JobAttempt, JobId}
 
 /** Forgejo's `ActionRunJob` model, field for field.
   *
@@ -45,7 +45,7 @@ final case class ActionRunJobDto(
         ActionRunJob(
           id      = identifier,
           name    = name,
-          runId   = runId.flatMap(value => RunId.from(value).toOption),
+          runId   = ActionWire.run(runId),
           status  = ActionWire.status(status),
           needs   = needs,
           runsOn  = runsOn,
@@ -71,8 +71,8 @@ object ActionRunJobDto:
       name    = fields.text("name"),
       runId   = fields.number("run_id"),
       status  = fields.text("status"),
-      needs   = ActionWire.strings(fields, "needs"),
-      runsOn  = ActionWire.strings(fields, "runs_on"),
+      needs   = fields.texts("needs"),
+      runsOn  = fields.texts("runs_on"),
       attempt = fields.number("attempt"),
       taskId  = fields.number("task_id"),
       handle  = fields.text("handle"),

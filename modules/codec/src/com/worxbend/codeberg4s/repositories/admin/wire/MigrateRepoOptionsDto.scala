@@ -8,7 +8,7 @@ import com.worxbend.codeberg4s.repositories.admin.{CreatePushMirror, MigrateRepo
   * An object rather than a case class, for the reason [[com.worxbend.codeberg4s.issues.wire.CreateIssueOptionDto]]
   * gives: a request model is a rendering, not a value anyone holds.
   *
-  * ==This is one of three places a secret is written down==
+  * ==This is one of two places a remote credential is written down==
   *
   * [[com.worxbend.codeberg4s.repositories.admin.RemoteCredential.reveal]] is called here and in
   * [[PushMirrorOptionDto]], and nowhere else. What comes out is handed straight to `Json.render`, which escapes it into

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.access.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.access.{
   ApprovalCount,
   BranchProtectionSettings,
@@ -76,13 +76,13 @@ private[wire] object BranchProtectionSettingsDto:
     value => key -> JsonValue.Str(value)
 
   private def texts(key: String): Vector[String] => (String, JsonValue) =
-    values => key -> JsonValue.Arr.from(values.map(JsonValue.Str.apply))
+    values => key -> WireValues.strings(values)
 
   private def logins(key: String): Vector[Username] => (String, JsonValue) =
-    values => key -> JsonValue.Arr.from(values.map(name => JsonValue.Str(name.value)))
+    values => key -> WireValues.strings(values.map(_.value))
 
   private def slugs(key: String): Vector[TeamSlug] => (String, JsonValue) =
-    values => key -> JsonValue.Arr.from(values.map(slug => JsonValue.Str(slug.value)))
+    values => key -> WireValues.strings(values.map(_.value))
 
 /** Forgejo's `CreateBranchProtectionOption` request model — the body of
   * `POST /repos/{owner}/{repo}/branch_protections`.

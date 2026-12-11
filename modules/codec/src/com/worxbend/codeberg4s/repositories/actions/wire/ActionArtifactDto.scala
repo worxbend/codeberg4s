@@ -3,7 +3,7 @@ package com.worxbend.codeberg4s.repositories.actions.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.actions.{ActionArtifact, ArtifactId, RunId}
+import com.worxbend.codeberg4s.repositories.actions.{ActionArtifact, ArtifactId}
 
 /** Forgejo's `ActionArtifact` model, field for field.
   *
@@ -51,7 +51,7 @@ final case class ActionArtifactDto(
           sizeInBytes        = sizeInBytes,
           isExpired          = expired.getOrElse(false),
           archiveDownloadUrl = archiveDownloadUrl,
-          runId              = runId.flatMap(value => RunId.from(value).toOption),
+          runId              = ActionWire.run(runId),
           createdAt          = Timestamps.parseOptional(createdAt),
           updatedAt          = Timestamps.parseOptional(updatedAt),
           expiresAt          = Timestamps.parseOptional(expiresAt),

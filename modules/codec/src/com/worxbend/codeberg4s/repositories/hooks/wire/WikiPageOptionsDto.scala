@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
-import com.worxbend.codeberg4s.repositories.FileContent
 import com.worxbend.codeberg4s.repositories.hooks.{CreateWikiPage, EditWikiPage}
 
 /** Forgejo's `CreateWikiPageOptions` request model — the body of both `POST /repos/{owner}/{repo}/wiki/new` and
@@ -33,7 +32,7 @@ private[codeberg4s] object WikiPageOptionsDto:
   def renderCreate(command: CreateWikiPage): String =
     val fields = List(
       Some(TitleKey   -> JsonValue.Str(command.title.value)),
-      Some(ContentKey -> JsonValue.Str(payload(command.content))),
+      Some(ContentKey -> JsonValue.Str(command.content.raw)),
       command.message.map(text => MessageKey -> JsonValue.Str(text)),
     ).flatten
 
@@ -43,21 +42,8 @@ private[codeberg4s] object WikiPageOptionsDto:
   def renderEdit(command: EditWikiPage): String =
     val fields = List(
       command.renamedTo.map(title => TitleKey -> JsonValue.Str(title.value)),
-      Some(ContentKey -> JsonValue.Str(payload(command.content))),
+      Some(ContentKey -> JsonValue.Str(command.content.raw)),
       command.message.map(text => MessageKey -> JsonValue.Str(text)),
     ).flatten
 
     Json.render(JsonValue.Obj.from(fields))
-
-  /** The base64 payload of `content`.
-    *
-    * The [[com.worxbend.codeberg4s.repositories.FileContent.Opaque]] branch is unreachable from the public API —
-    * [[com.worxbend.codeberg4s.repositories.hooks.CreateWikiPage.of]] and
-    * [[com.worxbend.codeberg4s.repositories.hooks.EditWikiPage.of]] reject it — and is written out rather than left to
-    * a partial match so that a future command type cannot introduce the hole silently. Its `raw` is what the instance
-    * sent for that content, which is the closest thing to a correct value that exists.
-    */
-  private def payload(content: FileContent): String =
-    content match
-      case FileContent.Base64(raw)    => raw
-      case FileContent.Opaque(_, raw) => raw

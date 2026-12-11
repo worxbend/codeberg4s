@@ -66,7 +66,7 @@ object ActionRunnerDto:
       name        = fields.text("name"),
       description = fields.text("description"),
       status      = fields.text("status"),
-      labels      = ActionWire.strings(fields, "labels"),
+      labels      = fields.texts("labels"),
       ephemeral   = fields.boolean("ephemeral"),
       ownerId     = fields.number("owner_id"),
       repoId      = fields.number("repo_id"),

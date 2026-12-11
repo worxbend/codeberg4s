@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.gitdata.FileCommit
@@ -53,7 +53,7 @@ final case class FileCommitDto(
     for
       identifier <- Wire.validated(at, "sha", sha)(CommitSha.from)
       root       <- Wire.nested(at, "tree", tree)(_.toDomainAt(_))
-      ancestors  <- ArrayElements.convert(at.field("parents"), parents)((dto, path) => dto.toDomainAt(path))
+      ancestors  <- WireModel.all(at.field("parents"), parents)
     yield FileCommit(
       sha       = identifier,
       message   = message,

@@ -109,6 +109,27 @@ final class AdminRequestsSuite extends FunSuite:
         """"issues":false,"labels":false,"milestones":false,"pull_requests":false,"releases":false,"wiki":false}""",
     )
 
+  test("a migrate emits every optional field and only the flags the caller set, in the order the renderer declares"):
+    val command = MigrateRepository
+      .from("https://gitlab.example/a/b.git", repo("b"))
+      .ownedBy(owner("forgejo"))
+      .describedAs("d")
+      .usingService(MigrationService.GitLab)
+      .asPrivate
+      .asMirror
+      .every("8h")
+      .withLfsFrom("https://lfs.example")
+      .withLabels
+      .withWiki
+
+    assertEquals(
+      MigrateRepoOptionsDto.render(command),
+      """{"clone_addr":"https://gitlab.example/a/b.git","repo_name":"b","private":true,"mirror":true,"lfs":true,""" +
+        """"issues":false,"labels":true,"milestones":false,"pull_requests":false,"releases":false,"wiki":true,""" +
+        """"repo_owner":"forgejo","description":"d","service":"gitlab","mirror_interval":"8h",""" +
+        """"lfs_endpoint":"https://lfs.example"}""",
+    )
+
   test("a migrate carries the remote credential in the body, which is the only place it may appear"):
     val command = MigrateRepository
       .from("https://github.com/a/b.git", repo("b"))
@@ -180,6 +201,21 @@ final class AdminRequestsSuite extends FunSuite:
 
     assert(PushMirrorOptionDto.render(command).contains(""""remote_password":"pw""""))
 
+  test("a push mirror emits every optional field the caller set, in the order the renderer declares"):
+    val command = CreatePushMirror
+      .to("https://example.test/a.git")
+      .authenticatedAs("bot", credential("pw"))
+      .every("8h")
+      .onlyBranches("main")
+      .syncingOnCommit
+      .overSsh
+
+    assertEquals(
+      PushMirrorOptionDto.render(command),
+      """{"remote_address":"https://example.test/a.git","sync_on_commit":true,"use_ssh":true,""" +
+        """"remote_username":"bot","remote_password":"pw","interval":"8h","branch_filter":"main"}""",
+    )
+
   // --- branches and avatar --------------------------------------------------
 
   test("a branch create sends new_branch_name, and old_ref_name only when a start point was named"):
@@ -226,12 +262,35 @@ final class AdminRequestsSuite extends FunSuite:
   test("a file update sends from_path only when it is also moving the file"):
     val command = UpdateFile.of(FileBytes.ofText("hi"), sha("abcd1234")).movedFrom(path("old/name.txt"))
 
-    assert(FileOptionsDto.renderUpdate(command).contains(""""from_path":"old/name.txt""""))
+    assertEquals(
+      FileOptionsDto.renderUpdate(command),
+      """{"content":"aGk=","sha":"abcd1234","from_path":"old/name.txt","signoff":false,""" +
+        """"force_overwrite_new_branch":false}""",
+    )
 
   test("a file delete sends the sha guard and the commit settings, and no content"):
     val body = FileOptionsDto.renderDelete(DeleteFile.of(sha("abcd1234")))
 
     assertEquals(body, """{"sha":"abcd1234","signoff":false,"force_overwrite_new_branch":false}""")
+
+  test("a file create renders every commit setting under its own key, in the order the renderer declares"):
+    val when    = CommitDates(Some(Instant.parse("2026-08-01T06:00:00Z")), Some(Instant.parse("2026-08-02T07:30:00Z")))
+    val options = CommitOptions.Default
+      .on(branch("main"))
+      .onNewBranch(branch("feature"))
+      .describedAs("m")
+      .authoredBy(CommitIdentity(Some("Ada"), Some("ada@example.test")))
+      .committedBy(CommitIdentity(Some("Bob"), None))
+      .dated(when)
+      .signedOff
+      .overwritingNewBranch
+
+    assertEquals(
+      FileOptionsDto.renderCreate(CreateFile.of(FileBytes.ofText("hello")).committing(options)),
+      """{"content":"aGVsbG8=","signoff":true,"force_overwrite_new_branch":true,"branch":"main",""" +
+        """"new_branch":"feature","message":"m","author":{"name":"Ada","email":"ada@example.test"},""" +
+        """"committer":{"name":"Bob"},"dates":{"author":"2026-08-01T06:00:00Z","committer":"2026-08-02T07:30:00Z"}}""",
+    )
 
   test("commit identities render as the two-field Identity the spec declares"):
     val command = CreateFile
@@ -265,6 +324,16 @@ final class AdminRequestsSuite extends FunSuite:
     val batch = ChangeFiles.of(FileOperation.Update(path("a.txt"), FileBytes.ofText("a"), sha("aaaa"), None))
 
     assert(FileOptionsDto.renderChange(batch).contains(""""operation":"update","path":"a.txt","content":"YQ==","sha":"aaaa""""))
+
+  test("a batch update that moves its file carries from_path after its sha guard"):
+    val batch =
+      ChangeFiles.of(FileOperation.Update(path("b.txt"), FileBytes.ofText("a"), sha("aaaa"), Some(path("a.txt"))))
+
+    assertEquals(
+      FileOptionsDto.renderChange(batch),
+      """{"files":[{"operation":"update","path":"b.txt","content":"YQ==","sha":"aaaa","from_path":"a.txt"}],""" +
+        """"signoff":false,"force_overwrite_new_branch":false}""",
+    )
 
   private def credential(value: String): RemoteCredential =
     RemoteCredential.from(value) match

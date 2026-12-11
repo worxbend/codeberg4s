@@ -44,4 +44,4 @@ object LanguageStatisticsDto:
     * asked for its keys.
     */
   def fromFields(fields: JsonFields): LanguageStatisticsDto =
-    LanguageStatisticsDto(fields.entries.flatMap((name, _) => fields.number(name).map(count => name -> count)).toMap)
+    LanguageStatisticsDto(fields.entries.flatMap((name, value) => value.longOpt.map(count => name -> count)).toMap)

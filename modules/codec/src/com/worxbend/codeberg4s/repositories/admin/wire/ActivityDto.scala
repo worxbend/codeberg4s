@@ -12,8 +12,9 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   *
   * '''Derived from `spec/swagger.v1.json`, not from a captured response.''' The endpoint is repository-scoped and
   * `modules/codec/test/resources/golden` was harvested anonymously, so no fixture backs this shape. All thirteen
-  * declared properties are represented; three of them — `act_user_id`, `repo_id` and `user_id` — are kept here and
-  * dropped in conversion, because each duplicates something the embedded object already carries.
+  * declared properties are represented; four of them — `act_user_id`, `repo_id`, `comment_id` and `user_id` — are kept
+  * here and dropped in conversion. The first three duplicate the embedded `act_user`, `repo` and `comment` objects, and
+  * `user_id` (the feed owner) is not modelled.
   *
   * The embedded objects are the existing DTOs rather than new ones: `act_user` is a `User`, `repo` a `Repository` and
   * `comment` a `Comment`, so [[com.worxbend.codeberg4s.users.wire.UserDto]],

@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.{IssueDto, TimelineCommentDto, TrackedTimeDto}
 import com.worxbend.codeberg4s.pulls.wire.PullRequestDto
+import com.worxbend.codeberg4s.repositories.admin.FileChangeSet
 import com.worxbend.codeberg4s.repositories.admin.wire.{FilesResponseDto, TopicSearchEnvelopeDto}
 import com.worxbend.codeberg4s.repositories.gitdata.wire.{CompareDto, FileCommitDto, FileResponseDto, GitTreeDto}
 import com.worxbend.codeberg4s.repositories.wire.{CommitDto, ReleaseDto, TopicNamesDto}
@@ -80,14 +81,6 @@ final class NestedArrayContractSuite extends FunSuite:
       )
   )
   objectMembers(
-    "primary batch files",
-    entry,
-    "name",
-    "$.files",
-    values => envelope("files", values),
-    body   => Json.decode[FilesResponseDto](body).flatMap(_.toDomain)
-  )
-  objectMembers(
     "commit parents",
     commit,
     "sha",
@@ -135,6 +128,28 @@ final class NestedArrayContractSuite extends FunSuite:
     values => s"""{"id":1,"tag_name":"v1","assets":$values}""",
     body   => Json.decode[ReleaseDto](body).flatMap(_.toDomain)
   )
+
+  Vector("7", "[]").foreach: bad =>
+    (0 until 3).foreach: index =>
+      test(s"primary batch files reject $bad at original index $index"):
+        val values = Vector.fill(3)(entry).updated(index, bad).mkString("[", ",", "]")
+        assertPath(batchFiles(values), s"$$.files[$index]")
+
+  test("primary batch files drop a deleted path that arrives as null"):
+    assertEquals(batchFiles("[null]").map(_.files), Right(Vector.empty))
+
+  test("primary batch files keep the written entry beside a deleted path"):
+    assertEquals(batchFiles(s"[null,$entry]").map(_.files.size), Right(1))
+
+  test("primary batch files retain an incomplete object's original index after valid objects"):
+    assertPath(batchFiles(s"[$entry,{},$entry]"), "$.files[1].name")
+
+  Vector("[]", "null", "\"wrong-kind\"", "{}", "7").foreach: values =>
+    test(s"primary batch files keep the whole-container leniency for $values"):
+      assert(batchFiles(values).isRight)
+
+  test("primary batch files keep absent containers lenient"):
+    assert(Json.decode[FilesResponseDto]("{}").flatMap(_.toDomain).isRight)
 
   Vector("null", "7", "[]").foreach: bad =>
     (0 until 3).foreach: index =>
@@ -242,6 +257,9 @@ final class NestedArrayContractSuite extends FunSuite:
       val key    = path.stripPrefix("$.")
       val fields = value.objOpt.getOrElse(fail("expected an object"))
       assert(convert(Json.render(JsonValue.Obj(fields.filterNot((name, _) => name.equals(key))))).isRight)
+
+  private def batchFiles(values: String): Either[DecodeFailure, FileChangeSet] =
+    Json.decode[FilesResponseDto](envelope("files", values)).flatMap(_.toDomain)
 
   private def assertPath[A](result: Either[DecodeFailure, A], expected: String): Unit =
     assertEquals(result.swap.toOption.map(_.path.render), Some(expected))

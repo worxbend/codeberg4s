@@ -25,6 +25,13 @@ private[codeberg4s] object NestedMembers:
   def objectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
     kindArray(fields, at, name, "an object")
 
+  /** For arrays where the server writes `null` for an entry that does not exist. */
+  def nullableObjectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
+    checkArray(fields, at, name): (value, path) =>
+      value match
+        case JsonValue.Null | JsonValue.Obj(_) => Right(())
+        case other => Left(DecodeFailure(path, s"expected an object or null but found ${other.kind}"))
+
   def objects(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
     checkArray(fields, at, name): (value, path) =>
       value match

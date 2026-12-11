@@ -34,14 +34,12 @@ private[codeberg4s] object GitDataQueries:
   /** The `stat`, `verification` and `files` parameters of `GET /repos/{owner}/{repo}/git/commits/{sha}`.
     *
     * Each is emitted only when the caller took a position on it — see
-    * [[com.worxbend.codeberg4s.repositories.gitdata.CommitInclude]] on why absent is not `false`.
+    * [[com.worxbend.codeberg4s.repositories.gitdata.CommitInclude]] on why absent is not `false`. Only `stat` is
+    * spelled here; `verification` and `files` come from [[noteInclude]], so the two routes cannot drift on the same
+    * `CommitInclude`.
     */
   def commitInclude(include: CommitInclude): List[(String, String)] =
-    List(
-      include.stat.map(wanted         => "stat" -> wanted.toString),
-      include.verification.map(wanted => "verification" -> wanted.toString),
-      include.files.map(wanted        => "files" -> wanted.toString),
-    ).flatten
+    include.stat.map(wanted => "stat" -> wanted.toString).toList ++ noteInclude(include)
 
   /** The `verification` and `files` parameters of `GET /repos/{owner}/{repo}/git/notes/{sha}`.
     *

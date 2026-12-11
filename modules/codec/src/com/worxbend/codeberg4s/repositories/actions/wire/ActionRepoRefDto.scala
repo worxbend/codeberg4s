@@ -22,7 +22,7 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   *   `owner.login` of the embedded object. Unlike `RepositoryMeta`, whose `owner` is a bare string, a `Repository`'s
   *   `owner` is a `User`, which is why this is read from a nested field
   * @param fullName
-  *   the `owner/name` rendering, used only as a fallback when the nested owner is absent
+  *   the `owner/name` rendering, used only as a fallback when `owner.login` and `name` do not form a valid slug
   */
 final case class ActionRepoRefDto(
     name: Option[String],
@@ -37,8 +37,9 @@ final case class ActionRepoRefDto(
     * that reject path-forging values, and an object that fails them costs the caller a slug, not the run.
     *
     * `owner.login` and `name` are preferred over `full_name` because they are the values the endpoints actually take;
-    * `full_name` is split on its single `/` only when the nested owner is missing, and a value with any other number of
-    * slashes is rejected rather than guessed at.
+    * `full_name` is consulted only when they do not together form a valid slug — either is missing, or a smart
+    * constructor rejects it. It is split on `/`, and anything other than exactly two parts is rejected rather than
+    * guessed at.
     */
   def toSlug: Option[RepoSlug] =
     slugFromParts.orElse(slugFromFullName)
@@ -51,7 +52,7 @@ final case class ActionRepoRefDto(
     yield slug
 
   private def slugFromFullName: Option[RepoSlug] =
-    fullName.map(_.split('/')).flatMap:
+    fullName.map(_.split("/", -1)).flatMap:
       case Array(handle, repo) => ActionRepoRefDto.slugOf(handle, repo)
       case _                   => None
 

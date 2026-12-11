@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.admin.FileChangeSet
 import com.worxbend.codeberg4s.repositories.gitdata.wire.FileCommitDto
@@ -17,7 +17,8 @@ import com.worxbend.codeberg4s.repositories.wire.{ContentEntryDto, VerificationD
   * @param commit
   *   the `commit` key
   * @param files
-  *   the `files` key; empty when it is absent, `null` or not an array
+  *   the `files` key; empty when it is absent, `null` or not an array. A deleted path arrives as a `null` member and is
+  *   dropped
   * @param verification
   *   the `verification` key
   */
@@ -33,12 +34,14 @@ final case class FilesResponseDto(
     * commit back, and whether or not it signs anything. A failure inside `commit` or inside one element of `files` is
     * reported at that element's own path — `$.files[1].sha` — because those do have required fields.
     *
-    * A batch of deletes legitimately produces an empty `files`, so an empty array is not treated as suspicious.
+    * A batch of deletes legitimately produces an empty `files`, so an empty array is not treated as suspicious. A
+    * deleted path arrives as a `null` member and is dropped, so an element failure is reported at its index among the
+    * non-null entries.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, FileChangeSet] =
     for
       written <- Wire.nested(at, "commit", commit)(_.toDomainAt(_))
-      entries <- ArrayElements.convert(at.field("files"), files)((dto, path) => dto.toDomainAt(path))
+      entries <- WireModel.all(at.field("files"), files)
     yield FileChangeSet(commit = written, files = entries, verification = verification.map(_.toDomain))
 
 object FilesResponseDto:
@@ -47,7 +50,7 @@ object FilesResponseDto:
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     for
       _ <- NestedMembers.nested(fields, at, "commit")(FileCommitDto.validateMembers)
-      _ <- NestedMembers.objectArray(fields, at, "files")
+      _ <- NestedMembers.nullableObjectArray(fields, at, "files")
     yield ()
 
   /** Reads a `FilesResponse` object. */

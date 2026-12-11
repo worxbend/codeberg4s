@@ -33,6 +33,18 @@ private[codeberg4s] object RepositoryOptionDto:
   /** The wire key of the repository's name, on both models. */
   val NameKey: String = "name"
 
+  /** The wire key of the repository's description, on both models. */
+  val DescriptionKey: String = "description"
+
+  /** The wire key of the visibility flag, on both models. */
+  val PrivateKey: String = "private"
+
+  /** The wire key of the template flag, on both models. */
+  val TemplateKey: String = "template"
+
+  /** The wire key of the default branch, on both models. */
+  val DefaultBranchKey: String = "default_branch"
+
   /** The wire key of the flag that writes an initial commit. Only `CreateRepoOption` has it. */
   val AutoInitKey: String = "auto_init"
 
@@ -55,11 +67,11 @@ private[codeberg4s] object RepositoryOptionDto:
   private def createFields(command: CreateRepository): List[(String, JsonValue)] =
     List(
       Some(NameKey     -> JsonValue.Str(command.name.value)),
-      Some("private"   -> JsonValue.Bool(command.isPrivate)),
+      Some(PrivateKey  -> JsonValue.Bool(command.isPrivate)),
       Some(AutoInitKey -> JsonValue.Bool(command.autoInit)),
-      Some("template"  -> JsonValue.Bool(command.isTemplate)),
-      command.description.map(text     => "description" -> JsonValue.Str(text)),
-      command.defaultBranch.map(branch => "default_branch" -> JsonValue.Str(branch.value)),
+      Some(TemplateKey -> JsonValue.Bool(command.isTemplate)),
+      command.description.map(text     => DescriptionKey -> JsonValue.Str(text)),
+      command.defaultBranch.map(branch => DefaultBranchKey -> JsonValue.Str(branch.value)),
       command.readme.map(template      => "readme" -> JsonValue.Str(template)),
       command.gitignores.map(templates => "gitignores" -> JsonValue.Str(templates)),
       command.license.map(template     => "license" -> JsonValue.Str(template)),
@@ -71,11 +83,11 @@ private[codeberg4s] object RepositoryOptionDto:
   private def editFields(command: EditRepository): List[(String, JsonValue)] =
     List(
       command.name.map(value          => NameKey -> JsonValue.Str(value.value)),
-      command.description.map(text    => "description" -> JsonValue.Str(text)),
+      command.description.map(text    => DescriptionKey -> JsonValue.Str(text)),
       command.website.map(url         => "website" -> JsonValue.Str(url)),
-      command.isPrivate.map(flag      => "private" -> JsonValue.Bool(flag)),
-      command.isTemplate.map(flag     => "template" -> JsonValue.Bool(flag)),
-      command.defaultBranch.map(value => "default_branch" -> JsonValue.Str(value.value)),
+      command.isPrivate.map(flag      => PrivateKey -> JsonValue.Bool(flag)),
+      command.isTemplate.map(flag     => TemplateKey -> JsonValue.Bool(flag)),
+      command.defaultBranch.map(value => DefaultBranchKey -> JsonValue.Str(value.value)),
       command.archived.map(flag       => "archived" -> JsonValue.Bool(flag)),
     ).concat(unitFields(command))
       .concat(mergeFields(command))

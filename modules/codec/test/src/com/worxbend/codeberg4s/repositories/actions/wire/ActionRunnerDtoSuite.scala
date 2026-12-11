@@ -70,6 +70,14 @@ final class ActionRunnerDtoSuite extends FunSuite:
     assertEquals(result.token.reveal, "QWERTY123")
     assertEquals(result.token.toString, RunnerRegistrationToken.Redacted)
 
+  test("a registration DTO masks its token when rendered, yet keeps the clear value for conversion"):
+    val dto = decodeRegistered("""{"id":1,"uuid":"u","token":"s3cr3t"}""")
+
+    assert(!dto.toString.contains("s3cr3t"), dto.toString)
+    assert(dto.toString.contains(RunnerRegistrationToken.Redacted), dto.toString)
+    assertEquals(dto.token, Some("s3cr3t"))
+    assertEquals(dto.toDomain.map(_.token.reveal), Right("s3cr3t"))
+
   test("a registration result without a token is a failure, not a runner nobody can start"):
     assertEquals(registeredFailure("""{"id":37,"uuid":"abc"}"""), Some("$.token"))
 

@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories.access.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
-import com.worxbend.codeberg4s.repositories.access.{CreateTagProtection, EditTagProtection, TeamSlug}
-import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
+import com.worxbend.codeberg4s.repositories.access.{CreateTagProtection, EditTagProtection}
 
 /** Forgejo's `CreateTagProtectionOption` and `EditTagProtectionOption` request models — the bodies of `POST` on
   * `/repos/{owner}/{repo}/tag_protections` and `PATCH` on `/repos/{owner}/{repo}/tag_protections/{id}`.
@@ -26,8 +25,8 @@ private[codeberg4s] object TagProtectionOptionDto:
     Json.render(
       JsonValue.Obj(
         TagProtectionWire.NamePattern        -> JsonValue.Str(command.namePattern.value),
-        TagProtectionWire.WhitelistUsernames -> logins(command.whitelistUsernames),
-        TagProtectionWire.WhitelistTeams     -> slugs(command.whitelistTeams),
+        TagProtectionWire.WhitelistUsernames -> WireValues.strings(command.whitelistUsernames.map(_.value)),
+        TagProtectionWire.WhitelistTeams     -> WireValues.strings(command.whitelistTeams.map(_.value)),
       )
     )
 
@@ -38,12 +37,8 @@ private[codeberg4s] object TagProtectionOptionDto:
   private def editFields(command: EditTagProtection): List[(String, JsonValue)] =
     List(
       command.namePattern.map(pattern       => TagProtectionWire.NamePattern -> JsonValue.Str(pattern.value)),
-      command.whitelistUsernames.map(values => TagProtectionWire.WhitelistUsernames -> logins(values)),
-      command.whitelistTeams.map(values     => TagProtectionWire.WhitelistTeams -> slugs(values)),
+      command.whitelistUsernames.map(values =>
+        TagProtectionWire.WhitelistUsernames -> WireValues.strings(values.map(_.value))
+      ),
+      command.whitelistTeams.map(values => TagProtectionWire.WhitelistTeams -> WireValues.strings(values.map(_.value))),
     ).flatten
-
-  private def logins(values: Vector[Username]): JsonValue =
-    JsonValue.Arr.from(values.map(name => JsonValue.Str(name.value)))
-
-  private def slugs(values: Vector[TeamSlug]): JsonValue =
-    JsonValue.Arr.from(values.map(slug => JsonValue.Str(slug.value)))

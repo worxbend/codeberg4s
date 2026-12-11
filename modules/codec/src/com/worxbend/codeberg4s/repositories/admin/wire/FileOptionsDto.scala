@@ -8,9 +8,11 @@ import com.worxbend.codeberg4s.repositories.admin.{
   CommitOptions,
   CreateFile,
   DeleteFile,
+  FileBytes,
   FileOperation,
   UpdateFile
 }
+import com.worxbend.codeberg4s.repositories.{CommitSha, ContentPath}
 
 /** Forgejo's four contents-write request models — `CreateFileOptions`, `UpdateFileOptions`, `DeleteFileOptions` and
   * `ChangeFilesOptions`.
@@ -41,6 +43,9 @@ private[codeberg4s] object FileOptionsDto:
   /** The wire key the expected blob id travels under. */
   val ShaKey: String = "sha"
 
+  /** The wire key the source path of a move travels under, on the update and each batch update operation. */
+  val FromPathKey: String = "from_path"
+
   /** The wire key the batch's operation list travels under. */
   val FilesKey: String = "files"
 
@@ -48,19 +53,12 @@ private[codeberg4s] object FileOptionsDto:
   def renderCreate(command: CreateFile): String =
     Json.render(JsonValue.Obj.from((ContentKey -> JsonValue.Str(command.content.base64)) +: commitFields(command.commit)))
 
-  /** Renders `command` as the JSON body to `PUT /repos/{owner}/{repo}/contents/{filepath}`.
-    *
-    * `from_path` is emitted only when the command moves the file; an empty one would ask Forgejo to move the file from
-    * a path called nothing.
-    */
+  /** Renders `command` as the JSON body to `PUT /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderUpdate(command: UpdateFile): String =
-    val head = List(
-      Some(ContentKey -> JsonValue.Str(command.content.base64)),
-      Some(ShaKey     -> JsonValue.Str(command.expectedSha.value)),
-      command.fromPath.map(source => "from_path" -> JsonValue.Str(source.value)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(head ++ commitFields(command.commit)))
+    Json.render(
+      JsonValue.Obj.from(updateFields(command.content, command.expectedSha, command.fromPath) ++
+        commitFields(command.commit))
+    )
 
   /** Renders `command` as the JSON body to `DELETE /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderDelete(command: DeleteFile): String =
@@ -75,6 +73,22 @@ private[codeberg4s] object FileOptionsDto:
     val files = JsonValue.Arr.from(command.operations.map(operation))
 
     Json.render(JsonValue.Obj.from((FilesKey -> files) +: commitFields(command.commit)))
+
+  /** The update's own properties, shared by the single-file update and each batch update operation.
+    *
+    * `from_path` is emitted only when the update moves the file; an empty one would ask Forgejo to move the file from a
+    * path called nothing.
+    */
+  private def updateFields(
+      content: FileBytes,
+      sha: CommitSha,
+      fromPath: Option[ContentPath]
+  ): List[(String, JsonValue)] =
+    List(
+      Some(ContentKey -> JsonValue.Str(content.base64)),
+      Some(ShaKey     -> JsonValue.Str(sha.value)),
+      fromPath.map(source => FromPathKey -> JsonValue.Str(source.value)),
+    ).flatten
 
   /** The eight properties every contents write shares, rendered once. */
   private def commitFields(options: CommitOptions): List[(String, JsonValue)] =
@@ -119,10 +133,5 @@ private[codeberg4s] object FileOptionsDto:
   private def operationFields(change: FileOperation): List[(String, JsonValue)] =
     change match
       case FileOperation.Create(_, content)                => List(ContentKey -> JsonValue.Str(content.base64))
-      case FileOperation.Update(_, content, sha, fromPath) =>
-        List(
-          Some(ContentKey -> JsonValue.Str(content.base64)),
-          Some(ShaKey     -> JsonValue.Str(sha.value)),
-          fromPath.map(source => "from_path" -> JsonValue.Str(source.value)),
-        ).flatten
+      case FileOperation.Update(_, content, sha, fromPath) => updateFields(content, sha, fromPath)
       case FileOperation.Delete(_, sha)                    => List(ShaKey -> JsonValue.Str(sha.value))

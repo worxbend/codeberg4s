@@ -3,10 +3,9 @@ package com.worxbend.codeberg4s.repositories.gitdata.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.gitdata.GitBlob
-import com.worxbend.codeberg4s.repositories.{CommitSha, FileContent}
-
-import java.util.Locale
+import com.worxbend.codeberg4s.repositories.wire.FileContentWire
 
 /** Forgejo's `GitBlob` model, field for field.
   *
@@ -39,23 +38,13 @@ final case class GitBlobDto(
     * Requires `sha`, through [[com.worxbend.codeberg4s.repositories.CommitSha.from]]: it is the blob's identity, the
     * only thing a follow-up call can be made with, and a non-hexadecimal value would forge a path if it were let
     * through. Everything else is optional — a blob the instance declined to inline, because it exceeds
-    * `default_max_blob_size`, is a blob with a size and no content.
+    * `default_max_blob_size`, is a blob with a size and no content. `content` and `encoding` are paired by
+    * [[com.worxbend.codeberg4s.repositories.wire.FileContentWire]], shared with the contents endpoint's DTO.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GitBlob] =
     Wire
       .validated(at, "sha", sha)(CommitSha.from)
-      .map(id => GitBlob(sha = id, size = size.getOrElse(0L), content = fileContent, url = url))
-
-  /** Pairs `content` with `encoding`, exactly as the contents endpoint's DTO does, since the wire pair is the same.
-    *
-    * An encoding this library does not implement keeps the payload verbatim rather than dropping it — see
-    * [[com.worxbend.codeberg4s.repositories.FileContent.Opaque]].
-    */
-  private def fileContent: Option[FileContent] =
-    content.map: payload =>
-      encoding.map(_.trim.toLowerCase(Locale.ROOT)) match
-        case Some("base64") => FileContent.Base64(payload)
-        case _              => FileContent.Opaque(encoding, payload)
+      .map(id => GitBlob(sha = id, size = size.getOrElse(0L), content = FileContentWire.of(content, encoding), url = url))
 
 object GitBlobDto:
 

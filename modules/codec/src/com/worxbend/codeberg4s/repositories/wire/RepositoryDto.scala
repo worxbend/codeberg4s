@@ -135,8 +135,7 @@ final case class RepositoryDto(
     for
       identifier  <- Wire.validated(at, "id", id)(RepositoryId.from)
       repoName    <- Wire.validated(at, "name", name)(RepoName.from)
-      ownerDto    <- Wire.required(at, "owner", owner)
-      ownerModel  <- ownerDto.toDomainAt(at.field("owner"))
+      ownerModel  <- Wire.requiredNested(at, "owner", owner)(_.toDomainAt(_))
       branch      <- Wire.optional(at, "default_branch", defaultBranch)(BranchName.from)
       parentModel <- Wire.nested(at, "parent", parent)(_.toDomainAt(_))
     yield Repository(

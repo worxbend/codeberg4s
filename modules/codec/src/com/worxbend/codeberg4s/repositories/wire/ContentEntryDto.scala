@@ -3,9 +3,7 @@ package com.worxbend.codeberg4s.repositories.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.{CommitSha, ContentEntry, ContentKind, ContentMeta, ContentPath, FileContent}
-
-import java.util.Locale
+import com.worxbend.codeberg4s.repositories.{CommitSha, ContentEntry, ContentKind, ContentMeta, ContentPath}
 
 /** Forgejo's `ContentsResponse` — one entry of a repository's contents.
   *
@@ -103,7 +101,7 @@ final case class ContentEntryDto(
       )
 
       kind match
-        case ContentKind.File      => ContentEntry.File(meta, fileContent, downloadUrl)
+        case ContentKind.File      => ContentEntry.File(meta, FileContentWire.of(content, encoding), downloadUrl)
         case ContentKind.Directory => ContentEntry.Directory(meta)
         case ContentKind.Symlink   => ContentEntry.Symlink(meta, target)
         case ContentKind.Submodule => ContentEntry.Submodule(meta, submoduleGitUrl)
@@ -115,17 +113,6 @@ final case class ContentEntryDto(
         ContentKind
           .parse(declared)
           .toRight(DecodeFailure(at.field("type"), s"unknown content type '$declared'"))
-
-  /** Pairs `content` with `encoding`, since neither means anything alone.
-    *
-    * An unrecognised encoding keeps the payload verbatim rather than dropping it — see
-    * [[com.worxbend.codeberg4s.repositories.FileContent.Opaque]].
-    */
-  private def fileContent: Option[FileContent] =
-    content.map: payload =>
-      encoding.map(_.trim.toLowerCase(Locale.ROOT)) match
-        case Some("base64") => FileContent.Base64(payload)
-        case _              => FileContent.Opaque(encoding, payload)
 
 object ContentEntryDto:
 

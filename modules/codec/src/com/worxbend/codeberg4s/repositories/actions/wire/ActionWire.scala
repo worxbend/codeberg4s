@@ -1,10 +1,9 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.codec.JsonFields
 import com.worxbend.codeberg4s.repositories.CommitSha
-import com.worxbend.codeberg4s.repositories.actions.{ActionStatus, WorkflowFileName}
+import com.worxbend.codeberg4s.repositories.actions.{ActionStatus, RunId, WorkflowFileName}
 
-/** The three readings this group's DTOs share, written once because getting any of them wrong twice would be silent.
+/** The readings this group's DTOs share, written once because getting any of them wrong twice would be silent.
   *
   * None of these can fail. Every one of them turns a value the domain cannot use into absence, which is the contract
   * `docs/HAZARDS.md` §1 forces on a spec that declares nothing required: a field that arrives in a shape this library
@@ -32,12 +31,12 @@ private[actions] object ActionWire:
   def workflow(value: Option[String]): Option[WorkflowFileName] =
     value.flatMap(name => WorkflowFileName.from(name).toOption)
 
+  /** A run id field, as [[com.worxbend.codeberg4s.repositories.actions.RunId.from]] reads it — `None` below `1`. */
+  def run(value: Option[Long]): Option[RunId] =
+    value.flatMap(id => RunId.from(id).toOption)
+
   /** A commit field, as [[com.worxbend.codeberg4s.repositories.CommitSha.from]] reads it — `None` when the value is not
     * an object id.
     */
   def commit(value: Option[String]): Option[CommitSha] =
     value.flatMap(sha => CommitSha.from(sha).toOption)
-
-  /** The elements of a string array, in wire order; empty when the key is absent, `null` or not an array. */
-  def strings(fields: JsonFields, name: String): Vector[String] =
-    fields.texts(name)

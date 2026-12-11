@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.hooks.{IssueConfig, IssueConfigValidation, IssueContactLink}
 
@@ -57,8 +57,8 @@ final case class IssueConfigDto(
     * receives a link with a missing half.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, IssueConfig] =
-    ArrayElements
-      .convert(at.field(IssueConfigDto.ContactLinksKey), contactLinks)((dto, path) => dto.toDomainAt(path))
+    WireModel
+      .all(at.field(IssueConfigDto.ContactLinksKey), contactLinks)
       .map(links => IssueConfig(blankIssuesEnabled = blankIssuesEnabled, contactLinks = links))
 
 object IssueConfigDto:

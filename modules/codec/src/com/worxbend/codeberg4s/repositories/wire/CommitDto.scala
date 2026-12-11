@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.{Commit, CommitSha}
 import com.worxbend.codeberg4s.users.wire.UserDto
@@ -59,8 +59,8 @@ final case class CommitDto(
       details       <- Wire.nested(at, "commit", commit)(_.toDomainAt(_))
       authorUser    <- Wire.nested(at, "author", author)(_.toDomainAt(_))
       committerUser <- Wire.nested(at, "committer", committer)(_.toDomainAt(_))
-      parentRefs    <- ArrayElements.convert(at.field("parents"), parents)((dto, path) => dto.toDomainAt(path))
-      changed       <- ArrayElements.convert(at.field("files"), files)((dto, path) => dto.toDomainAt(path))
+      parentRefs    <- WireModel.all(at.field("parents"), parents)
+      changed       <- WireModel.all(at.field("files"), files)
     yield Commit(
       sha       = identifier,
       url       = url,

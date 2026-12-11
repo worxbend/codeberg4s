@@ -32,8 +32,9 @@ final case class WikiCommitDto(
     * be named is one no caller can fetch, compare or report. A `sha` that is not an object id is refused at the same
     * place, which is what stops a value that could forge a path from reaching the domain.
     *
-    * The failure path names the '''wire''' key, so a bad committer is reported at `commiter` — the spelling a reader
-    * will find in the payload — and not at the domain's spelling.
+    * Only `sha` can fail: `author` and `committer` are infallible projections through
+    * [[com.worxbend.codeberg4s.repositories.wire.GitIdentityDto.toDomain]]. The misspelled `commiter` key matters only
+    * for reading; see [[WikiCommitDto.CommitterKey]].
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, WikiCommit] =
     Wire

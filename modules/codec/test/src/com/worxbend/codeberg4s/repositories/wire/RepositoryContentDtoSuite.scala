@@ -90,6 +90,18 @@ final class RepositoryContentDtoSuite extends FunSuite with GoldenFixtures:
 
     assertEquals(failure(body), Some("$.path"))
 
+  test("a last_commit_sha that is not an object id becomes absence rather than failing the entry"):
+    val body = """{"name": "x", "path": "x", "sha": "abcdef12", "type": "file", "last_commit_sha": "../nope"}"""
+
+    convert(body) match
+      case Right(RepositoryContent.File(entry)) => assertEquals(entry.meta.lastCommitSha, None)
+      case other                                => fail(s"expected the object arm, got $other")
+
+  test("an entry with an empty name is a decoding failure at that field"):
+    val body = """{"name": "", "path": "x", "sha": "abcdef12", "type": "file", "last_commit_sha": "../nope"}"""
+
+    assertEquals(failure(body), Some("$.name"))
+
   private def decoded(fixture: String): RepositoryContent =
     convert(golden(fixture)) match
       case Right(content) => content

@@ -11,7 +11,7 @@ import munit.FunSuite
   * `RepositoryContentDto` is the one reader in this module that decides by JSON kind rather than by a discriminator
   * field, so "neither an object nor an array" is a real outcome and not a defensive branch. Its message is the only
   * thing a bug report will carry — the pipeline adds a bounded body excerpt, but the excerpt of a body that is `false`
-  * says nothing — so each shape has to be named as what it actually is. A `describe` that collapsed the shapes into one
+  * says nothing — so each shape has to be named as what it actually is. A shape name that collapsed the shapes into one
   * wording would still pass a test that only checked the failure path, which is why these assert the message verbatim.
   */
 final class RepositoryContentShapesSuite extends FunSuite:

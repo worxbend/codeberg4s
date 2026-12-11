@@ -12,14 +12,20 @@ import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId,
   * '''This DTO holds a credential in the clear.''' `token` stays a raw `String` here, because a DTO is the shape of the
   * wire and the wire carries a string; it becomes a
   * [[com.worxbend.codeberg4s.repositories.actions.RunnerRegistrationToken]] — which masks itself — in conversion, and
-  * nothing between the two logs, renders or copies it. The DTO is `private[codeberg4s]` in effect: no caller of this
-  * library ever holds one.
+  * nothing between the two logs, renders or copies it. The DTO and its decoder are public, so a caller can hold one;
+  * its `toString` therefore renders a present token as
+  * [[com.worxbend.codeberg4s.repositories.actions.RunnerRegistrationToken.Redacted]], and the clear value is reachable
+  * only through the `token` field and conversion.
   */
 final case class RegisteredRunnerDto(
     id: Option[Long],
     uuid: Option[String],
     token: Option[String],
 ) extends WireModel[RegisteredRunner]:
+
+  /** Renders the fields with a present token masked, so logging the DTO cannot leak the one-shot credential. */
+  override def toString: String =
+    s"RegisteredRunnerDto($id,$uuid,${token.map(_ => RunnerRegistrationToken.Redacted)})"
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

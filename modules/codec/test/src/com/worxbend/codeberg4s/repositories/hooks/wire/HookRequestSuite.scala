@@ -7,6 +7,7 @@ import com.worxbend.codeberg4s.repositories.hooks.CreateWikiPage
 import com.worxbend.codeberg4s.repositories.hooks.EditGitHook
 import com.worxbend.codeberg4s.repositories.hooks.EditHook
 import com.worxbend.codeberg4s.repositories.hooks.EditWikiPage
+import com.worxbend.codeberg4s.repositories.hooks.HookConfig
 import com.worxbend.codeberg4s.repositories.hooks.HookContentType
 import com.worxbend.codeberg4s.repositories.hooks.HookEvent
 import com.worxbend.codeberg4s.repositories.hooks.HookSecret
@@ -47,10 +48,11 @@ final class HookRequestSuite extends FunSuite:
     )
 
   test("a create body puts the authorization header at the top level, not in config"):
-    val body = HookOptionDto.renderCreate(create.authorization(secret("token abc123")))
-
-    assert(body.contains(""""authorization_header":"token abc123""""), body)
-    assert(!body.contains("""config":{"authorization_header"""), body)
+    assertEquals(
+      HookOptionDto.renderCreate(create.authorization(secret("token abc123"))),
+      """{"type":"forgejo","config":{"content_type":"json","url":"https://ci.example/hook"},""" +
+        """"authorization_header":"token abc123","active":false}""",
+    )
 
   test("a secret containing a quote and a newline is escaped rather than breaking the body"):
     val body = HookOptionDto.renderCreate(create.signedWith(secret("a\"b\nc")))
@@ -91,6 +93,21 @@ final class HookRequestSuite extends FunSuite:
     assertEquals(
       HookOptionDto.renderEdit(EditHook.Empty.filteringBranches("main").deactivated),
       """{"branch_filter":"main","active":false}""",
+    )
+
+  test("a full edit merges the secret into config and keeps the authorization header at the top level"):
+    val edit = EditHook.Empty
+      .configuredAs(HookConfig.of("https://ci.example/hook", HookContentType.Json))
+      .signedWith(secret("s"))
+      .authorization(secret("token t"))
+      .subscribingTo(HookEvent.Push)
+      .filteringBranches("main")
+      .activated
+
+    assertEquals(
+      HookOptionDto.renderEdit(edit),
+      """{"config":{"content_type":"json","url":"https://ci.example/hook","secret":"s"},"events":["push"],""" +
+        """"branch_filter":"main","authorization_header":"token t","active":true}""",
     )
 
   // --- EditGitHookOption ----------------------------------------------------

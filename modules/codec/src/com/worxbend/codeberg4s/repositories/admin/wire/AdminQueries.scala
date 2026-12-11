@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
+import com.worxbend.codeberg4s.repositories.gitdata.wire.GitDataQueries
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -22,9 +23,12 @@ private[codeberg4s] object AdminQueries:
     *
     * Empty when the caller named no reference, which asks for the repository's default branch. Sending `ref=` would ask
     * for a branch called nothing, which is a `404`.
+    *
+    * [[com.worxbend.codeberg4s.repositories.gitdata.wire.GitDataQueries.atRef]] already renders this `ref` for
+    * `/contents`; this delegates so the spelling stays in one file.
     */
   def contents(ref: Option[RefName]): List[(String, String)] =
-    ref.toList.map(value => "ref" -> value.value)
+    GitDataQueries.atRef(ref)
 
   /** The `date` parameter of the activity feed.
     *

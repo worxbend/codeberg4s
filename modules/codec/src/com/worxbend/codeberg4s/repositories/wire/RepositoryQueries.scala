@@ -58,7 +58,8 @@ private[codeberg4s] object RepositoryQueries:
     * the same holds for the path, which is one value rather than several segments.
     *
     * Taken as three optionals rather than as one query value because the query type that groups them lives in the
-    * client module, where the codec cannot see it; the paging window is appended by the caller, as for [[search]].
+    * client module, where the codec cannot see it; the paging window is appended by the caller (unlike [[search]],
+    * which takes `PageParams` and appends it itself).
     */
   def commits(sha: Option[RefName], path: Option[ContentPath], not: Option[RefName]): List[(String, String)] =
     List(

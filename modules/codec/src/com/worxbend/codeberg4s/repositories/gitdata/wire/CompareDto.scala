@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.gitdata.CommitComparison
 import com.worxbend.codeberg4s.repositories.wire.{CommitAffectedFileDto, CommitDto}
@@ -32,8 +32,8 @@ final case class CompareDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CommitComparison] =
     for
-      history <- ArrayElements.convert(at.field("commits"), commits)((dto, path) => dto.toDomainAt(path))
-      changed <- ArrayElements.convert(at.field("files"), files)((dto, path) => dto.toDomainAt(path))
+      history <- WireModel.all(at.field("commits"), commits)
+      changed <- WireModel.all(at.field("files"), files)
     yield CommitComparison(totalCommits = totalCommits.getOrElse(0L), commits = history, files = changed)
 
 object CompareDto:
