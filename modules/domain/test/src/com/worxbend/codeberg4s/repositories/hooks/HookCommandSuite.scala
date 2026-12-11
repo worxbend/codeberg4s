@@ -101,7 +101,7 @@ final class HookCommandSuite extends FunSuite:
     assertEquals(EditWikiPage.of(FileContent.Opaque(None, "??")).swap.toOption.map(_.field), Some("content"))
 
   test("both wiki commands refuse a Base64 case whose payload does not decode"):
-    for payload <- List("not base64 at all!!", "A") do
+    for payload <- List("not base64 at all!!", "A", "QU JD", "QUJD\tQUJD", "QUI") do
       val content = FileContent.Base64(payload)
       assertEquals(CreateWikiPage.of(page, content).swap.toOption.map(_.field), Some("content"), payload)
       assertEquals(EditWikiPage.of(content).swap.toOption.map(_.field), Some("content"), payload)

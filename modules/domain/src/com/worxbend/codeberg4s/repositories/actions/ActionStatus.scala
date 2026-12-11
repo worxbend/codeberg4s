@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** Where a run, a job or a runner task is in its lifecycle.
   *
@@ -66,9 +66,7 @@ object ActionStatus:
     * Matching is case-insensitive and trims, because nothing but the spec guarantees the casing.
     */
   def parse(value: String): Option[ActionStatus] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (status: ActionStatus)
 

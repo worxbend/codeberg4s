@@ -108,6 +108,34 @@ enum HookEvent:
 
 object HookEvent:
 
+  private val ByWireValue: Map[String, HookEvent] =
+    Vector(
+      Create,
+      Delete,
+      Fork,
+      Push,
+      Issues,
+      IssueAssign,
+      IssueLabel,
+      IssueMilestone,
+      IssueComment,
+      PullRequest,
+      PullRequestAssign,
+      PullRequestLabel,
+      PullRequestMilestone,
+      PullRequestComment,
+      PullRequestReviewApproved,
+      PullRequestReviewRejected,
+      PullRequestReviewComment,
+      PullRequestReviewRequest,
+      PullRequestSync,
+      Wiki,
+      Repository,
+      Release,
+      Package,
+      Status
+    ).map(c => c.wireValue -> c).toMap
+
   /** Reads Forgejo's lowercase wire spelling.
     *
     * '''Total.''' A name outside the recognised set becomes [[HookEvent.Other]] rather than `None`, because dropping an
@@ -120,32 +148,7 @@ object HookEvent:
   def parse(value: String): HookEvent =
     val trimmed = value.trim
 
-    trimmed.toLowerCase(Locale.ROOT) match
-      case "create"                       => Create
-      case "delete"                       => Delete
-      case "fork"                         => Fork
-      case "push"                         => Push
-      case "issues"                       => Issues
-      case "issue_assign"                 => IssueAssign
-      case "issue_label"                  => IssueLabel
-      case "issue_milestone"              => IssueMilestone
-      case "issue_comment"                => IssueComment
-      case "pull_request"                 => PullRequest
-      case "pull_request_assign"          => PullRequestAssign
-      case "pull_request_label"           => PullRequestLabel
-      case "pull_request_milestone"       => PullRequestMilestone
-      case "pull_request_comment"         => PullRequestComment
-      case "pull_request_review_approved" => PullRequestReviewApproved
-      case "pull_request_review_rejected" => PullRequestReviewRejected
-      case "pull_request_review_comment"  => PullRequestReviewComment
-      case "pull_request_review_request"  => PullRequestReviewRequest
-      case "pull_request_sync"            => PullRequestSync
-      case "wiki"                         => Wiki
-      case "repository"                   => Repository
-      case "release"                      => Release
-      case "package"                      => Package
-      case "status"                       => Status
-      case _                              => Other(trimmed)
+    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
 
   extension (event: HookEvent)
 

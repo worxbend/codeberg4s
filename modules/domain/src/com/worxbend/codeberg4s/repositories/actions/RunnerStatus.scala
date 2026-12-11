@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** Whether a registered runner is reachable, and whether it is busy.
   *
@@ -33,9 +33,7 @@ object RunnerStatus:
     * caller the whole runner. Matching is case-insensitive and trims.
     */
   def parse(value: String): Option[RunnerStatus] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (status: RunnerStatus)
 

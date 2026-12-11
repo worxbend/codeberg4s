@@ -34,6 +34,13 @@ final class CreateRepositoryBuilderSuite extends FunSuite:
     assertEquals(command.using(ObjectFormat.Sha256), command.copy(objectFormat = Some(ObjectFormat.Sha256)))
     assertEquals(command.trusting(TrustModel.Committer), command.copy(trustModel = Some(TrustModel.Committer)))
 
+  test("no create flag builder clears a sibling flag that is already on"):
+    val command = populatedOn
+
+    assertEquals(command.asPrivate, command)
+    assertEquals(command.initialised, command)
+    assertEquals(command.asTemplate, command)
+
   test("the content templates do not turn on the initial commit they need to take effect"):
     val command = CreateRepository
       .named(repo("codeberg4s"))
@@ -79,6 +86,8 @@ final class CreateRepositoryBuilderSuite extends FunSuite:
       objectFormat  = Some(ObjectFormat.Sha1),
       trustModel    = Some(TrustModel.Default),
     )
+
+  private def populatedOn: CreateRepository = populated.copy(isPrivate = true, autoInit = true, isTemplate = true)
 
   private def repo(value: String): RepoName = orFail(RepoName.from(value))
 

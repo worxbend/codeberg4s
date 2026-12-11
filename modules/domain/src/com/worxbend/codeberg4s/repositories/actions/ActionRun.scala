@@ -27,8 +27,8 @@ import java.time.Instant
   * @param status
   *   where the run is; absent when the instance sent a value outside the enumerated set, per [[ActionStatus.parse]]
   * @param workflowId
-  *   the workflow file the run came from — the same string [[com.worxbend.codeberg4s.repositories.actions]]'s dispatch
-  *   endpoint takes as `{workflowfilename}`
+  *   the workflow file the run came from — the same string `RepositoryActionApi.dispatchWorkflow` takes as
+  *   `{workflowfilename}`
   * @param commitSha
   *   the commit the run executed against, absent when the instance sent something that is not an object id
   * @param prettyRef

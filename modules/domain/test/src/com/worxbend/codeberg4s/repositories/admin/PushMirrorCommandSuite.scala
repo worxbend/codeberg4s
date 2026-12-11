@@ -24,13 +24,19 @@ final class PushMirrorCommandSuite extends FunSuite:
     assertEquals(command.overSsh, command.copy(useSsh = true))
 
   test("authenticating sets the username and the credential together, and nothing else"):
-    val command = CreatePushMirror.to(Address)
+    val command = populated
     val secret  = credential("hunter2")
 
     assertEquals(
       command.authenticatedAs("bot", secret),
       command.copy(remoteUsername = Some("bot"), remoteCredential = Some(secret)),
     )
+
+  test("no push-mirror flag builder clears a sibling flag that is already on"):
+    val command = populatedOn
+
+    assertEquals(command.syncingOnCommit, command)
+    assertEquals(command.overSsh, command)
 
   test("asking for an SSH key leaves an already-stated credential alone, because Forgejo judges the combination"):
     val secret  = credential("hunter2")
@@ -76,6 +82,8 @@ final class PushMirrorCommandSuite extends FunSuite:
       syncOnCommit     = false,
       useSsh           = false,
     )
+
+  private def populatedOn: CreatePushMirror = populated.copy(syncOnCommit = true, useSsh = true)
 
   private def credential(value: String): RemoteCredential = orFail(RemoteCredential.from(value))
 

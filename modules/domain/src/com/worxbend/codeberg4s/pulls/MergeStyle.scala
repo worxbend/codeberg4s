@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.pulls
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** How Forgejo integrates a pull request's commits.
   *
@@ -81,6 +81,4 @@ object MergeStyle:
 
   /** Parses Forgejo's spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[MergeStyle] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)

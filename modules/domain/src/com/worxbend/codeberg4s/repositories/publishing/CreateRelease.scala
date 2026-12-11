@@ -9,7 +9,7 @@ import com.worxbend.codeberg4s.repositories.TagName
   * anonymous and could only read; the '''response''' shape is captured, and that is
   * [[com.worxbend.codeberg4s.repositories.Release]].
   *
-  * A command type rather than a seven-parameter method: five of the seven are optional and three of those are booleans,
+  * A command type rather than a seven-parameter method: six of the seven are optional and three of those are booleans,
   * so a call site passing `(tag, None, None, Some(notes), false, true, false)` says nothing a reader can check. Built
   * by naming what should be set:
   *

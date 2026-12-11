@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin
 
+import com.worxbend.codeberg4s.SaturatingSum
+
 import java.time.Instant
 
 /** How many bytes of each language a repository holds — Forgejo's `LanguageStatistics`.
@@ -19,15 +21,20 @@ import java.time.Instant
   */
 final case class LanguageBreakdown private[codeberg4s] (bytes: Map[String, Long]):
 
-  /** Every counted byte, across all languages. `0` for a repository with no analysis. */
-  def total: Long = bytes.values.sum
+  /** Every counted byte, across all languages. `0` for a repository with no analysis.
+    *
+    * Saturates at `Long.MaxValue` rather than wrapping, should the instance report counts whose sum overflows.
+    */
+  def total: Long = SaturatingSum.of(bytes.values)
 
   /** The language with the most bytes, or `None` when nothing was counted.
     *
     * Ties are broken by name, so the answer is stable across calls rather than depending on map iteration order.
     */
   def dominant: Option[String] =
-    bytes.minByOption((name, count) => (-count, name)).map((name, _) => name)
+    bytes
+      .minByOption((name, count) => (count, name))(using Ordering.Tuple2(using Ordering.Long.reverse, Ordering.String))
+      .map((name, _) => name)
 
   /** Whether the instance counted nothing — an empty repository, or one whose analysis has not run. */
   def isEmpty: Boolean = bytes.isEmpty

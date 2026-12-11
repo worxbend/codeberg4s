@@ -54,9 +54,10 @@ final case class UploadAsset private (fileName: String, content: Array[Byte], me
 
   /** Declares the part's own `Content-Type`, for an instance or a proxy that acts on it.
     *
-    * The value is written into the multipart body as a header, so it is checked the way [[fileName]] is: trimmed, then
-    * refused when it is blank or carries a control character. A carriage return or a newline in it would end the part's
-    * header line and let whatever follows be read as headers of the caller's choosing.
+    * The value is written into the multipart body as a header, so it goes through `ContentType.from`: a control
+    * character other than padding is refused anywhere, edges included, then padding is trimmed and a blank result is
+    * refused. A carriage return or a newline in it would end the part's header line and let whatever follows be read as
+    * headers of the caller's choosing.
     *
     * @return
     *   the upload sent under `media`, or a [[ValidationError]] on the `"mediaType"` field

@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.repositories.BranchName
 
 /** Everything `POST /user/repos` may be told, as one value.
   *
-  * Derived from `CreateRepoOption` in `spec/swagger.v1.json`, which declares `name` required and twelve optional
+  * Derived from `CreateRepoOption` in `spec/swagger.v1.json`, which declares `name` required and eleven optional
   * properties. No golden capture of this request exists.
   *
   * '''The new repository belongs to the authenticated account.''' There is no owner field: the token decides. Creating

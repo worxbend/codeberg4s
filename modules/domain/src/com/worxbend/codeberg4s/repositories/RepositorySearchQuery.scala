@@ -6,8 +6,7 @@ import com.worxbend.codeberg4s.{SearchKeyword, ValidationError}
   *
   * '''Derived from `spec/swagger.v1.json`''': the operation declares fifteen parameters beside the paging window, of
   * which every single one is optional. A method taking them positionally would be a fifteen-argument method, and a
-  * method taking only the keyword — which is what this library offered until now — hides fourteen of them from the
-  * caller entirely.
+  * method taking only the keyword hides fourteen of them from the caller entirely.
   *
   * ==Three shapes of filter==
   *
@@ -18,10 +17,13 @@ import com.worxbend.codeberg4s.{SearchKeyword, ValidationError}
   * rather than options because absent and `false` are the same request: Forgejo's behaviour without them is the
   * behaviour of `false`, so only a `true` is emitted and the query string stays readable.
   *
-  * '''Four filters are genuinely three-valued''' and are therefore `Option[Boolean]`. [[includePrivate]],
-  * [[onlyPrivate]], [[onlyTemplate]] and [[onlyArchived]] each mean "only those" when `true`, "only the others" when
-  * `false`, and "both kinds" when absent — the spec spells that out as "defaults to all". Collapsing them to a
-  * `Boolean` would make "either kind" unreachable.
+  * '''Three filters are genuinely three-valued''' and are therefore `Option[Boolean]`. [[onlyPrivate]],
+  * [[onlyTemplate]] and [[onlyArchived]] each mean "only those" when `true`, "only the others" when `false`, and "both
+  * kinds" when absent — the spec spells that out as "defaults to all". Collapsing them to a `Boolean` would make
+  * "either kind" unreachable.
+  *
+  * [[includePrivate]] is an `Option[Boolean]` for a different reason: its default is `true`, so absent and `Some(true)`
+  * both include private repositories, and only `Some(false)` excludes them.
   *
   * ==The four ids are raw `Long`s==
   *

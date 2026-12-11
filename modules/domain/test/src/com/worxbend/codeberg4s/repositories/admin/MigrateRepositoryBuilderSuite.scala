@@ -43,6 +43,21 @@ final class MigrateRepositoryBuilderSuite extends FunSuite:
     assertEquals(command.withReleases, command.copy(includesReleases = true))
     assertEquals(command.withWiki, command.copy(includesWiki = true))
 
+  test("no migrate flag builder clears a sibling flag that is already on"):
+    val command = populatedOn
+
+    assertEquals(command.asPrivate, command)
+    assertEquals(command.asMirror, command)
+    assertEquals(command.withLfs, command)
+    assertEquals(command.withIssues, command)
+    assertEquals(command.withLabels, command)
+    assertEquals(command.withMilestones, command)
+    assertEquals(command.withPullRequests, command)
+    assertEquals(command.withReleases, command)
+    assertEquals(command.withWiki, command)
+    assertEquals(command.withEverything, command)
+    assertEquals(command.withLfsFrom("https://lfs.example/x"), command.copy(lfsEndpoint = Some("https://lfs.example/x")))
+
   test("authenticating as a user sets the username and the credential together, and nothing else"):
     val command   = populated
     val secret    = credential("gitlab-token")
@@ -141,6 +156,19 @@ final class MigrateRepositoryBuilderSuite extends FunSuite:
       includesPullRequests = false,
       includesReleases     = false,
       includesWiki         = false,
+    )
+
+  private def populatedOn: MigrateRepository =
+    populated.copy(
+      isPrivate            = true,
+      isMirror             = true,
+      lfs                  = true,
+      includesIssues       = true,
+      includesLabels       = true,
+      includesMilestones   = true,
+      includesPullRequests = true,
+      includesReleases     = true,
+      includesWiki         = true,
     )
 
   private def credential(value: String): RemoteCredential = orFail(RemoteCredential.from(value))

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** The hash algorithm a repository's Git objects are named with — `object_format_name` on `CreateRepoOption`.
   *
@@ -23,9 +23,7 @@ object ObjectFormat:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[ObjectFormat] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (format: ObjectFormat)
 
@@ -58,9 +56,7 @@ object TrustModel:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[TrustModel] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (model: TrustModel)
 
@@ -116,9 +112,7 @@ object MigrationService:
 
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[MigrationService] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (service: MigrationService)
 

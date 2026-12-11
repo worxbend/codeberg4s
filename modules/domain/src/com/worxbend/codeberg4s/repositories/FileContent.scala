@@ -35,8 +35,9 @@ enum FileContent:
     * '''Never throws.''' A payload that claims to be base64 and is not answers `None` too. Allocates a fresh array on
     * every call; hold the result if you need it twice.
     *
-    * Line breaks inside the payload are tolerated. Nothing in Forgejo's contract promises their absence. Any other
-    * character outside the standard alphabet is not base64, and this answers `None`.
+    * Line breaks inside the payload are tolerated: CR and LF, the two characters Go's base64 decoder skips. Nothing in
+    * Forgejo's contract promises their absence. Any other character outside the standard alphabet, a space or a tab
+    * included, is not base64, and this answers `None`. Missing `=` padding is tolerated.
     */
   def decoded: Option[Array[Byte]] =
     this match
@@ -58,11 +59,25 @@ object FileContent:
     */
   private def decodeBase64(payload: String): Option[Array[Byte]] =
     if payload.forall(isAllowedBase64) then
-      Try(JavaBase64.getDecoder.decode(payload.filter(!_.isWhitespace))).toOption
+      Try(JavaBase64.getDecoder.decode(payload.filterNot(isLineBreak))).toOption
     else None
 
+  /** What Go's `base64.StdEncoding`, which Forgejo decodes `content_base64` with, accepts: a payload `decoded` reads,
+    * whose length without line breaks is a multiple of four. Go requires the `=` padding that `java.util.Base64` treats
+    * as optional, so `"QUI"` decodes here and is refused by the server.
+    */
+  private[repositories] def isPaddedBase64(payload: String): Boolean =
+    payload.count(!isLineBreak(_)) % 4 match
+      case 0 => decodeBase64(payload).isDefined
+      case _ => false
+
   private def isAllowedBase64(character: Char): Boolean =
-    character.isWhitespace || character.equals('=') || isStandardAlphabet(character)
+    isLineBreak(character) || character.equals('=') || isStandardAlphabet(character)
+
+  private def isLineBreak(character: Char): Boolean =
+    character match
+      case '\r' | '\n' => true
+      case _ => false
 
   private def isStandardAlphabet(character: Char): Boolean =
     character match

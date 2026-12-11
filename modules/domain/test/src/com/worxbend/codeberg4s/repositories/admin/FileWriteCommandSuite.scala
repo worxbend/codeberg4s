@@ -41,6 +41,12 @@ final class FileWriteCommandSuite extends FunSuite:
     assertEquals(options.signedOff, options.copy(signoff = true))
     assertEquals(options.overwritingNewBranch, options.copy(forceOverwriteNewBranch = true))
 
+  test("no commit-option flag builder clears a sibling flag that is already on"):
+    val options = populatedOptionsOn
+
+    assertEquals(options.signedOff, options)
+    assertEquals(options.overwritingNewBranch, options)
+
   test("branching off a base keeps the base, because the two together are what say where to branch from"):
     val options = CommitOptions.Default.on(Main).onNewBranch(Topic)
 
@@ -123,6 +129,8 @@ final class FileWriteCommandSuite extends FunSuite:
       signoff                 = false,
       forceOverwriteNewBranch = false,
     )
+
+  private def populatedOptionsOn: CommitOptions = populatedOptions.copy(signoff = true, forceOverwriteNewBranch = true)
 
   private def path(value: String): ContentPath = orFail(ContentPath.from(value))
 

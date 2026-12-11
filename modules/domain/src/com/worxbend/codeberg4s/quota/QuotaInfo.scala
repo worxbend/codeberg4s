@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.quota
 
+import com.worxbend.codeberg4s.SaturatingSum
+
 /** A quota report — the rules that apply to a subject of quota and what it has used.
   *
   * One model, read by both `GET /orgs/{org}/quota` and `GET /user/quota`. Forgejo answers both routes with the same
@@ -126,18 +128,17 @@ final case class QuotaUsedSize private[codeberg4s] (
     * of wrapping to a negative number that would no longer be a lower bound.
     */
   def reportedTotal: Long =
-    List(
-      publicRepositories,
-      privateRepositories,
-      gitLfs,
-      artifacts,
-      issueAttachments,
-      releaseAttachments,
-      packages,
-    ).flatten.foldLeft(0L)(saturatingAdd)
-
-  private def saturatingAdd(acc: Long, n: Long): Long =
-    if n > 0L && acc > Long.MaxValue - n then Long.MaxValue else acc + n
+    SaturatingSum.of(
+      List(
+        publicRepositories,
+        privateRepositories,
+        gitLfs,
+        artifacts,
+        issueAttachments,
+        releaseAttachments,
+        packages,
+      ).flatten
+    )
 
 object QuotaUsedSize:
 

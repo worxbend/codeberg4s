@@ -49,6 +49,18 @@ final class RepositorySearchQuerySuite extends FunSuite:
 
     assertEquals((query.topicOnly, query.includeDescription, query.exclusive), (true, true, true))
 
+  test("each switch and filter builder sets its own field alone, so two swapped builders cannot pass"):
+    val base = RepositorySearchQuery.Empty
+
+    assertEquals(base.asTopic, base.copy(topicOnly = true))
+    assertEquals(base.includingDescriptions, base.copy(includeDescription = true))
+    assertEquals(base.ownedExclusively, base.copy(exclusive = true))
+    assertEquals(base.withPrivate(true), base.copy(includePrivate = Some(true)))
+    assertEquals(base.withPrivate(false), base.copy(includePrivate = Some(false)))
+    assertEquals(base.restrictedToPrivate(true), base.copy(onlyPrivate = Some(true)))
+    assertEquals(base.restrictedToTemplates(true), base.copy(onlyTemplate = Some(true)))
+    assertEquals(base.restrictedToArchived(true), base.copy(onlyArchived = Some(true)))
+
   test("the three-valued filters can be set to false, which is a request of its own"):
     val query = RepositorySearchQuery.Empty.restrictedToArchived(false)
 

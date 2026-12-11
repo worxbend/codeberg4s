@@ -50,5 +50,9 @@ object WireVocabulary:
     *   the raw string read off the wire
     */
   def parse[A <: WireVocabulary](values: Array[A], value: String): Option[A] =
+    parseBy(values, value)(_.wireName)
+
+  /** The rule of [[parse]], for enums that spell themselves through `spelling` rather than a `wireName` member. */
+  private[codeberg4s] def parseBy[A](values: Array[A], value: String)(spelling: A => String): Option[A] =
     val normalized = value.trim.toLowerCase(Locale.ROOT)
-    values.find(_.wireName.contentEquals(normalized))
+    values.find(member => spelling(member).contentEquals(normalized))

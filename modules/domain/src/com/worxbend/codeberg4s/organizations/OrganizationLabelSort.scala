@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** How `GET /orgs/{org}/labels` orders its results — the `sort` parameter of that endpoint.
   *
@@ -44,9 +44,7 @@ object OrganizationLabelSort:
     * here. Matching trims and is case-insensitive because the spec declares the spelling and no capture proves it.
     */
   def parse(value: String): Option[OrganizationLabelSort] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (sort: OrganizationLabelSort)
 

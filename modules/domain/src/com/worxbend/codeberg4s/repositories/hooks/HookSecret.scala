@@ -7,7 +7,9 @@ import com.worxbend.codeberg4s.{SecretHash, ValidationError}
   * Two fields of a hook are credentials, and this one type covers both because they are the same kind of thing and
   * deserve the same discipline:
   *
-  *   - the `secret` entry of [[HookConfig]], which Forgejo uses to sign each delivery so the receiver can verify it;
+  *   - the `secret` key of the hook's wire `config` object — which [[HookConfig]] itself refuses to hold; the request
+  *     renderers merge it in from [[CreateHook.secret]] or [[EditHook.secret]] — which Forgejo uses to sign each
+  *     delivery so the receiver can verify it;
   *   - the `authorization_header` of the `Hook` model, which is sent verbatim as an `Authorization` header on every
   *     delivery — a bearer token by any other name.
   *

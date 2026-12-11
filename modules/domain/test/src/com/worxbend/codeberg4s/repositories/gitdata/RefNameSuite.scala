@@ -80,8 +80,23 @@ final class RefNameSuite extends FunSuite:
   test("a bare separator is not a comparison"):
     assertEquals(field(CompareRange.from("...")), Some("basehead"))
 
+  test("a head with a leading slash is not a ref"):
+    assertEquals(field(CompareRange.from("a.../b")), Some("basehead"))
+
+  test("a base with a trailing slash is not a ref"):
+    assertEquals(field(CompareRange.from("a/...b")), Some("basehead"))
+
+  test("a slashed head and a fourth dot still parse verbatim"):
+    List("main...renovate/deps", "a....b").foreach: value =>
+      assertEquals(CompareRange.from(value).toOption.map(_.value), Some(value))
+
   test("parsing accepts every range that between builds"):
-    List(range("main", "renovate/deps"), range("v1.0", "v2.0")).foreach: built =>
+    List(
+      range("main", "renovate/deps"),
+      range("v1.0", "v2.0"),
+      range("refs/heads/main", "refs/tags/v1"),
+      range("x/...y", "z")
+    ).foreach: built =>
       assertEquals(CompareRange.from(built.value), Right(built))
 
   private def range(base: String, head: String): CompareRange =

@@ -25,10 +25,14 @@ object ContentPath:
   def from(value: String): Either[ValidationError, ContentPath] =
     PathSegment.segmented("filepath", value)
 
-  /** Parses a wire filename verbatim, including leading/trailing spaces and nonempty all-space segments.
+  /** Parses a repository-relative path exactly as given, with no trim.
     *
-    * Rejects empty paths, every control character, absolute/trailing slashes, empty segments and `.`/`..` segments.
-    * Unlike [[from]], never repairs identity by trimming. Literal construction keeps its existing stricter policy.
+    * Leading and trailing spaces and all-space segments survive. It rejects an empty value, any control character, a
+    * leading or trailing `/`, an empty segment, and a `.` or `..` segment. Use it for a path read back from a response,
+    * where trimming would name a different file; use [[from]] for caller input.
+    *
+    * @return
+    *   the path, or a [[ValidationError]] on the `"filepath"` field
     */
   def fromExact(value: String): Either[ValidationError, ContentPath] =
     PathSegment.segmentedExact("filepath", value)

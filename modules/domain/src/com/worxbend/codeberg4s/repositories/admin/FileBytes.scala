@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
 
 import scala.util.Try
 
@@ -72,12 +72,11 @@ object FileBytes:
     * themselves knows the encoding they used, and streaming a large blob through a decoder here to catch a mistake
     * Forgejo reports anyway would double the cost of every write. Only a blank value is rejected — that one is always a
     * bug, since an empty '''file''' is `ofText("")`, whose Base64 is also the empty string but arrives with the caller
-    * having said so. Trims surrounding whitespace.
+    * having said so. It trims surrounding padding; a control character other than padding at either edge is rejected
+    * rather than trimmed away; interior characters are not inspected.
     *
     * @return
     *   the payload, or a [[ValidationError]] on the `"fileContent"` field
     */
   def ofBase64(value: String): Either[ValidationError, FileBytes] =
-    val trimmed = value.trim
-    if trimmed.isEmpty then Left(ValidationError("fileContent", "must not be blank"))
-    else Right(FileBytes(trimmed))
+    TrimmedText.nonBlankBody("fileContent", value).map(FileBytes(_))

@@ -95,6 +95,19 @@ final class AdminCommandsSuite extends FunSuite:
   test("base64 a caller already produced is taken verbatim, trimmed of surrounding whitespace"):
     assertEquals(orFail(FileBytes.ofBase64("  aGVsbG8=  ")).base64, "aGVsbG8=")
 
+  test("base64 padded with a space and a newline is trimmed of both"):
+    assertEquals(orFail(FileBytes.ofBase64(" aGVsbG8=\n")).base64, "aGVsbG8=")
+
+  test("a control character at either edge of base64 is rejected rather than trimmed away"):
+    val expected = Left(ValidationError("fileContent", "must not contain a control character"))
+
+    assertEquals(FileBytes.ofBase64("\u0000aGVsbG8="), expected)
+    assertEquals(FileBytes.ofBase64("aGVsbG8=\u001f"), expected)
+    assertEquals(FileBytes.ofBase64("\u001baGVsbG8="), expected)
+
+  test("an interior control character in base64 is kept verbatim, because the payload is not inspected"):
+    assertEquals(orFail(FileBytes.ofBase64("aGVs\u0001bG8=")).base64, "aGVs\u0001bG8=")
+
   test("blank base64 is rejected, because it is always a bug rather than an empty file"):
     assertEquals(FileBytes.ofBase64("   ").swap.toOption.map(_.field), Some("fileContent"))
 
@@ -144,6 +157,12 @@ final class AdminCommandsSuite extends FunSuite:
   test("a language breakdown totals every counted byte"):
     assertEquals(LanguageBreakdown(Map("Go" -> 100L, "Scala" -> 20L)).total, 120L)
 
+  test("a language breakdown total saturates instead of wrapping when the counts overflow"):
+    assertEquals(LanguageBreakdown(Map("Go" -> Long.MaxValue, "Scala" -> 1L)).total, Long.MaxValue)
+
+  test("a Long.MinValue count never ranks as the dominant language"):
+    assertEquals(LanguageBreakdown(Map("A" -> Long.MinValue, "B" -> 1L)).dominant, Some("B"))
+
   test("the dominant language is the biggest one"):
     assertEquals(LanguageBreakdown(Map("Go" -> 100L, "Scala" -> 20L)).dominant, Some("Go"))
 
@@ -162,6 +181,7 @@ final class AdminCommandsSuite extends FunSuite:
 
   test("a fork is behind only when syncing is permitted and there is something to sync"):
     assertEquals(ForkSyncInfo(allowed = true, commitsBehind = 3L, None, None).isBehind, true)
+    assertEquals(ForkSyncInfo(allowed = true, commitsBehind = 1L, None, None).isBehind, true)
     assertEquals(ForkSyncInfo(allowed = true, commitsBehind = 0L, None, None).isBehind, false)
     assertEquals(ForkSyncInfo(allowed = false, commitsBehind = 3L, None, None).isBehind, false)
 

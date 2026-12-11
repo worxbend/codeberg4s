@@ -36,6 +36,12 @@ import java.util.Locale
   * matched the way [[HookConfig.RedactedKeys]] are, and the scheme case-insensitively, so `" URL "` and `HTTPS://` are
   * refused too.
   *
+  * The `url` value can itself be a credential when the hook type puts the secret in the URL's path or query rather than
+  * its authority. Forgejo builds a Telegram hook's url as `https://api.telegram.org/bot<token>/sendMessage?...` and a
+  * Packagist hook's with `apiToken=<token>` in the query, and Slack and Discord delivery URLs are capability URLs whose
+  * path is the secret. Such a URL carries no user information, so it is kept, and the generated `toString` of this
+  * config, and of anything holding it, prints it. Do not log those values for such hook types.
+  *
   * @param entries
   *   the configuration, keyed by the wire (snake_case) key. Never contains a key in [[HookConfig.RedactedKeys]]
   */
@@ -64,7 +70,7 @@ final case class HookConfig private (entries: Map[String, String]):
     * stays. Any other key replaces whatever was stored under it.
     */
   def withEntry(key: String, value: String): HookConfig =
-    if HookConfig.isRedacted(key) || HookConfig.isUserInfoUrl(key, value) then this
+    if HookConfig.isRefused(key, value) then this
     else HookConfig(entries.updated(key, value))
 
   /** The keys in wire order for rendering — sorted, so a rendered request body is reproducible.
@@ -113,10 +119,14 @@ object HookConfig:
     * [[RedactedKeys]].
     */
   def from(entries: Map[String, String]): HookConfig =
-    HookConfig(entries.filterNot((key, value) => isRedacted(key) || isUserInfoUrl(key, value)))
+    HookConfig(entries.filterNot(isRefused))
 
   /** An empty configuration, for an [[EditHook]] that changes something other than the config. */
   val Empty: HookConfig = HookConfig(Map.empty)
+
+  /** The one credential-refusal rule both entry doors share: [[from]] and [[HookConfig.withEntry]]. */
+  private def isRefused(key: String, value: String): Boolean =
+    isRedacted(key) || isUserInfoUrl(key, value)
 
   private def isRedacted(key: String): Boolean =
     RedactedKeys.contains(normalizedKey(key))

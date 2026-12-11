@@ -51,7 +51,7 @@ final case class InternalTrackerSettings(
 
 /** Everything `PATCH /repos/{owner}/{repo}` may be told, as one value.
   *
-  * Derived from `EditRepoOption` in `spec/swagger.v1.json`, which declares nothing required and thirty-five optional
+  * Derived from `EditRepoOption` in `spec/swagger.v1.json`, which declares nothing required and thirty-four optional
   * properties. No golden capture of this request exists.
   *
   * ==Only what is set is sent, and that is the whole contract==

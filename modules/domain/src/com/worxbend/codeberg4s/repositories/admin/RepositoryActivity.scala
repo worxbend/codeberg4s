@@ -1,11 +1,11 @@
 package com.worxbend.codeberg4s.repositories.admin
 
+import com.worxbend.codeberg4s.WireVocabulary
 import com.worxbend.codeberg4s.issues.Comment
 import com.worxbend.codeberg4s.repositories.Repository
 import com.worxbend.codeberg4s.users.User
 
 import java.time.Instant
-import java.util.Locale
 
 /** What happened, in a repository's activity feed — `op_type` on Forgejo's `Activity`.
   *
@@ -109,9 +109,7 @@ object ActivityOperation:
     * the spec guarantees the casing.
     */
   def parse(value: String): Option[ActivityOperation] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
 
   extension (operation: ActivityOperation)
 

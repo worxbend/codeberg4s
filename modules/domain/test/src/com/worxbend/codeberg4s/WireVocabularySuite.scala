@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.organizations.TeamPermission
+import com.worxbend.codeberg4s.pulls.MergeStyle
 import com.worxbend.codeberg4s.repositories.access.CollaboratorPermission
 import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusState
 import com.worxbend.codeberg4s.repositories.gitdata.GitObjectKind
@@ -54,3 +55,8 @@ final class WireVocabularySuite extends FunSuite:
   test("wire names are already lowercase, so a parsed value renders back to what arrived"):
     vocabularies.foreach: (_, values) =>
       values.foreach(value => assertEquals(value.wireName, value.wireName.toLowerCase(Locale.ROOT)))
+
+  test("parseBy applies the same rule through a caller-supplied spelling"):
+    val parse = (raw: String) => WireVocabulary.parseBy(MergeStyle.values, raw)(_.wireValue)
+    assertEquals(parse("  Rebase-MERGE "), Some(MergeStyle.RebaseMerge))
+    assertEquals(parse("fast-forward"), None)

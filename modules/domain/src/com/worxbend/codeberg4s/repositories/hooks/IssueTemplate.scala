@@ -113,6 +113,9 @@ enum IssueFormFieldType:
 
 object IssueFormFieldType:
 
+  private val ByWireValue: Map[String, IssueFormFieldType] =
+    Vector(Markdown, Textarea, Input, Dropdown, Checkboxes).map(c => c.wireValue -> c).toMap
+
   /** Reads the wire spelling.
     *
     * Total, trimming and case-insensitive; see [[HookEvent.parse]] for the argument, and for why the value carried by
@@ -121,13 +124,7 @@ object IssueFormFieldType:
   def parse(value: String): IssueFormFieldType =
     val trimmed = value.trim
 
-    trimmed.toLowerCase(Locale.ROOT) match
-      case "markdown"   => Markdown
-      case "textarea"   => Textarea
-      case "input"      => Input
-      case "dropdown"   => Dropdown
-      case "checkboxes" => Checkboxes
-      case _            => Other(trimmed)
+    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
 
   extension (fieldType: IssueFormFieldType)
 

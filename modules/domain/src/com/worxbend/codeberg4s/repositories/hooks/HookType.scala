@@ -56,6 +56,11 @@ enum HookType:
 
 object HookType:
 
+  private val ByWireValue: Map[String, HookType] =
+    Vector(Forgejo, Gitea, Gogs, Slack, Discord, Dingtalk, MsTeams, Telegram, Feishu, WeChatWork, Packagist).map(c =>
+      c.wireValue -> c
+    ).toMap
+
   /** Reads Forgejo's lowercase wire spelling.
     *
     * '''Total''', for the reason [[HookEvent.parse]] gives: a type outside the enumerated set becomes
@@ -67,19 +72,7 @@ object HookType:
   def parse(value: String): HookType =
     val trimmed = value.trim
 
-    trimmed.toLowerCase(Locale.ROOT) match
-      case "forgejo"    => Forgejo
-      case "gitea"      => Gitea
-      case "gogs"       => Gogs
-      case "slack"      => Slack
-      case "discord"    => Discord
-      case "dingtalk"   => Dingtalk
-      case "msteams"    => MsTeams
-      case "telegram"   => Telegram
-      case "feishu"     => Feishu
-      case "wechatwork" => WeChatWork
-      case "packagist"  => Packagist
-      case _            => Other(trimmed)
+    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
 
   extension (hookType: HookType)
 
@@ -120,6 +113,9 @@ enum HookContentType:
 
 object HookContentType:
 
+  private val ByWireValue: Map[String, HookContentType] =
+    Vector(Json, Form).map(c => c.wireValue -> c).toMap
+
   /** Reads the `content_type` config entry.
     *
     * Total, trimming and case-insensitive; see [[HookEvent.parse]]. An unrecognised value is carried by
@@ -128,10 +124,7 @@ object HookContentType:
   def parse(value: String): HookContentType =
     val trimmed = value.trim
 
-    trimmed.toLowerCase(Locale.ROOT) match
-      case "json" => Json
-      case "form" => Form
-      case _      => Other(trimmed)
+    ByWireValue.getOrElse(trimmed.toLowerCase(Locale.ROOT), Other(trimmed))
 
   extension (contentType: HookContentType)
 

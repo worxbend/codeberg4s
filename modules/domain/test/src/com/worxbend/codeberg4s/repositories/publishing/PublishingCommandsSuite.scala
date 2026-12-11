@@ -181,6 +181,18 @@ final class PublishingCommandsSuite extends FunSuite:
     assertEquals(command.includesTopics, true)
     assertEquals(command.includesWebhooks, true)
 
+  test("each generate flag builder sets its own flag alone, so two swapped builders cannot pass"):
+    val base = GenerateRepository.of(Handle, Name)
+
+    assertEquals(base.asPrivate, base.copy(isPrivate = true))
+    assertEquals(base.withAvatar, base.copy(includesAvatar = true))
+    assertEquals(base.withGitContent, base.copy(includesGitContent = true))
+    assertEquals(base.withGitHooks, base.copy(includesGitHooks = true))
+    assertEquals(base.withLabels, base.copy(includesLabels = true))
+    assertEquals(base.withProtectedBranches, base.copy(includesProtectedBranches = true))
+    assertEquals(base.withTopics, base.copy(includesTopics = true))
+    assertEquals(base.withWebhooks, base.copy(includesWebhooks = true))
+
   private def orFail[A](result: Either[ValidationError, A]): A =
     result match
       case Right(value) => value

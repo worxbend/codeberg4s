@@ -32,8 +32,9 @@ object CompareRange:
   /** Parses a `basehead` a caller already holds as one string, for example one copied out of a browser URL.
     *
     * Trims surrounding whitespace. Rejects anything [[RefName]] rejects — a blank value, a control character, a leading
-    * or trailing `/`, an empty segment, a `.` or `..` segment — and additionally rejects a value with no `...` in it,
-    * or with nothing before or after its first `...`, because a comparison of one ref with nothing is not a comparison.
+    * or trailing `/`, an empty segment, a `.` or `..` segment — and additionally rejects a value that cannot be split
+    * at some `...` into a base and a head that are each a valid ref path. So `a.../b` and `a/...b` are rejected: their
+    * only split leaves a half that starts or ends with `/`, a value [[between]] can never build.
     *
     * @return
     *   the trimmed range, or a [[ValidationError]] on the `"basehead"` field
@@ -43,10 +44,22 @@ object CompareRange:
       .segmented("basehead", value)
       .filterOrElse(joinsTwoRefs, ValidationError("basehead", s"must join two refs with '$Separator'"))
 
-  /** True when `value` has a non-empty base before its first [[Separator]] and a non-empty head after it. */
+  /** True when some [[Separator]] in `value` has a valid ref path on each side, neither starting nor ending with `/`.
+    *
+    * Every occurrence is tried, not only the first, because a ref may itself contain `...`: [[between]] builds
+    * `x/...y...z` from `x/...y` and `z`, and splitting it at the first `...` would leave the base `x/`.
+    */
   private def joinsTwoRefs(value: String): Boolean =
-    val at = value.indexOf(Separator)
-    at > 0 && at + Separator.length < value.length
+    separatorIndices(value).exists: at =>
+      isRefPath(value.substring(0, at)) && isRefPath(value.substring(at + Separator.length))
+
+  /** The index of every [[Separator]] occurrence in `value`, overlapping ones included. */
+  private def separatorIndices(value: String): Iterator[Int] =
+    Iterator.iterate(value.indexOf(Separator))(at => value.indexOf(Separator, at + 1)).takeWhile(_ >= 0)
+
+  /** True when `half` is a valid multi-segment path as given; an empty half is not one. */
+  private def isRefPath(half: String): Boolean =
+    PathSegment.segmentedExact("basehead", half).isRight
 
   extension (range: CompareRange)
 

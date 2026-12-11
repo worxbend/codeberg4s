@@ -106,10 +106,13 @@ object EditWikiPage:
 /** The one check both wiki commands make on the content they are handed. */
 private object WikiPageContent:
 
-  /** Accepts content only if it is base64, so nothing is ever sent under `content_base64` that is not. */
+  /** Accepts content only if it is base64, so nothing is ever sent under `content_base64` that is not.
+    *
+    * The payload must be padded standard base64, as Go's `base64.StdEncoding` requires, with CR/LF line breaks allowed.
+    */
   def base64(content: FileContent): Either[ValidationError, FileContent] =
     content match
-      case FileContent.Base64(_) if content.decoded.isDefined => Right(content)
+      case FileContent.Base64(raw) if FileContent.isPaddedBase64(raw) => Right(content)
       case FileContent.Base64(_)    => Left(ValidationError("content", "must be valid base64"))
       case FileContent.Opaque(_, _) =>
         Left(ValidationError("content", "must be base64 encoded — build it with WikiContent"))

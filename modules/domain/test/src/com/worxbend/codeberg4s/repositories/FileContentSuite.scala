@@ -14,7 +14,7 @@ final class FileContentSuite extends FunSuite:
   private val Encoded: String = JavaBase64.getEncoder.encodeToString(Bytes)
 
   test("base64 content decodes to the bytes the file holds"):
-    assertEquals(FileContent.Base64(Encoded).decoded.map(_.length), Some(Bytes.length))
+    assertEquals(FileContent.Base64(Encoded).decoded.map(_.toVector), Some(Bytes.toVector))
 
   test("base64 content reads back as UTF-8 text"):
     assertEquals(FileContent.Base64(Encoded).text, Some(Text))
@@ -36,3 +36,13 @@ final class FileContentSuite extends FunSuite:
 
   test("base64 with embedded line breaks decodes, since MIME base64 permits them"):
     assertEquals(FileContent.Base64(Encoded.grouped(4).mkString("\n")).text, Some(Text))
+
+  test("whitespace other than CR and LF is not base64, matching Go's decoder"):
+    for payload <- List("QU JD", "QUJD\t", "QUJD ", "\u001cQUJD", "QUJD\u2028QUJD") do
+      assertEquals(FileContent.Base64(payload).decoded, None, payload)
+
+  test("a CRLF-wrapped MIME payload decodes"):
+    val long    = "Forgejo wiki page text. ".repeat(20)
+    val wrapped = JavaBase64.getMimeEncoder.encodeToString(long.getBytes(StandardCharsets.UTF_8))
+    assert(wrapped.contains("\r\n"), wrapped)
+    assertEquals(FileContent.Base64(wrapped).text, Some(long))

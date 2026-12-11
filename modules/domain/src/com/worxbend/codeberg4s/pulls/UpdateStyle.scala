@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.pulls
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** How `POST /repos/{owner}/{repo}/pulls/{index}/update` should bring a pull request's branch up to date with its base,
   * and the `default_update_style` a repository falls back to.
@@ -42,6 +42,4 @@ object UpdateStyle:
 
   /** Parses Forgejo's spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[UpdateStyle] =
-    val normalized = value.trim.toLowerCase(Locale.ROOT)
-
-    values.find(_.wireValue.contentEquals(normalized))
+    WireVocabulary.parseBy(values, value)(_.wireValue)
