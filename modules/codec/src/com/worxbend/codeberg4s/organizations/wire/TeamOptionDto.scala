@@ -35,6 +35,9 @@ private[codeberg4s] object TeamOptionDto:
   /** The wire key of the team's name, on both models. */
   val NameKey: String = "name"
 
+  /** The wire key of the team's description, on both models. */
+  val DescriptionKey: String = "description"
+
   /** The wire key of the unit list. */
   val UnitsKey: String = "units"
 
@@ -56,7 +59,7 @@ private[codeberg4s] object TeamOptionDto:
       Some(NameKey                    -> JsonValue.Str(command.name.value)),
       Some(CanCreateOrgRepoKey        -> JsonValue.Bool(command.canCreateOrgRepo)),
       Some(IncludesAllRepositoriesKey -> JsonValue.Bool(command.includesAllRepositories)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
+      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
       command.permission.map(level => PermissionKey -> JsonValue.Str(level.wireName)),
       units(command.units),
       unitPermissions(command.unitPermissions),
@@ -68,7 +71,7 @@ private[codeberg4s] object TeamOptionDto:
   def renderEdit(command: EditTeam): String =
     val fields = List(
       Some(NameKey -> JsonValue.Str(command.name.value)),
-      command.description.map(text             => "description" -> JsonValue.Str(text)),
+      command.description.map(text             => DescriptionKey -> JsonValue.Str(text)),
       command.permission.map(level             => PermissionKey -> JsonValue.Str(level.wireName)),
       units(command.units),
       unitPermissions(command.unitPermissions),

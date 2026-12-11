@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.pulls.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.organizations.Organization
 import com.worxbend.codeberg4s.organizations.Team
 import com.worxbend.codeberg4s.organizations.TeamId
@@ -25,7 +25,7 @@ import munit.FunSuite
   * is '''which keys appear at all''': an absent key lets Forgejo apply its own default, and an explicit `false` or `[]`
   * would be this library asserting something the caller never said.
   */
-final class ReviewBodySuite extends FunSuite:
+final class ReviewBodySuite extends FunSuite with ValidatedFixtures:
 
   private val Sha: CommitSha = orFail(CommitSha.from("48079baa8d387f3ab770cc144c367409ddc2a879"))
 
@@ -162,8 +162,3 @@ final class ReviewBodySuite extends FunSuite:
       canCreateOrgRepo        = false,
       includesAllRepositories = false,
     )
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

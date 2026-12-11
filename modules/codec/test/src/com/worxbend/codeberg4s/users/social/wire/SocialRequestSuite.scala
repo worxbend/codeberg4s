@@ -2,8 +2,8 @@ package com.worxbend.codeberg4s.users.social.wire
 
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.RepoSlug
 import com.worxbend.codeberg4s.users.social.ActivityFeedQuery
 import com.worxbend.codeberg4s.users.social.ArmoredSignature
@@ -28,7 +28,7 @@ import java.time.LocalDate
   * the codec module. All of them are hand-authored from `spec/swagger.v1.json`; none of these endpoints has a golden
   * capture, because every one of them authenticates.
   */
-final class SocialRequestSuite extends FunSuite:
+final class SocialRequestSuite extends FunSuite with ValidatedFixtures:
 
   // --- key bodies -----------------------------------------------------------
 
@@ -143,8 +143,3 @@ final class SocialRequestSuite extends FunSuite:
 
   private def slug: RepoSlug =
     RepoSlug(orFail(Owner.from("forgejo")), orFail(RepoName.from("forgejo")))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

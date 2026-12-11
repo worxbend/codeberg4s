@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.Timestamps
+import com.worxbend.codeberg4s.codec.{TimeWindowQuery, Timestamps}
 import com.worxbend.codeberg4s.issues.{
   CommentQuery,
   IssueQuery,
@@ -28,25 +28,21 @@ private[codeberg4s] object IssueQueries:
 
   /** The filters of `GET /repos/{owner}/{repo}/issues`, in the order the spec declares them.
     *
-    * `labels` and `milestones` are joined with commas, which is Forgejo's encoding and has no escape; that is why the
-    * elements are [[com.worxbend.codeberg4s.issues.LabelName]] and [[com.worxbend.codeberg4s.issues.MilestoneTitle]],
-    * which reject a comma at construction.
-    *
-    * `since` and `before` are rendered by [[Timestamps.render]] in the RFC-3339 form Go parses — a malformed one comes
-    * back as a `422` carrying a raw Go parse error, per `docs/HAZARDS.md` §4.
+    * `labels` and `milestones` are comma-joined by [[commaJoined]], and `since` and `before` are rendered by
+    * [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     *
     * `type` and `sort` take the same wire vocabularies as the cross-repository [[search]] — the spec declares the same
     * enums for both operations — so the same domain enums render them.
     */
   def issues(query: IssueQuery): List[(String, String)] =
     List(
-      query.state.map(filter => "state" -> filter.wireValue),
-      Option.when(query.labels.nonEmpty)("labels" -> query.labels.map(_.value).mkString(",")),
-      query.text.map(keywords => "q" -> keywords),
-      query.kind.map(which    => "type" -> which.wireValue),
-      Option.when(query.milestones.nonEmpty)("milestones" -> query.milestones.map(_.value).mkString(",")),
-      query.since.map(moment      => "since" -> Timestamps.render(moment)),
-      query.before.map(moment     => "before" -> Timestamps.render(moment)),
+      query.state.map(filter      => "state" -> filter.wireValue),
+      commaJoined(LabelsKey, query.labels.map(_.value)),
+      query.text.map(keywords     => "q" -> keywords),
+      query.kind.map(which        => "type" -> which.wireValue),
+      commaJoined(MilestonesKey, query.milestones.map(_.value)),
+      TimeWindowQuery.since(query.since),
+      TimeWindowQuery.before(query.before),
       query.createdBy.map(login   => "created_by" -> login),
       query.assignedBy.map(login  => "assigned_by" -> login),
       query.mentionedBy.map(login => "mentioned_by" -> login),
@@ -69,19 +65,18 @@ private[codeberg4s] object IssueQueries:
     * only a `true` is emitted: sending `assigned=false` and omitting it ask the same question, and a query string
     * carrying five explicit falsehoods is harder to read for no gain.
     *
-    * `labels` and `milestones` are comma-joined, and `since` and `before` go through [[Timestamps.render]], exactly as
-    * in [[issues]].
+    * `labels` and `milestones` are comma-joined, and `since` and `before` rendered, exactly as in [[issues]].
     */
   def search(query: IssueSearchQuery): List[(String, String)] =
     List(
-      query.state.map(filter => "state" -> filter.wireValue),
-      Option.when(query.labels.nonEmpty)("labels"         -> query.labels.map(_.value).mkString(",")),
-      Option.when(query.milestones.nonEmpty)("milestones" -> query.milestones.map(_.value).mkString(",")),
+      query.state.map(filter      => "state" -> filter.wireValue),
+      commaJoined(LabelsKey, query.labels.map(_.value)),
+      commaJoined(MilestonesKey, query.milestones.map(_.value)),
       query.text.map(keywords     => "q" -> keywords),
       query.priorityRepoId.map(id => "priority_repo_id" -> id.toString),
       query.kind.map(which        => "type" -> which.wireValue),
-      query.since.map(moment      => "since" -> Timestamps.render(moment)),
-      query.before.map(moment     => "before" -> Timestamps.render(moment)),
+      TimeWindowQuery.since(query.since),
+      TimeWindowQuery.before(query.before),
       Option.when(query.assigned)("assigned"                -> "true"),
       Option.when(query.created)("created"                  -> "true"),
       Option.when(query.mentioned)("mentioned"              -> "true"),
@@ -94,21 +89,20 @@ private[codeberg4s] object IssueQueries:
 
   /** The `since` and `before` window of the repository comment listing and of the issue timeline.
     *
-    * Both operations declare exactly these two, and both reject a malformed one with a `422` carrying a raw Go parse
-    * error — which is why an unset filter contributes nothing rather than an empty value.
+    * Both operations declare exactly these two; [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] renders them.
     */
   def comments(query: CommentQuery): List[(String, String)] =
     List(
-      query.since.map(moment  => "since" -> Timestamps.render(moment)),
-      query.before.map(moment => "before" -> Timestamps.render(moment)),
+      TimeWindowQuery.since(query.since),
+      TimeWindowQuery.before(query.before),
     ).flatten
 
   /** The filters of `GET /repos/{owner}/{repo}/issues/{index}/times`, in the order the spec declares them. */
   def trackedTimes(query: TrackedTimeQuery): List[(String, String)] =
     List(
       query.userName.map(login => "user" -> login),
-      query.since.map(moment   => "since" -> Timestamps.render(moment)),
-      query.before.map(moment  => "before" -> Timestamps.render(moment)),
+      TimeWindowQuery.since(query.since),
+      TimeWindowQuery.before(query.before),
     ).flatten
 
   /** The optional `name` and `updated_at` of an attachment upload.
@@ -122,3 +116,18 @@ private[codeberg4s] object IssueQueries:
       upload.storedName.map(stored => "name" -> stored),
       upload.updatedAt.map(moment  => "updated_at" -> Timestamps.render(moment)),
     ).flatten
+
+  /** The wire key of the comma-joined label filter. */
+  private val LabelsKey: String = "labels"
+
+  /** The wire key of the comma-joined milestone filter. */
+  private val MilestonesKey: String = "milestones"
+
+  /** `values` joined with commas under `key`, or nothing when there are none.
+    *
+    * A comma is Forgejo's list encoding and has no escape; that is why the callers pass the values of
+    * [[com.worxbend.codeberg4s.issues.LabelName]] and [[com.worxbend.codeberg4s.issues.MilestoneTitle]], which reject a
+    * comma at construction.
+    */
+  private def commaJoined(key: String, values: Vector[String]): Option[(String, String)] =
+    Option.when(values.nonEmpty)(key -> values.mkString(","))

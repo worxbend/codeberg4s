@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.codec.JsonValue
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
 import com.worxbend.codeberg4s.miscellaneous.MarkupMode
 import com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest
@@ -12,7 +12,7 @@ import munit.FunSuite
 /** The second body this module writes rather than reads. Asserted as parsed JSON rather than as a string, because key
   * order is not part of the contract — the capitalised '''names''' are.
   */
-final class MarkupOptionDtoSuite extends FunSuite:
+final class MarkupOptionDtoSuite extends FunSuite with ValidatedFixtures:
 
   test("only the three always-sent keys appear when the caller set nothing else"):
     val body = rendered(MarkupRenderRequest.of("# Title", MarkupMode.Markdown))
@@ -64,8 +64,3 @@ final class MarkupOptionDtoSuite extends FunSuite:
 
   private def rendered(request: MarkupRenderRequest): JsonValue =
     Json.parse(MarkupOptionDto.fromDomain(request).toJson).getOrElse(fail("the rendered body did not parse"))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

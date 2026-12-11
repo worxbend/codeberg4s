@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.social.wire
 
-import com.worxbend.codeberg4s.codec.Timestamps
+import com.worxbend.codeberg4s.codec.TimeWindowQuery
 import com.worxbend.codeberg4s.users.social.{ActivityFeedQuery, TrackedTimeWindow}
 
 import java.time.format.DateTimeFormatter
@@ -9,9 +9,9 @@ import java.time.format.DateTimeFormatter
   *
   * Rendering lives beside the DTOs rather than in the API classes for the reason
   * [[com.worxbend.codeberg4s.issues.wire.IssueQueries]] gives: `only-performed-by` is a wire spelling — hyphenated,
-  * unlike every other parameter in this API — and rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] says a
-  * wire spelling is written exactly once. It also means the shape of a request can be asserted on directly, without a
-  * stub backend.
+  * like the notification filters, rather than snake_case — and rule 4 of
+  * [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is written exactly once. It also means the
+  * shape of a request can be asserted on directly, without a stub backend.
   *
   * '''Only parameters the caller set are emitted.''' The paging window is not rendered here at all: it comes from
   * [[com.worxbend.codeberg4s.codec.PagingQuery]], which every paged endpoint calls directly.
@@ -25,10 +25,10 @@ private[codeberg4s] object SocialQueries:
   val DateKey: String = "date"
 
   /** The wire key of the lower bound of a tracked-time window. */
-  val SinceKey: String = "since"
+  val SinceKey: String = TimeWindowQuery.SinceKey
 
   /** The wire key of the upper bound of a tracked-time window. */
-  val BeforeKey: String = "before"
+  val BeforeKey: String = TimeWindowQuery.BeforeKey
 
   /** The filters of the activity-feed listing, in the order the spec declares them.
     *
@@ -44,13 +44,12 @@ private[codeberg4s] object SocialQueries:
 
   /** The window of the tracked-time listing.
     *
-    * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.Timestamps.render]] in the RFC-3339 form Go
-    * parses — a malformed one comes back as a `422` whose message is the raw Go parse error, per `docs/HAZARDS.md` §4.
+    * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     */
   def trackedTimes(window: TrackedTimeWindow): List[(String, String)] =
     List(
-      window.since.map(moment  => SinceKey -> Timestamps.render(moment)),
-      window.before.map(moment => BeforeKey -> Timestamps.render(moment)),
+      TimeWindowQuery.since(window.since),
+      TimeWindowQuery.before(window.before),
     ).flatten
 
   /** `yyyy-MM-dd`, the spec's `format: date`. Immutable and safe to share. */

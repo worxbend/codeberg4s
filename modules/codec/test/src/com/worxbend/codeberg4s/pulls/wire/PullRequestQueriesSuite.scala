@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.Owner
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.LabelId
 import com.worxbend.codeberg4s.issues.MilestoneId
 import com.worxbend.codeberg4s.issues.StateFilter
@@ -13,7 +13,7 @@ import com.worxbend.codeberg4s.repositories.BranchName
 import munit.FunSuite
 
 /** [[PullRequestQueries]] — the query string of `GET /repos/{owner}/{repo}/pulls`. */
-final class PullRequestQueriesSuite extends FunSuite:
+final class PullRequestQueriesSuite extends FunSuite with ValidatedFixtures:
 
   test("an empty query sends nothing, so Forgejo applies its own default of open only"):
     assertEquals(PullRequestQueries.pulls(PullRequestQuery.Empty), Nil)
@@ -67,8 +67,3 @@ final class PullRequestQueriesSuite extends FunSuite:
       PullRequestSort.values.toVector.map(_.wireValue),
       Vector("oldest", "recentupdate", "recentclose", "leastupdate", "mostcomment", "leastcomment", "priority"),
     )
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

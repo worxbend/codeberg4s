@@ -9,12 +9,12 @@ import com.worxbend.codeberg4s.notifications.{NotificationSubject, NotificationS
   *
   * ==Provenance: the spec, and nothing else==
   *
-  * Every other DTO in this module was written against a captured response body. This one was written against
-  * `definitions.NotificationSubject` in `spec/swagger.v1.json`, because `GET /notifications` answers
-  * `401 token is required` without credentials and the anonymous harvest could not reach it. The one fixture that
-  * exists, `golden/notification/list-synthetic.json`, is hand-authored from that same definition and is marked
-  * `synthetic` in `golden/MANIFEST.md`. A test that decodes it therefore proves the reader agrees with the spec — it
-  * proves nothing about what an instance actually sends.
+  * Derived from `spec/swagger.v1.json`, not from a captured response: it was written against
+  * `definitions.NotificationSubject`, because `GET /notifications` answers `401 token is required` without credentials
+  * and the anonymous harvest could not reach it. The one fixture that exists,
+  * `golden/notification/list-synthetic.json`, is hand-authored from that same definition and is marked `synthetic` in
+  * `golden/MANIFEST.md`. A test that decodes it therefore proves the reader agrees with the spec — it proves nothing
+  * about what an instance actually sends.
   *
   * Consequences, spelled out because they are easy to forget once the tests are green:
   *

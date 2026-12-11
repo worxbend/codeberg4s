@@ -145,14 +145,16 @@ final class UserDtoSuite extends FunSuite with GoldenFixtures:
       Json.decode[UserDto](body).flatMap(_.toDomain).map: user =>
         (user.isAdmin, user.isActive, user.isRestricted, user.isProhibitedFromLogin)
 
-    assertEquals(
-      flags("""{"id":1,"login":"a","is_admin":true,"active":true,"restricted":false,"prohibit_login":true}"""),
-      Right((true, true, false, true)),
+    val oneHot = List(
+      "is_admin"       -> (true, false, false, false),
+      "active"         -> (false, true, false, false),
+      "restricted"     -> (false, false, true, false),
+      "prohibit_login" -> (false, false, false, true),
     )
-    assertEquals(
-      flags("""{"id":1,"login":"a","is_admin":false,"active":false,"restricted":true,"prohibit_login":false}"""),
-      Right((false, false, true, false)),
-    )
+
+    oneHot.foreach: (key, expected) =>
+      val others = oneHot.map(_._1).filterNot(_.equals(key)).map(other => s""""$other":false""").mkString(",")
+      assertEquals(flags(s"""{"id":1,"login":"a","$key":true,$others}"""), Right(expected), key)
 
   test("a user without an id cannot be converted"):
     Json.decode[UserDto]("""{"login":"someone"}""").flatMap(_.toDomain) match

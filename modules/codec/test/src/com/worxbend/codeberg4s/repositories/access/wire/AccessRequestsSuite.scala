@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.access.wire
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.access.ApprovalCount
 import com.worxbend.codeberg4s.repositories.access.BranchProtectionSettings
@@ -36,7 +36,7 @@ import munit.FunSuite
   * '''No golden fixture backs any of this'''; see
   * [[com.worxbend.codeberg4s.repositories.access.wire.BranchProtectionDto]].
   */
-final class AccessRequestsSuite extends FunSuite:
+final class AccessRequestsSuite extends FunSuite with ValidatedFixtures:
 
   // --- create branch protection ---------------------------------------------
 
@@ -345,11 +345,6 @@ final class AccessRequestsSuite extends FunSuite:
 
   private def user(value: String): Username =
     orFail(Username.from(value))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")
 
   /** The field names a rendered request body actually carries. Fails the test rather than hiding a parse error. */
   private def sentKeys(body: String): Set[String] =

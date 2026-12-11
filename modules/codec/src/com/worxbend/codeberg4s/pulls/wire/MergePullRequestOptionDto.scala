@@ -9,8 +9,10 @@ import com.worxbend.codeberg4s.pulls.MergePullRequest
   *
   * ==The key names are not snake_case, and that is not a typo==
   *
-  * This is the one request body in the library whose spelling breaks the convention. Forgejo's Go form binds four of
-  * its fields by their '''struct field names''' rather than by a JSON tag, so the wire keys are `Do`,
+  * This is one of the request bodies whose spelling breaks the convention (see
+  * [[com.worxbend.codeberg4s.miscellaneous.wire.MarkdownOptionDto]] and
+  * [[com.worxbend.codeberg4s.miscellaneous.wire.MarkupOptionDto]], which are fully capitalised). Forgejo's Go form
+  * binds four of its fields by their '''struct field names''' rather than by a JSON tag, so the wire keys are `Do`,
   * `MergeTitleField`, `MergeMessageField` and `MergeCommitID` — capitalised, mid-word capitals and all — while the
   * remaining four are ordinary snake_case (`head_commit_id`, `delete_branch_after_merge`, `force_merge`,
   * `merge_when_checks_succeed`). The pinned spec's `MergePullRequestOption` definition lists exactly that mix, and its

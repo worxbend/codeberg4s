@@ -7,11 +7,11 @@ import com.worxbend.codeberg4s.issues.{AttachmentId, AttachmentKind, IssueAttach
 
 /** Forgejo's `Attachment` model, field for field — the response of all ten attachment endpoints in this group.
   *
-  * '''Derived from `spec/swagger.v1.json`, not from a captured response.''' No golden fixture covers an issue or
-  * comment attachment: the harvest was anonymous, `assets` is `[]` on all thirteen captured issues and on both captured
-  * comments, and uploading requires a token. All eight declared properties are represented, and every one of them is
-  * optional here per the rule `docs/HAZARDS.md` §1 states for the whole API — the spec declares no `required` on this
-  * model, so an absent key and a JSON `null` are the same thing.
+  * '''Derived from `spec/swagger.v1.json`''', cross-checked against the one captured attachment (issue #2964 in
+  * `golden/issue/list-open.json`); `assets` is `[]` on the other twelve captured issues and on both captured comments.
+  * All eight declared properties are represented, and every one of them is optional here per the rule `docs/HAZARDS.md`
+  * §1 states for the whole API — the spec declares no `required` on this model, so an absent key and a JSON `null` are
+  * the same thing.
   *
   * `type` stays a raw string here and is folded into [[com.worxbend.codeberg4s.issues.AttachmentKind]] during
   * conversion, which is total and never fails.

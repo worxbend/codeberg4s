@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.Owner
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.LabelId
 import com.worxbend.codeberg4s.issues.MilestoneId
 import com.worxbend.codeberg4s.pulls.CreatePullRequest
@@ -21,7 +21,7 @@ import java.time.Instant
   * Asserted as rendered JSON text rather than through a stub backend, because the interesting decision in every one of
   * them is '''which keys appear at all''' — and for the merge body, how they are spelled.
   */
-final class PullRequestBodySuite extends FunSuite:
+final class PullRequestBodySuite extends FunSuite with ValidatedFixtures:
 
   private val Base: BranchName = orFail(BranchName.from("forgejo"))
 
@@ -176,6 +176,19 @@ final class PullRequestBodySuite extends FunSuite:
       """{"Do":"rebase","delete_branch_after_merge":true,"force_merge":true,"merge_when_checks_succeed":true}""",
     )
 
+  test("each merge flag set alone renders only its own key"):
+    val rebase = orFail(MergePullRequest.using(MergeStyle.Rebase))
+
+    assertEquals(
+      MergePullRequestOptionDto.render(rebase.deletingSourceBranch),
+      """{"Do":"rebase","delete_branch_after_merge":true}""",
+    )
+    assertEquals(MergePullRequestOptionDto.render(rebase.forcing), """{"Do":"rebase","force_merge":true}""")
+    assertEquals(
+      MergePullRequestOptionDto.render(rebase.whenChecksSucceed),
+      """{"Do":"rebase","merge_when_checks_succeed":true}""",
+    )
+
   test("not asking to delete the branch sends no key at all, rather than an explicit false"):
     assert(
       !MergePullRequestOptionDto.render(orFail(MergePullRequest.using(MergeStyle.Merge))).contains("delete_branch_after_merge"),
@@ -184,8 +197,3 @@ final class PullRequestBodySuite extends FunSuite:
 
   private def create: CreatePullRequest =
     orFail(CreatePullRequest.of("fix the hook quoting", PullRequestHead.branch(Topic), Base))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

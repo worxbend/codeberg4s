@@ -9,7 +9,7 @@ import com.worxbend.codeberg4s.organizations.{Team, TeamId, TeamPermission}
   *
   * ==Derived from the spec, not from a capture==
   *
-  * Every other DTO in this module is checked against a verbatim response body. This one cannot be: `golden/MANIFEST.md`
+  * Derived from `spec/swagger.v1.json`, not from a captured response, because it cannot be: `golden/MANIFEST.md`
   * records `GET /orgs/{org}/teams` answering `401 token is required` anonymously, so the only artefact of that probe is
   * `golden/error/401-org-teams.json`. The nine fields below are the nine properties of the pinned spec's `Team`
   * definition. Because `docs/HAZARDS.md` §1 measured that the spec asserts nothing about optionality, every one of them
@@ -64,35 +64,32 @@ final case class TeamDto(
 
 object TeamDto:
 
-  /** The key holding the per-unit access levels; see the class note on why it is read by hand. */
-  private val UnitsMapKey: String = "units_map"
-
   /** Reads a `Team` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
   given JsonDecoder[TeamDto] =
     JsonFields.reader(fromFields)
 
-  /** Projects an already-decoded object, reusing [[OrganizationDto.fromFields]] for the embedded organisation so that
-    * no field spelling is written twice.
+  /** Projects an already-decoded object, reusing [[OrganizationDto.fromFields]] for the embedded organisation and the
+    * keys [[TeamOptionDto]] renders, so that no field spelling is written twice.
     */
   def fromFields(fields: JsonFields): TeamDto =
     TeamDto(
       id                      = fields.number("id"),
-      name                    = fields.text("name"),
-      description             = fields.text("description"),
+      name                    = fields.text(TeamOptionDto.NameKey),
+      description             = fields.text(TeamOptionDto.DescriptionKey),
       organization            = fields.nested("organization").map(OrganizationDto.fromFields),
-      permission              = fields.text("permission"),
-      units                   = fields.texts("units"),
+      permission              = fields.text(TeamOptionDto.PermissionKey),
+      units                   = fields.texts(TeamOptionDto.UnitsKey),
       unitsMap                = rawLevels(fields),
-      canCreateOrgRepo        = fields.boolean("can_create_org_repo"),
-      includesAllRepositories = fields.boolean("includes_all_repositories"),
+      canCreateOrgRepo        = fields.boolean(TeamOptionDto.CanCreateOrgRepoKey),
+      includesAllRepositories = fields.boolean(TeamOptionDto.IncludesAllRepositoriesKey),
     )
 
   /** The `units_map` object as unit name to raw level, dropping any entry whose value is not a string. */
   private def rawLevels(fields: JsonFields): Map[String, String] =
     fields
-      .value(UnitsMapKey)
+      .value(TeamOptionDto.UnitsMapKey)
       .flatMap(_.objOpt)
       .fold(Map.empty[String, String])(entries =>
         entries.toMap.flatMap((unit, level) => level.strOpt.map(text => (unit, text)))

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.hooks.CreateHook
 import com.worxbend.codeberg4s.repositories.hooks.CreateWikiPage
 import com.worxbend.codeberg4s.repositories.hooks.EditGitHook
@@ -23,7 +23,7 @@ import munit.FunSuite
   * values is cheaper and clearer than inspecting an interaction. The two things worth guarding here are that only what
   * a caller stated is emitted, and that a credential reaches the bytes of the request and nothing else.
   */
-final class HookRequestSuite extends FunSuite:
+final class HookRequestSuite extends FunSuite with ValidatedFixtures:
 
   // --- CreateHookOption -----------------------------------------------------
 
@@ -182,8 +182,3 @@ final class HookRequestSuite extends FunSuite:
 
   private def flag(value: String): RepositoryFlag =
     orFail(RepositoryFlag.from(value))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

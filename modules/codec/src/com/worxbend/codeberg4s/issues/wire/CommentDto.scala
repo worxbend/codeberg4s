@@ -10,10 +10,10 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   *
   * Every key observed on the two elements of `golden/issue/comments-list.json` is represented, except one:
   *
-  *   - `assets` is an array of Forgejo's `Attachment` model, which no wave owns. It is `[]` on both comments in the
-  *     fixture, and inventing an attachment model from an empty array would be a guess. It belongs to whichever wave
-  *     first needs to read an attachment, and until then [[com.worxbend.codeberg4s.codec.JsonFields]] ignores the key,
-  *     so a comment carrying attachments still decodes.
+  *   - `assets` is an array of Forgejo's `Attachment` model, `[]` on both comments in the fixture. The model is
+  *     [[com.worxbend.codeberg4s.issues.IssueAttachment]] (decoded by [[AttachmentDto]]), but this DTO does not decode
+  *     `assets`; attachments are read through the dedicated attachment endpoints, and
+  *     [[com.worxbend.codeberg4s.codec.JsonFields]] ignores the key, so a comment carrying attachments still decodes.
   *
   * `original_author` and `pull_request_url` are `""` on both fixture comments.
   * [[com.worxbend.codeberg4s.codec.JsonFields.text]] folds Forgejo's `""`-for-absent convention into `None`, so the

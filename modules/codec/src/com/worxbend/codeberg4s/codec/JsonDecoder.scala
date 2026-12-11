@@ -99,6 +99,9 @@ object JsonDecoder:
     *
     * Failing rather than dropping is deliberate: a listing that silently discarded a malformed element would
     * under-report, and a caller cannot tell an under-report from a short page.
+    *
+    * A failure keeps the element decoder's own path (normally `$`) and does not name the element's index; use
+    * [[arrayOf]] when the position matters. This is pinned as legacy behaviour by `JsonDecoderPublicContractSuite`.
     */
   def all[A](values: Vector[JsonValue])(using element: JsonDecoder[A]): Either[DecodeFailure, Vector[A]] =
     ArrayElements.convert(values)((raw, _) => element.decode(raw))
@@ -122,9 +125,10 @@ object JsonDecoder:
   /** A JSON object, as a map from field name to value, for a caller decoding a payload whose keys are data rather than
     * a schema — an EditorConfig, say.
     *
-    * This is the one place in the library that pays for a map. [[JsonFields]] reads named fields straight out of the
-    * vector the parser built; a caller who does not know the names has to enumerate them, and a map is the shape that
-    * caller wants. Anything with a fixed set of fields should use [[JsonFields.reader]] instead.
+    * This builds a map, as [[JsonFields.toMap]] does for the few key-as-data payloads. [[JsonFields]] otherwise reads
+    * named fields straight out of the vector the parser built; a caller who does not know the names has to enumerate
+    * them, and a map is the shape that caller wants. Anything with a fixed set of fields should use
+    * [[JsonFields.reader]] instead.
     */
   given fields: JsonDecoder[Map[String, JsonValue]] = objectOf(_.toMap)
 

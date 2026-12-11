@@ -175,6 +175,15 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(bodyOf(backend), """{"title":"Bye","body":"403 on every clone"}""")
         assertEquals(issue.number.value, 2966L)
 
+  test("issues.attempt.create with a lone surrogate in the body sends U+FFFD instead of throwing on the caller"):
+    val backend = RecordingBackend(responding(201, IssueApiSuite.IssueBody))
+    val command = orFail(CreateIssue.of("Bye")).withBody("a\uD800b")
+
+    onApi(backend): api =>
+      api.attempt.create(Handle, Name, command).map: outcome =>
+        assert(outcome.isRight, s"expected the issue, got $outcome")
+        assertEquals(bodyOf(backend), "{\"title\":\"Bye\",\"body\":\"a�b\"}")
+
   test("issues.create is never retried, because a repeat would file a second issue"):
     val backend = RecordingBackend(
       flakyThen(201, IssueApiSuite.IssueBody)

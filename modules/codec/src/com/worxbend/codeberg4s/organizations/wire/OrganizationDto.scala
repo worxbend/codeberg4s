@@ -83,14 +83,14 @@ object OrganizationDto:
     OrganizationDto(
       id                        = fields.number("id"),
       name                      = fields.text("name"),
-      fullName                  = fields.text("full_name"),
+      fullName                  = fields.text(OrganizationOptionDto.FullNameKey),
       email                     = fields.text("email"),
       avatarUrl                 = fields.text("avatar_url"),
       description               = fields.text("description"),
       website                   = fields.text("website"),
       location                  = fields.text("location"),
       visibility                = fields.text("visibility"),
-      repoAdminChangeTeamAccess = fields.boolean("repo_admin_change_team_access"),
+      repoAdminChangeTeamAccess = fields.boolean(OrganizationOptionDto.RepoAdminChangeTeamAccessKey),
       created                   = fields.text("created"),
       username                  = fields.text("username"),
     )

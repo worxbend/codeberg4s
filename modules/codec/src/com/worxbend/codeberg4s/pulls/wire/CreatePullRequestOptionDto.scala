@@ -1,13 +1,14 @@
 package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
+import com.worxbend.codeberg4s.issues.wire.EditIssueOptionDto
 import com.worxbend.codeberg4s.pulls.CreatePullRequest
 
 /** Forgejo's `CreatePullRequestOption` request model — the body of `POST /repos/{owner}/{repo}/pulls`.
   *
-  * An object rather than a case class with a `Writer`, unlike every response DTO in this module, because a request body
-  * is only ever '''written'''. A case class in between would have to be built and then rendered, and the interesting
-  * decision — which keys appear at all — would still live in the rendering.
+  * An object rather than a case class, unlike the response DTOs in this module, because a request body is only ever
+  * '''written'''. A case class in between would have to be built and then rendered, and the interesting decision —
+  * which keys appear at all — would still live in the rendering.
   *
   * '''Only what the caller set is emitted.''' `CreatePullRequestOption` declares no required property at all, but a
   * pull request without `title`, `head` and `base` is not one Forgejo will open, so those three are always present —
@@ -36,6 +37,6 @@ private[codeberg4s] object CreatePullRequestOptionDto:
       command.body.map(text => "body" -> JsonValue.Str(text)),
       Option.when(command.assignees.nonEmpty)("assignees" -> WireValues.strings(command.assignees)),
       Option.when(command.labels.nonEmpty)("labels"       -> WireValues.identifiers(command.labels.map(_.value))),
-      command.milestone.map(id   => "milestone" -> WireValues.identifier(id.value)),
-      command.dueDate.map(moment => "due_date" -> JsonValue.Str(Timestamps.render(moment))),
+      command.milestone.map(id   => EditIssueOptionDto.MilestoneKey -> WireValues.identifier(id.value)),
+      command.dueDate.map(moment => EditIssueOptionDto.DueDateKey -> JsonValue.Str(Timestamps.render(moment))),
     ).flatten

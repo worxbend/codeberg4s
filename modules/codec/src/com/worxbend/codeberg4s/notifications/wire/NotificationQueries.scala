@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.notifications.wire
 
-import com.worxbend.codeberg4s.codec.Timestamps
+import com.worxbend.codeberg4s.codec.{TimeWindowQuery, Timestamps}
 import com.worxbend.codeberg4s.notifications.{NotificationQuery, NotificationStatus}
 
 import java.time.Instant
@@ -28,27 +28,26 @@ private[codeberg4s] object NotificationQueries:
 
   /** The filters of both notification listings, in the order the spec declares them.
     *
-    * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.Timestamps.render]] in the RFC-3339 form Go
-    * parses — reused rather than copied, because a second timestamp renderer that drifted from the first would show up
-    * as a `422` carrying a raw Go parse error, exactly as `docs/HAZARDS.md` §4 captured for `?since=notadate`.
+    * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     */
   def notifications(query: NotificationQuery): List[(String, String)] =
     List(
       Option.when(query.includeRead)("all" -> "true").toList,
       query.statuses.map(status => "status-types" -> status.wireValue).toList,
       query.subjects.map(subject => "subject-type" -> subject.wireValue).toList,
-      query.since.map(moment => "since" -> Timestamps.render(moment)).toList,
-      query.before.map(moment => "before" -> Timestamps.render(moment)).toList,
+      TimeWindowQuery.since(query.since).toList,
+      TimeWindowQuery.before(query.before).toList,
     ).flatten
 
   /** The `last_read_at` cursor and `to-status` of the two mark-read `PUT`s — `/notifications` and
     * `/repos/{owner}/{repo}/notifications`.
     *
     * Both routes declare the same two parameters under the same spellings, which is why one renderer serves both. The
-    * cursor goes through [[com.worxbend.codeberg4s.codec.Timestamps.render]] for the reason [[notifications]] gives;
-    * the status is the [[com.worxbend.codeberg4s.notifications.NotificationStatus]] wire value, the same vocabulary the
-    * `status-types` filter uses. `all` and `status-types`, which the routes also accept, are deliberately not rendered
-    * — see `NotificationApi.markAllRead`.
+    * cursor goes through [[com.worxbend.codeberg4s.codec.Timestamps.render]] for the reason
+    * [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] gives; the status is the
+    * [[com.worxbend.codeberg4s.notifications.NotificationStatus]] wire value, the same vocabulary the `status-types`
+    * filter uses. `all` and `status-types`, which the routes also accept, are deliberately not rendered — see
+    * `NotificationApi.markAllRead`.
     */
   def markRead(lastReadAt: Option[Instant], toStatus: Option[NotificationStatus]): List[(String, String)] =
     lastReadAt.map(moment => "last_read_at" -> Timestamps.render(moment)).toList ++

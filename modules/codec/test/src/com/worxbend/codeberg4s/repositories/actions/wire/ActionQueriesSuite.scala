@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.actions.ActionRunQuery
 import com.worxbend.codeberg4s.repositories.actions.ActionStatus
@@ -18,7 +18,7 @@ import munit.FunSuite
   * Order is asserted, not just contents: a stable order makes a recorded request comparable between runs, which is what
   * lets the client suite assert on whole query lists.
   */
-final class ActionQueriesSuite extends FunSuite:
+final class ActionQueriesSuite extends FunSuite with ValidatedFixtures:
 
   test("an empty run query sends nothing at all"):
     assertEquals(ActionQueries.runs(ActionRunQuery.Empty), Nil)
@@ -88,8 +88,3 @@ final class ActionQueriesSuite extends FunSuite:
 
   test("a named attempt is sent as a one-based number"):
     assertEquals(ActionQueries.jobLogs(Some(orFail(JobAttempt.from(3L)))), List("attempt" -> "3"))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

@@ -8,7 +8,7 @@ import com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest
   * Written rather than read, so the same two conventions read backwards here as in [[MarkdownOptionDto]]: no `Reader`,
   * no `toDomain`, and instead a [[fromDomain]] that narrows a domain request into the wire shape and a [[toJson]] that
   * renders it. Rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] still holds — each wire name is spelled
-  * exactly once, in [[toJson]].
+  * exactly once: the four shared keys in [[MarkdownOptionDto.fields]], the two paths in [[toJson]].
   *
   * '''The field names are capitalised, and that is not a typo''' — `MarkupOption` carries no JSON tags either, so Go's
   * marshaller uses the field names verbatim. See [[MarkdownOptionDto]] for the full argument; this model adds
@@ -46,12 +46,7 @@ final case class MarkupOptionDto(
     * [[com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest]] does not validate the two paths.
     */
   def toJson: String =
-    val fields = Vector[(String, JsonValue)](
-      "Text" -> JsonValue.Str(text),
-      "Mode" -> JsonValue.Str(mode),
-      "Wiki" -> JsonValue.Bool(wiki),
-    ) ++
-      context.map(value => "Context" -> JsonValue.Str(value)) ++
+    val fields = MarkdownOptionDto.fields(text, mode, wiki, context) ++
       filePath.map(value => "FilePath" -> JsonValue.Str(value)) ++
       branchPath.map(value => "BranchPath" -> JsonValue.Str(value))
 

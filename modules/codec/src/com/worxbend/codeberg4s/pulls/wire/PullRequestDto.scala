@@ -11,10 +11,14 @@ import com.worxbend.codeberg4s.users.wire.UserDto
 /** Forgejo's `PullRequest` model, field for field.
   *
   * Every key observed across the five pull requests in the golden fixtures — `golden/pull/single-open.json`,
-  * `single-merged.json`, `list-all.json` and `list-closed.json` — is represented, including the two the domain does not
-  * model (`pin_order`, `flow`) and the two it folds away (`assignee`, `requested_reviewers_teams`). Keeping them costs
-  * nothing and means the DTO can be diffed against a captured payload without a mental exception list. See
-  * [[com.worxbend.codeberg4s.pulls.PullRequest]] for why each is dropped in conversion.
+  * `single-merged.json`, `list-all.json` and `list-closed.json` — is represented, except one:
+  *
+  *   - `requested_reviewers_teams` is an array of Forgejo's `Team` model. It is `[]` on every fixture, this DTO does
+  *     not decode it, and [[com.worxbend.codeberg4s.codec.JsonFields]] ignores the key.
+  *
+  * The represented keys include the two the domain does not model (`pin_order`, `flow`) and the one it folds away
+  * (`assignee`). Keeping them costs nothing and means the DTO can be diffed against a captured payload with a short
+  * exception list. See [[com.worxbend.codeberg4s.pulls.PullRequest]] for why each is dropped in conversion.
   *
   * ==Nulls==
   *

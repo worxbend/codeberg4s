@@ -149,6 +149,28 @@ final class TimestampsSuite extends FunSuite:
     val fromOffset = OffsetDateTime.parse("2026-08-01T20:14:16+02:00").toInstant
     assertEquals(Timestamps.render(fromOffset), "2026-08-01T18:14:16Z")
 
+  /** Go's `time.RFC3339` layout takes a four-digit year; past 9999 `render` writes a wider, signed year Forgejo
+    * rejects.
+    */
+  test("render writes a four-digit year up to 9999 and a signed wider year beyond it"):
+    assertEquals(Timestamps.render(Instant.parse("9999-12-31T23:59:59Z")), "9999-12-31T23:59:59Z")
+    assertEquals(Timestamps.render(Instant.MAX), "+1000000000-12-31T23:59:59Z")
+
+  /** Near-misses that reach each guard of the fixed-layout fast path: offset minutes past 59, a non-digit offset hour,
+    * a non-sign offset prefix, an empty fraction, a ten-digit fraction, and the nine-digit fraction that is accepted.
+    */
+  test("the fast-path guards agree with the JDK on malformed offsets and fractions"):
+    Seq(
+      "2024-01-02T03:04:05+05:60",
+      "2024-01-02T03:04:05+0a:00",
+      "2024-01-02T03:04:05x05:00",
+      "2024-01-02T03:04:05.Z",
+      "2024-01-02T03:04:05.1234567890Z",
+      "2024-01-02T03:04:05.123456789Z",
+    ).foreach: value =>
+      assertEquals(Timestamps.parse(value), viaJdk(value), value)
+      assertEquals(Timestamps.parseGit(value), viaJdkGit(value), value)
+
   test("parse reads back what render writes, at second precision"):
     Seq(
       "2001-09-09T01:46:40.000000001Z",

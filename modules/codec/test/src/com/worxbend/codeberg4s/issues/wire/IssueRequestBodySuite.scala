@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.CreateComment
 import com.worxbend.codeberg4s.issues.CreateIssue
 import com.worxbend.codeberg4s.issues.CreateLabel
@@ -20,7 +20,7 @@ import java.time.Instant
   * never set must not reach the instance, because on a `PATCH` that is the difference between "leave this alone" and
   * "set it to this".
   */
-final class IssueRequestBodySuite extends FunSuite:
+final class IssueRequestBodySuite extends FunSuite with ValidatedFixtures:
 
   private val Friday: Instant = Instant.parse("2026-08-07T17:00:00Z")
 
@@ -134,13 +134,12 @@ final class IssueRequestBodySuite extends FunSuite:
       """{"name":"bug","color":"#ee0701","description":"stale","exclusive":true,"is_archived":true}""",
     )
 
+  test("each label flag set alone renders only its own key"):
+    assertEquals(CreateLabelOptionDto.render(label.exclusive), """{"name":"bug","color":"#ee0701","exclusive":true}""")
+    assertEquals(CreateLabelOptionDto.render(label.archived), """{"name":"bug","color":"#ee0701","is_archived":true}""")
+
   private def issue: CreateIssue =
     orFail(CreateIssue.of("the build is red"))
 
   private def label: CreateLabel =
     CreateLabel.of(orFail(LabelName.from("bug")), orFail(LabelColor.from("#ee0701")))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

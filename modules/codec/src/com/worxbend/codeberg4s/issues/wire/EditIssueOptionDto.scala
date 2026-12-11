@@ -26,8 +26,11 @@ import com.worxbend.codeberg4s.issues.{DueDateChange, EditIssue, MilestoneChange
   */
 private[codeberg4s] object EditIssueOptionDto:
 
-  /** The wire key of the milestone, shared with `EditPullRequestOption`. */
+  /** The wire key of the milestone, shared with `CreateIssueOption` and both pull-request bodies. */
   val MilestoneKey: String = "milestone"
+
+  /** The wire key of a deadline, shared with `CreateIssueOption` and both pull-request bodies. */
+  val DueDateKey: String = "due_date"
 
   /** The number Forgejo reads as "no milestone". Not a `MilestoneId`, which refuses anything below one — that refusal
     * is what keeps this spelling out of every other request.
@@ -66,5 +69,5 @@ private[codeberg4s] object EditIssueOptionDto:
     */
   def dueDateField(change: DueDateChange): (String, JsonValue) =
     change match
-      case DueDateChange.DueBy(moment) => "due_date"       -> JsonValue.Str(Timestamps.render(moment))
+      case DueDateChange.DueBy(moment) => DueDateKey       -> JsonValue.Str(Timestamps.render(moment))
       case DueDateChange.Clear         => "unset_due_date" -> JsonValue.Bool(true)

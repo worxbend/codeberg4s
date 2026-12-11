@@ -8,9 +8,9 @@ import com.worxbend.codeberg4s.{JsonPath, Owner}
 /** Forgejo's `User` model, field for field.
   *
   * Every key observed on `golden/user/user-single.json`, `golden/user/user-single-org-shaped.json` and the elements of
-  * `golden/user/user-search.json` is present, including the two the spec does not declare (`username`, which duplicates
-  * `login`) and the two that describe the instance's auth source (`loginName`, `sourceId`). Keeping them costs nothing
-  * and means the DTO can be diffed against a captured payload without a mental exception list.
+  * `golden/user/user-search.json` is present, including the one key the spec does not declare (`username`, which
+  * duplicates `login`) and the two that describe the instance's auth source (`loginName`, `sourceId`). Keeping them
+  * costs nothing and means the DTO can be diffed against a captured payload without a mental exception list.
   *
   * `lastLogin` and `created` stay as raw strings here; [[com.worxbend.codeberg4s.codec.Timestamps]] turns them into
   * instants during conversion, where the zero-time sentinel is folded into absence.

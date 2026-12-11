@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
@@ -24,7 +24,7 @@ import java.time.Instant
   * never an empty one: `"message": ""` suppresses Forgejo's generated commit message rather than accepting it, and
   * `state=` is a value the instance has to reject.
   */
-final class GitDataRequestSuite extends FunSuite:
+final class GitDataRequestSuite extends FunSuite with ValidatedFixtures:
 
   // --- bodies ---------------------------------------------------------------
 
@@ -129,8 +129,3 @@ final class GitDataRequestSuite extends FunSuite:
 
   private def ref(value: String): RefName =
     orFail(RefName.from(value))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

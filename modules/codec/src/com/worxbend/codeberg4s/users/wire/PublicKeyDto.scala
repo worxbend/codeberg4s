@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.users.PublicKey
 
 /** Forgejo's `PublicKey` model, field for field.
   *
-  * Unlike every other DTO in this module, this one has '''no golden fixture behind it''': the captures in
+  * Derived from `spec/swagger.v1.json`, not from a captured response: the captures in
   * `modules/codec/test/resources/golden` are anonymous, `/user/keys` answers `401` without a token, and
   * `/users/{username}/keys` was not among the 61 paths harvested. The eleven fields below are exactly the properties of
   * `definitions.PublicKey` in `spec/swagger.v1.json`, and `docs/HAZARDS.md` §1 is why every one of them is `Option`

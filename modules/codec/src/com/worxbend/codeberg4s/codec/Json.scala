@@ -60,8 +60,8 @@ object Json:
   /** Parsing is configured to keep the message short and free of payload, and to accept what the transport accepts.
     *
     * `appendHexDumpToParseException` is off because a hex dump of a response body is payload, and this library's
-    * failures are logged. The nesting limit is a second guard alongside [[JsonValue.MaxDepth]] — jsoniter enforces it
-    * while reading rather than after.
+    * failures are logged. [[JsonValue.MaxDepth]], checked in `JsonValue.read`, is the only nesting guard; jsoniter's
+    * `ReaderConfig` has no depth setting.
     *
     * `maxCharBufSize` is the bound that matters for size — see [[MaxParsedBytes]]. `maxBufSize` is set to the same
     * figure for the record rather than for effect: it bounds the byte buffer jsoniter '''grows''' while reading from an
@@ -131,7 +131,11 @@ object Json:
   def parse(body: String): Either[DecodeFailure, JsonValue] =
     read(readFromString[JsonValue](body, Config)(using JsonValue.codec))
 
-  /** Renders a document to its compact wire form. The only place this library serialises JSON. */
+  /** Renders a document to its compact wire form. The only place this library serialises JSON.
+    *
+    * An unpaired UTF-16 surrogate in a string or key is written as U+FFFD, which is what Forgejo's Go `encoding/json`
+    * produces for invalid text, so render never throws.
+    */
   def render(value: JsonValue): String =
     writeToString(value)(using JsonValue.codec)
 

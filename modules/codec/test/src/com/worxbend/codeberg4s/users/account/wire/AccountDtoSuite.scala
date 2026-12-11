@@ -105,6 +105,13 @@ final class AccountDtoSuite extends FunSuite:
     assertEquals(decoded.isPrimary, false)
     assertEquals(decoded.isVerified, false)
 
+  test("primary and verified are each read from their own key"):
+    val primaryOnly  = email("""{"email":"maintainer@example.org","primary":true,"verified":false}""")
+    val verifiedOnly = email("""{"email":"maintainer@example.org","primary":false,"verified":true}""")
+
+    assertEquals((primaryOnly.isPrimary, primaryOnly.isVerified), (true, false))
+    assertEquals((verifiedOnly.isPrimary, verifiedOnly.isVerified), (false, true))
+
   test("an entry without an address cannot be converted, because the address is the identifier"):
     assertEquals(emailFailure("""{"primary":true}"""), Some("$.email"))
 

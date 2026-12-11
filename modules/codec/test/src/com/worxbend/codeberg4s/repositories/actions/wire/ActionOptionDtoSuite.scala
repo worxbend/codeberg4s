@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.actions.CreateVariable
 import com.worxbend.codeberg4s.repositories.actions.DispatchWorkflow
 import com.worxbend.codeberg4s.repositories.actions.RegisterRunner
@@ -16,7 +16,7 @@ import munit.FunSuite
   * a key that moved, an optional field that started being emitted, or an input order that stopped being stable is a
   * change in what the instance receives, and a round-trip through a parser would hide all three.
   */
-final class ActionOptionDtoSuite extends FunSuite:
+final class ActionOptionDtoSuite extends FunSuite with ValidatedFixtures:
 
   test("a secret body carries the material under the key the spec names"):
     assertEquals(SecretOptionDto.render(secret("hunter2")), """{"data":"hunter2"}""")
@@ -75,8 +75,3 @@ final class ActionOptionDtoSuite extends FunSuite:
 
   private def dispatch(ref: String): DispatchWorkflow =
     orFail(DispatchWorkflow.on(ref))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

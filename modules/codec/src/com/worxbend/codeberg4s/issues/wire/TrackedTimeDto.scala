@@ -14,11 +14,11 @@ import scala.concurrent.duration.{DurationLong, FiniteDuration}
   * `user_id`, are kept here and dropped in conversion because the spec marks both "deprecated (only for backwards
   * compatibility)" and both duplicate something the domain already has.
   *
-  * ==Seconds become a duration here, and only here==
+  * ==Seconds become a duration at this boundary==
   *
-  * `time` is an `int64` the spec documents as "Time in seconds". The conversion to
-  * `scala.concurrent.duration.FiniteDuration` happens at this boundary so that the unit exists in exactly one place;
-  * see [[com.worxbend.codeberg4s.issues.TrackedTime.spent]] for why the domain does not keep the raw number.
+  * `time` is an `int64` the spec documents as "Time in seconds". It is converted to
+  * `scala.concurrent.duration.FiniteDuration` at this boundary through the range-checked `Wire.seconds`; see
+  * [[com.worxbend.codeberg4s.issues.TrackedTime.spent]] for why the domain does not keep the raw number.
   */
 final case class TrackedTimeDto(
     id: Option[Long],
@@ -81,10 +81,10 @@ object TrackedTimeDto:
       created  = fields.text("created"),
     )
 
-  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived.
+  /** The wire's seconds as a duration, unchecked. Kept for compatibility; this library does not call it.
     *
-    * Needs a value within the `FiniteDuration` range; [[TrackedTimeDto.toDomainAt]] checks that range through
-    * `Wire.seconds` instead of calling this.
+    * Throws `IllegalArgumentException` when `|seconds|` exceeds the `FiniteDuration` range (about 292 years).
+    * [[TrackedTimeDto.toDomainAt]] converts through the range-checked `Wire.seconds` instead.
     */
   def asDuration(seconds: Long): FiniteDuration =
     seconds.seconds

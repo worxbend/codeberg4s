@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.repositories.publishing.wire
 
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.TagName
 import com.worxbend.codeberg4s.repositories.publishing.CreateFork
@@ -24,7 +24,7 @@ import munit.FunSuite
   * The assertions are on the exact JSON text, not on a re-parsed object, because the thing that goes wrong is a key
   * that should not have been emitted at all — and a re-parsed comparison against an expected object hides that.
   */
-final class PublishingRequestsSuite extends FunSuite:
+final class PublishingRequestsSuite extends FunSuite with ValidatedFixtures:
 
   private val Tag: TagName = orFail(TagName.from("v16.0.2"))
 
@@ -167,8 +167,3 @@ final class PublishingRequestsSuite extends FunSuite:
       """{"owner":"forgejo","name":"forgejo","description":"a fork","default_branch":"v16.0/forgejo",""" +
         """"git_content":true}""",
     )
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

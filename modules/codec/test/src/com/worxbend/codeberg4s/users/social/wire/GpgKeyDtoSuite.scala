@@ -47,6 +47,21 @@ final class GpgKeyDtoSuite extends FunSuite:
     assertEquals(key.emails.map(_.isVerified), Vector(true))
     assertEquals(key.subkeys.map(_.id.value), Vector(13L))
 
+  test("each capability key sets its own flag and no other"):
+    val oneHot = List(
+      "can_sign"            -> (true, false, false, false, false),
+      "can_encrypt_comms"   -> (false, true, false, false, false),
+      "can_encrypt_storage" -> (false, false, true, false, false),
+      "can_certify"         -> (false, false, false, true, false),
+      "verified"            -> (false, false, false, false, true),
+    )
+
+    oneHot.foreach: (key, expected) =>
+      val gpgKey = domain(s"""{"id": 12, "$key": true}""")
+      val flags  =
+        (gpgKey.canSign, gpgKey.canEncryptComms, gpgKey.canEncryptStorage, gpgKey.canCertify, gpgKey.isVerified)
+      assertEquals(flags, expected, key)
+
   test("an explicit null and an absent key decode identically, per HAZARDS §1"):
     val explicitNulls = decode(GpgKeyDtoSuite.NulledKey)
     val absent        = decode("""{"id": 12}""")

@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.AddTrackedTime
 import com.worxbend.codeberg4s.issues.CreateMilestone
 import com.worxbend.codeberg4s.issues.EditAttachment
@@ -34,7 +34,7 @@ import java.time.Instant
   * never set must not reach the instance, because on a `PATCH` that is the difference between "leave this alone" and
   * "set it to this".
   */
-final class IssueTailRequestBodySuite extends FunSuite:
+final class IssueTailRequestBodySuite extends FunSuite with ValidatedFixtures:
 
   private val Moment: Instant = Instant.parse("2026-07-01T00:00:00Z")
 
@@ -182,8 +182,3 @@ final class IssueTailRequestBodySuite extends FunSuite:
       EditAttachmentOptionDto.render(EditAttachment.Empty.pointingAt("https://elsewhere/x")),
       """{"browser_download_url":"https://elsewhere/x"}""",
     )
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

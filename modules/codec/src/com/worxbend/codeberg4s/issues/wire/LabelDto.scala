@@ -3,6 +3,13 @@ package com.worxbend.codeberg4s.issues.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.issues.wire.CreateLabelOptionDto.{
+  ColorKey,
+  DescriptionKey,
+  ExclusiveKey,
+  IsArchivedKey,
+  NameKey
+}
 import com.worxbend.codeberg4s.issues.{Label, LabelColor, LabelId}
 
 /** Forgejo's `Label` model, field for field.
@@ -64,10 +71,10 @@ object LabelDto:
   def fromFields(fields: JsonFields): LabelDto =
     LabelDto(
       id          = fields.number("id"),
-      name        = fields.text("name"),
-      color       = fields.text("color"),
-      description = fields.text("description"),
-      exclusive   = fields.boolean("exclusive"),
-      isArchived  = fields.boolean("is_archived"),
+      name        = fields.text(NameKey),
+      color       = fields.text(ColorKey),
+      description = fields.text(DescriptionKey),
+      exclusive   = fields.boolean(ExclusiveKey),
+      isArchived  = fields.boolean(IsArchivedKey),
       url         = fields.text("url"),
     )

@@ -30,6 +30,19 @@ final class OrganizationAdminDtoSuite extends FunSuite:
 
     assertEquals(permissions, OrganizationPermissions(true, true, true, true, true))
 
+  test("each permission key sets its own flag and no other"):
+    val none   = OrganizationPermissions(false, false, false, false, false)
+    val oneHot = List(
+      "is_owner"              -> none.copy(isOwner = true),
+      "is_admin"              -> none.copy(isAdmin = true),
+      "can_write"             -> none.copy(canWrite = true),
+      "can_read"              -> none.copy(canRead = true),
+      "can_create_repository" -> none.copy(canCreateRepository = true),
+    )
+
+    oneHot.foreach: (key, expected) =>
+      assertEquals(domainPermissions(s"""{"$key":true}"""), expected, key)
+
   test("a permission flag sent as JSON null reads as 'may not'"):
     val permissions = domainPermissions("""{"is_owner":null,"can_read":true}""")
 

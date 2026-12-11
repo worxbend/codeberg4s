@@ -110,10 +110,10 @@ object StopWatchDto:
       seconds       = fields.number("seconds"),
     )
 
-  /** The wire's seconds as a duration. One line, in one place, so the unit is never re-derived.
+  /** The wire's seconds as a duration, unchecked. Kept for compatibility; this library does not call it.
     *
-    * Needs a value within the `FiniteDuration` range; [[StopWatchDto.toDomainAt]] checks that range through
-    * `Wire.seconds` instead of calling this.
+    * Throws `IllegalArgumentException` when `|seconds|` exceeds the `FiniteDuration` range (about 292 years).
+    * [[StopWatchDto.toDomainAt]] converts through the range-checked `Wire.seconds` instead.
     */
   def asDuration(seconds: Long): FiniteDuration =
     seconds.seconds

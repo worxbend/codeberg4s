@@ -100,8 +100,8 @@ object PropertyBase:
     * JavaScript line terminators U+2028 and U+2029, and a supplementary-plane character.
     *
     * Kept apart from [[text]] because other codecs draw on that one and may treat control characters specially. Pieces
-    * are strings rather than chars so the emoji is always a complete surrogate pair: a lone surrogate makes
-    * `Json.render` throw, which is a separate decision this generator must not stumble into.
+    * are strings rather than chars so the emoji is always a complete surrogate pair: `Json.render` replaces a lone
+    * surrogate with U+FFFD, which would break the round trip, and `JsonSuite` covers that replacement.
     */
   val escapingText: Gen[String] =
     Gen

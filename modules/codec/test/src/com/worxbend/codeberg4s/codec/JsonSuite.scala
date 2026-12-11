@@ -116,6 +116,21 @@ final class JsonSuite extends FunSuite:
 
     assert(Json.parse(shallow).isRight)
 
+  // The root is read at depth 0, so N nested arrays put the innermost at depth N - 1.
+  test("a document nested exactly to the depth bound still parses"):
+    val atBound = ("[" * (JsonValue.MaxDepth + 1)) + ("]" * (JsonValue.MaxDepth + 1))
+
+    assert(Json.parse(atBound).isRight)
+
+  test("a document nested one level past the depth bound is a root failure naming the bound"):
+    val pastBound = ("[" * (JsonValue.MaxDepth + 2)) + ("]" * (JsonValue.MaxDepth + 2))
+
+    Json.parse(pastBound) match
+      case Left(failure) =>
+        assertEquals(failure.path, JsonPath.Root)
+        assert(failure.message.contains("the document nests deeper than 128 levels"), failure.message)
+      case Right(value)  => fail(s"expected a failure, got $value")
+
   test("render round-trips a parsed document"):
     val body = """{"a":1,"b":[true,null,"x"],"c":{"d":2.5}}"""
 
@@ -125,6 +140,20 @@ final class JsonSuite extends FunSuite:
     val document = JsonValue.Obj("z" -> JsonValue.Str("1"), "a" -> JsonValue.Str("2"))
 
     assertEquals(Json.render(document), """{"z":"1","a":"2"}""")
+
+  test("render writes an unpaired surrogate as U+FFFD rather than throwing, as Go's encoding/json does"):
+    assertEquals(Json.render(JsonValue.Str("a\uD800b")), "\"a�b\"")
+    assertEquals(Json.render(JsonValue.Str("\uDC00x")), "\"�x\"")
+    assertEquals(Json.render(JsonValue.Str("x\uD800")), "\"x�\"")
+    assertEquals(Json.render(JsonValue.Str("\uDC00\uD800")), "\"��\"")
+
+  test("render keeps a valid surrogate pair intact"):
+    assertEquals(Json.render(JsonValue.Str("😀")), "\"😀\"")
+
+  test("render replaces an unpaired surrogate in an object key too"):
+    val document = JsonValue.Obj("k\uD800" -> JsonValue.Str("v"))
+
+    assertEquals(Json.render(document), "{\"k�\":\"v\"}")
 
   test("a document that names a field twice is rejected rather than quietly resolved"):
     // JsonValue.Obj argues the decision. In short: the three ways of reading an

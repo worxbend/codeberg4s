@@ -14,10 +14,11 @@ import scala.annotation.tailrec
   * '''One bad element fails the whole array.''' A listing that silently dropped a malformed element would under-report,
   * and a caller cannot tell an under-report from a short page.
   *
-  * Two shapes are offered, because callers arrive from two directions. The `JSON → DTO` decoders think in positions;
-  * every `DTO → domain` conversion instead has to name a [[com.worxbend.codeberg4s.JsonPath]], so that rule 5 of
-  * [[WireConventions]] can report `$[7].sha` rather than `$`. The path-shaped overload turns the position into that
-  * path segment, which is the whole of what the per-group helpers used to do.
+  * Two shapes are offered, because callers arrive from two directions. [[JsonDecoder.arrayOf]] thinks in positions
+  * ([[JsonDecoder.all]] discards the position); every `DTO → domain` conversion instead has to name a
+  * [[com.worxbend.codeberg4s.JsonPath]], so that rule 5 of [[WireConventions]] can report `$[7].sha` rather than `$`.
+  * The path-shaped overload turns the position into that path segment, which is the whole of what the per-group helpers
+  * used to do.
   */
 private[codeberg4s] object ArrayElements:
 

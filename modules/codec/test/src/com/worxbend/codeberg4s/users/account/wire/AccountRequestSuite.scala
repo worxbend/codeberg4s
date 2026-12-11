@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.users.account.wire
 
 import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.quota.QuotaSubject
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.admin.ObjectFormat
@@ -23,7 +23,7 @@ import java.nio.charset.StandardCharsets
   * strings is the clearest way to pin a wire spelling. `JsonValue.Obj` preserves insertion order, so the expected
   * strings below are stable.
   */
-final class AccountRequestSuite extends FunSuite:
+final class AccountRequestSuite extends FunSuite with ValidatedFixtures:
 
   // --- OAuth2 applications --------------------------------------------------
 
@@ -102,12 +102,36 @@ final class AccountRequestSuite extends FunSuite:
         """"enable_repo_unit_hints":true}""",
     )
 
+  test("each settings flag set alone renders only its own key"):
+    assertEquals(AccountOptionDto.renderSettings(UpdateUserSettings.Empty.hidingActivity), """{"hide_activity":true}""")
+    assertEquals(AccountOptionDto.renderSettings(UpdateUserSettings.Empty.hidingPronouns), """{"hide_pronouns":true}""")
+    assertEquals(
+      AccountOptionDto.renderSettings(UpdateUserSettings.Empty.showingRepoUnitHints),
+      """{"enable_repo_unit_hints":true}""",
+    )
+
   // --- repository creation --------------------------------------------------
 
   test("a repository body states the name and the three flags, and nothing the caller left alone"):
     assertEquals(
       AccountOptionDto.renderRepository(CreateRepository.named(repoName("codeberg4s"))),
       """{"name":"codeberg4s","private":false,"template":false,"auto_init":false}""",
+    )
+
+  test("each repository flag set alone travels under its own key and leaves its siblings false"):
+    val bare = CreateRepository.named(repoName("codeberg4s"))
+
+    assertEquals(
+      AccountOptionDto.renderRepository(bare.keptPrivate),
+      """{"name":"codeberg4s","private":true,"template":false,"auto_init":false}""",
+    )
+    assertEquals(
+      AccountOptionDto.renderRepository(bare.asTemplate),
+      """{"name":"codeberg4s","private":false,"template":true,"auto_init":false}""",
+    )
+    assertEquals(
+      AccountOptionDto.renderRepository(bare.initialised),
+      """{"name":"codeberg4s","private":false,"template":false,"auto_init":true}""",
     )
 
   test("a fully specified repository body carries every property the spec declares"):
@@ -160,8 +184,3 @@ final class AccountRequestSuite extends FunSuite:
 
   private def branchName(value: String): BranchName =
     orFail(BranchName.from(value))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

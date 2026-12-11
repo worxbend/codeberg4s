@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.IssueKind
 import com.worxbend.codeberg4s.issues.IssueQuery
 import com.worxbend.codeberg4s.issues.IssueSearchSort
@@ -13,7 +13,7 @@ import munit.FunSuite
 import java.time.Instant
 
 /** [[IssueQueries]]: what actually reaches the query string, and what deliberately does not. */
-final class IssueQueriesSuite extends FunSuite:
+final class IssueQueriesSuite extends FunSuite with ValidatedFixtures:
 
   private val Bug: LabelName = orFail(LabelName.from("bug"))
 
@@ -109,8 +109,3 @@ final class IssueQueriesSuite extends FunSuite:
   test("the milestone listing always states a state, since Forgejo's silent default is open only"):
     assertEquals(IssueQueries.milestones(StateFilter.All), List("state" -> "all"))
     assertEquals(IssueQueries.milestones(StateFilter.Open), List("state" -> "open"))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

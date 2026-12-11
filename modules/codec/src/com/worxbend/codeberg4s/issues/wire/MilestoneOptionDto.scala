@@ -22,13 +22,19 @@ import com.worxbend.codeberg4s.issues.{CreateMilestone, EditMilestone}
   */
 private[codeberg4s] object MilestoneOptionDto:
 
+  // The four wire keys both renderers write; only the Option shape around them differs.
+  private val TitleKey: String       = "title"
+  private val DescriptionKey: String = "description"
+  private val DueOnKey: String       = "due_on"
+  private val StateKey: String       = "state"
+
   /** Renders `command` as the JSON body to `POST`. */
   def renderCreate(command: CreateMilestone): String =
     val fields = List(
-      Some("title" -> JsonValue.Str(command.title)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
-      command.dueOn.map(moment     => "due_on" -> JsonValue.Str(Timestamps.render(moment))),
-      command.state.map(transition => "state" -> JsonValue.Str(transition.wireValue)),
+      Some(TitleKey -> JsonValue.Str(command.title)),
+      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
+      command.dueOn.map(moment     => DueOnKey -> JsonValue.Str(Timestamps.render(moment))),
+      command.state.map(transition => StateKey -> JsonValue.Str(transition.wireValue)),
     ).flatten
 
     Json.render(JsonValue.Obj.from(fields))
@@ -36,10 +42,10 @@ private[codeberg4s] object MilestoneOptionDto:
   /** Renders `command` as the JSON body to `PATCH`; `{}` when it changes nothing. */
   def renderEdit(command: EditMilestone): String =
     val fields = List(
-      command.title.map(text       => "title" -> JsonValue.Str(text)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
-      command.dueOn.map(moment     => "due_on" -> JsonValue.Str(Timestamps.render(moment))),
-      command.state.map(transition => "state" -> JsonValue.Str(transition.wireValue)),
+      command.title.map(text       => TitleKey -> JsonValue.Str(text)),
+      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
+      command.dueOn.map(moment     => DueOnKey -> JsonValue.Str(Timestamps.render(moment))),
+      command.state.map(transition => StateKey -> JsonValue.Str(transition.wireValue)),
     ).flatten
 
     Json.render(JsonValue.Obj.from(fields))

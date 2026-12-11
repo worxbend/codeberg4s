@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.Owner
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.issues.CommentQuery
 import com.worxbend.codeberg4s.issues.IssueKind
 import com.worxbend.codeberg4s.issues.IssueSearchQuery
@@ -23,7 +23,7 @@ import java.time.Instant
   * fussiness: omitting `state` gets Forgejo's default of open issues while `state=` gets a `422`, and a malformed
   * timestamp comes back carrying a raw Go parse error (`docs/HAZARDS.md` §4).
   */
-final class IssueTailQueriesSuite extends FunSuite:
+final class IssueTailQueriesSuite extends FunSuite with ValidatedFixtures:
 
   private val Since: Instant = Instant.parse("2026-07-01T00:00:00Z")
 
@@ -72,6 +72,18 @@ final class IssueTailQueriesSuite extends FunSuite:
       IssueQueries.search(query),
       List("assigned" -> "true", "mentioned" -> "true", "reviewed" -> "true"),
     )
+
+  test("each personal filter alone emits exactly its own key"):
+    val oneHot = List(
+      IssueSearchQuery.Empty.assignedToMe     -> "assigned",
+      IssueSearchQuery.Empty.createdByMe      -> "created",
+      IssueSearchQuery.Empty.mentioningMe     -> "mentioned",
+      IssueSearchQuery.Empty.reviewedByMe     -> "reviewed",
+      IssueSearchQuery.Empty.awaitingMyReview -> "review_requested",
+    )
+
+    oneHot.foreach: (query, key) =>
+      assertEquals(IssueQueries.search(query), List(key -> "true"), key)
 
   test("the two review filters carry their own wire spellings"):
     assertEquals(
@@ -129,8 +141,3 @@ final class IssueTailQueriesSuite extends FunSuite:
 
   private def upload: UploadAttachment =
     orFail(UploadAttachment.of("failing-run.txt", "log".getBytes(StandardCharsets.UTF_8)))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

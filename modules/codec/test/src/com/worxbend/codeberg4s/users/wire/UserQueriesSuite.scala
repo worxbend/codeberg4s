@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.users.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.users.UserSearchQuery
 import com.worxbend.codeberg4s.users.UserSearchSort
@@ -12,7 +12,7 @@ import munit.FunSuite
   * Asserted as an ordered list of pairs rather than as a map, because
   * [[com.worxbend.codeberg4s.core.CodebergRequest.query]] is a list: order is part of what is sent.
   */
-final class UserQueriesSuite extends FunSuite:
+final class UserQueriesSuite extends FunSuite with ValidatedFixtures:
 
   test("an empty query sends the paging window and nothing else"):
     assertEquals(
@@ -39,8 +39,3 @@ final class UserQueriesSuite extends FunSuite:
         "limit" -> "30",
       ),
     )
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

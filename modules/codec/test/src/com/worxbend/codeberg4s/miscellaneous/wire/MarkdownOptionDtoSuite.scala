@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.codec.JsonValue
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
 import com.worxbend.codeberg4s.miscellaneous.MarkdownMode
 import com.worxbend.codeberg4s.miscellaneous.MarkdownPageKind
@@ -13,7 +13,7 @@ import munit.FunSuite
 /** The one body this module writes rather than reads. Asserted as parsed JSON rather than as a string, because key
   * order is not part of the contract — the capitalised '''names''' are.
   */
-final class MarkdownOptionDtoSuite extends FunSuite:
+final class MarkdownOptionDtoSuite extends FunSuite with ValidatedFixtures:
 
   test("the field names are Forgejo's capitalised Go field names"):
     val body = rendered(MarkdownRenderRequest.of("# Title"))
@@ -48,8 +48,3 @@ final class MarkdownOptionDtoSuite extends FunSuite:
 
   private def rendered(request: MarkdownRenderRequest): JsonValue =
     Json.parse(MarkdownOptionDto.fromDomain(request).toJson).getOrElse(fail("the rendered body did not parse"))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

@@ -18,7 +18,8 @@ import java.time.{Instant, OffsetDateTime, Year}
   * (`"1970-01-01T01:00:00+01:00"`) on repositories that were never archived. Both are absence wearing a costume, and
   * both are folded into `None` here so no caller has to know the trick.
   *
-  * The reverse direction lives here too: [[render]] writes the one spelling Forgejo's parser accepts.
+  * The reverse direction lives here too: [[render]] writes the one spelling Forgejo's parser accepts, for instants in
+  * years 0000-9999.
   */
 object Timestamps:
 
@@ -65,6 +66,10 @@ object Timestamps:
     * Seconds are the finest unit emitted. `Instant.toString` would append fractional seconds when it has them, which Go
     * does accept, but truncating keeps the rendering stable regardless of where the caller's instant came from, and
     * keeps a `since` cursor byte-identical between runs.
+    *
+    * The output fits Go's layout only for instants in years 0000-9999. Outside that range `ISO_INSTANT` writes a signed
+    * or wider year — `Instant.MAX` renders as `"+1000000000-12-31T23:59:59Z"` — which Go's four-digit year rejects, so
+    * Forgejo answers `422`. Nothing here validates the range.
     */
   def render(value: Instant): String =
     DateTimeFormatter.ISO_INSTANT.format(value.truncatedTo(ChronoUnit.SECONDS))

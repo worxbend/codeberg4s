@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.organizations.wire
 
 import com.worxbend.codeberg4s.AvatarImage
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.organizations.CreateOrganization
 import com.worxbend.codeberg4s.organizations.CreateTeam
 import com.worxbend.codeberg4s.organizations.EditOrganization
@@ -30,7 +30,7 @@ import java.time.LocalDate
   * '''Every expected body was derived from `spec/swagger.v1.json`.''' No golden capture of any request in this group
   * exists — each one needs a token and `modules/codec/test/resources/golden` was harvested anonymously.
   */
-final class OrganizationRequestsSuite extends FunSuite:
+final class OrganizationRequestsSuite extends FunSuite with ValidatedFixtures:
 
   private val Handle: OrgName = orFail(OrgName.from("worxbend"))
 
@@ -157,6 +157,16 @@ final class OrganizationRequestsSuite extends FunSuite:
       """{"name":"reviewers","can_create_org_repo":true,"includes_all_repositories":true}""",
     )
 
+  test("a team create sends each flag under its own key, so one set flag leaves its sibling false"):
+    assertEquals(
+      TeamOptionDto.renderCreate(CreateTeam.named(Reviewers).creatingRepositories),
+      """{"name":"reviewers","can_create_org_repo":true,"includes_all_repositories":false}""",
+    )
+    assertEquals(
+      TeamOptionDto.renderCreate(CreateTeam.named(Reviewers).includingAllRepositories),
+      """{"name":"reviewers","can_create_org_repo":false,"includes_all_repositories":true}""",
+    )
+
   // --- EditTeamOption -------------------------------------------------------
 
   test("the smallest team edit still carries the name, because the model requires it"):
@@ -233,8 +243,3 @@ final class OrganizationRequestsSuite extends FunSuite:
 
   private def window(page: Int, size: Int): PageParams =
     PageParams(orFail(PageNumber.from(page)), orFail(PageSize.from(size)))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

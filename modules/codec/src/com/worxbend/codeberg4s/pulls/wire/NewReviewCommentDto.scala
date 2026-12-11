@@ -31,7 +31,7 @@ private[codeberg4s] object NewReviewCommentDto:
     List(
       Some("body" -> JsonValue.Str(comment.body)),
       Some("path" -> JsonValue.Str(comment.path)),
-      comment.newPosition.map(line     => "new_position" -> WireValues.identifier(line)),
-      comment.oldPosition.map(line     => "old_position" -> WireValues.identifier(line)),
-      comment.extraLinesCount.map(span => "extra_lines_count" -> WireValues.identifier(span)),
+      comment.newPosition.map(line     => "new_position" -> WireValues.whole(line)),
+      comment.oldPosition.map(line     => "old_position" -> WireValues.whole(line)),
+      comment.extraLinesCount.map(span => "extra_lines_count" -> WireValues.whole(span)),
     ).flatten

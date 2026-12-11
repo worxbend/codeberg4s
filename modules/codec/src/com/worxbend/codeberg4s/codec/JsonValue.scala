@@ -410,13 +410,39 @@ object JsonValue:
   private def repeatedKeyError(in: JsonReader, name: String): Nothing =
     in.decodeError(s"""duplicated field "$name"""")
 
+  /** `text` with every unpaired UTF-16 surrogate replaced by U+FFFD, which is what Go's `encoding/json` writes for
+    * invalid text; jsoniter instead throws. Returns `text` itself, unallocated, when it is already well formed.
+    */
+  private def wellFormed(text: String): String =
+    val first = firstUnpaired(text, 0)
+    if first < 0 then text
+    else
+      val repaired                                        = new java.lang.StringBuilder(text.length)
+      @tailrec def copy(from: Int, unpaired: Int): String =
+        if unpaired < 0 then repaired.append(text, from, text.length).toString
+        else
+          repaired.append(text, from, unpaired).append('\uFFFD')
+          copy(unpaired + 1, firstUnpaired(text, unpaired + 1))
+      copy(0, first)
+
+  /** The index of the first unpaired surrogate at or after `from`, or `-1`. Assumes `from` does not split a pair. */
+  @tailrec private def firstUnpaired(text: String, from: Int): Int =
+    if from >= text.length then -1
+    else
+      val unit = text.charAt(from)
+      if Character.isHighSurrogate(unit) then
+        if from + 1 < text.length && Character.isLowSurrogate(text.charAt(from + 1)) then firstUnpaired(text, from + 2)
+        else from
+      else if Character.isLowSurrogate(unit) then from
+      else firstUnpaired(text, from + 1)
+
   private def write(value: JsonValue, out: JsonWriter): Unit =
     value match
       case Null            => out.writeNull()
       case Bool(flag)      => out.writeVal(flag)
       case Int64(whole)    => out.writeVal(whole)
       case Decimal(number) => out.writeVal(number)
-      case Str(text)       => out.writeVal(text)
+      case Str(text)       => out.writeVal(wellFormed(text))
       case Arr(values)     =>
         out.writeArrayStart()
         values.foreach(element => write(element, out))
@@ -424,6 +450,6 @@ object JsonValue:
       case Obj(fields)     =>
         out.writeObjectStart()
         fields.foreach: (name, field) =>
-          out.writeKey(name)
+          out.writeKey(wellFormed(name))
           write(field, out)
         out.writeObjectEnd()

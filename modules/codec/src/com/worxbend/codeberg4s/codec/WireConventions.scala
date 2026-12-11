@@ -46,11 +46,14 @@ package com.worxbend.codeberg4s.codec
   *
   * ==5. `toDomain` returns `Either`, and never throws==
   *
-  * Every DTO implements `def toDomainAt(at: JsonPath): Either[DecodeFailure, <Model>]` from [[WireModel]], and
-  * `toDomain` is [[WireModel]]'s root-path wrapper around it. It is where the optionality of rule 2 collapses: a field
-  * the domain genuinely needs but the payload did not supply becomes a [[com.worxbend.codeberg4s.core.DecodeFailure]]
-  * naming the JSON path of the offending field, which the request pipeline lifts into
-  * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] with a bounded body snippet attached.
+  * Every DTO whose conversion can fail extends [[WireModel]] and implements
+  * `def toDomainAt(at: JsonPath): Either[DecodeFailure, <Model>]`, with `toDomain` as [[WireModel]]'s root-path wrapper
+  * around it. A DTO whose conversion is total may expose only `toDomain`, either as an `Either` that is always `Right`
+  * (`OrganizationPermissionsDto`, `UserSettingsDto`) or as a plain value (e.g. `QuotaGroupDto` and `QuotaRuleDto`
+  * `toDomain`, the NodeInfo parts' `toDomainValue`). The fallible conversion is where the optionality of rule 2
+  * collapses: a field the domain genuinely needs but the payload did not supply becomes a
+  * [[com.worxbend.codeberg4s.core.DecodeFailure]] naming the JSON path of the offending field, which the request
+  * pipeline lifts into [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] with a bounded body snippet attached.
   *
   * `toDomain` is also where Forgejo's spellings are normalised out of existence — the `""`-for-absent convention, the
   * `"0001-01-01T00:00:00Z"` zero-time sentinel (see [[Timestamps]]), lowercase enum-ish strings. None of it reaches the

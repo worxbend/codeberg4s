@@ -20,8 +20,9 @@ import java.time.Instant
   *
   * ==Keys deliberately not modelled==
   *
-  * Four of Forgejo's thirty-eight `PullRequest` keys are kept on [[com.worxbend.codeberg4s.pulls.wire.PullRequestDto]]
-  * and nowhere else:
+  * Four of Forgejo's thirty-eight `PullRequest` keys are not modelled. Three of them — `assignee`, `pin_order` and
+  * `flow` — are kept on [[com.worxbend.codeberg4s.pulls.wire.PullRequestDto]] and nowhere else; the fourth,
+  * `requested_reviewers_teams`, is not decoded at all:
   *
   *   - `assignee` duplicates the first element of `assignees`, exactly as it does on an issue;
   *   - `requested_reviewers_teams` is an array of Forgejo's `Team` model, which `docs/LEDGER.md` assigns to the

@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.codec
 
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
@@ -13,7 +12,7 @@ import munit.FunSuite
   * names `page`, `limit` and `per_page` are pinned. Results are asserted as ordered lists of pairs rather than as maps,
   * because [[com.worxbend.codeberg4s.core.CodebergRequest.query]] is a list: order is part of what is sent.
   */
-final class PagingQuerySuite extends FunSuite:
+final class PagingQuerySuite extends FunSuite with ValidatedFixtures:
 
   test("window states both parameters, so a limit is never sent without a page"):
     assertEquals(PagingQuery.window(window(2, 25)), List("page" -> "2", "limit" -> "25"))
@@ -32,8 +31,3 @@ final class PagingQuerySuite extends FunSuite:
 
   private def window(page: Int, size: Int): PageParams =
     PageParams(orFail(PageNumber.from(page)), orFail(PageSize.from(size)))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

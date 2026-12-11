@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.wire
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.RepositorySearchMode
@@ -16,7 +16,7 @@ import munit.FunSuite
   * Asserted as ordered lists of pairs rather than as maps, because
   * [[com.worxbend.codeberg4s.core.CodebergRequest.query]] is a list: order is part of what is sent.
   */
-final class RepositoryQueriesSuite extends FunSuite:
+final class RepositoryQueriesSuite extends FunSuite with ValidatedFixtures:
 
   test("an empty query sends the paging window and nothing else"):
     assertEquals(
@@ -125,8 +125,3 @@ final class RepositoryQueriesSuite extends FunSuite:
 
   private def searching(keyword: String): RepositorySearchQuery =
     orFail(RepositorySearchQuery.of(keyword))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

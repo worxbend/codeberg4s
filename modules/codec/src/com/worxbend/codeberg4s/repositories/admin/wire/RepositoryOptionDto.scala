@@ -48,6 +48,24 @@ private[codeberg4s] object RepositoryOptionDto:
   /** The wire key of the flag that writes an initial commit. Only `CreateRepoOption` has it. */
   val AutoInitKey: String = "auto_init"
 
+  /** The wire key of the README template. Only `CreateRepoOption` has it. */
+  val ReadmeKey: String = "readme"
+
+  /** The wire key of the `.gitignore` templates. Only `CreateRepoOption` has it. */
+  val GitignoresKey: String = "gitignores"
+
+  /** The wire key of the licence template. Only `CreateRepoOption` has it. */
+  val LicenseKey: String = "license"
+
+  /** The wire key of the issue label set. Only `CreateRepoOption` has it. */
+  val IssueLabelsKey: String = "issue_labels"
+
+  /** The wire key of the object format. Only `CreateRepoOption` has it. */
+  val ObjectFormatNameKey: String = "object_format_name"
+
+  /** The wire key of the trust model. Only `CreateRepoOption` has it. */
+  val TrustModelKey: String = "trust_model"
+
   /** Renders `command` as the JSON body to `POST`.
     *
     * Every Boolean is emitted; every optional string and enum is emitted only when set. See the object note for why the
@@ -72,12 +90,12 @@ private[codeberg4s] object RepositoryOptionDto:
       Some(TemplateKey -> JsonValue.Bool(command.isTemplate)),
       command.description.map(text     => DescriptionKey -> JsonValue.Str(text)),
       command.defaultBranch.map(branch => DefaultBranchKey -> JsonValue.Str(branch.value)),
-      command.readme.map(template      => "readme" -> JsonValue.Str(template)),
-      command.gitignores.map(templates => "gitignores" -> JsonValue.Str(templates)),
-      command.license.map(template     => "license" -> JsonValue.Str(template)),
-      command.issueLabels.map(labels   => "issue_labels" -> JsonValue.Str(labels)),
-      command.objectFormat.map(format  => "object_format_name" -> JsonValue.Str(format.wireValue)),
-      command.trustModel.map(model     => "trust_model" -> JsonValue.Str(model.wireValue)),
+      command.readme.map(template      => ReadmeKey -> JsonValue.Str(template)),
+      command.gitignores.map(templates => GitignoresKey -> JsonValue.Str(templates)),
+      command.license.map(template     => LicenseKey -> JsonValue.Str(template)),
+      command.issueLabels.map(labels   => IssueLabelsKey -> JsonValue.Str(labels)),
+      command.objectFormat.map(format  => ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
+      command.trustModel.map(model     => TrustModelKey -> JsonValue.Str(model.wireValue)),
     ).flatten
 
   private def editFields(command: EditRepository): List[(String, JsonValue)] =

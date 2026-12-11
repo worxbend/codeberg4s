@@ -11,8 +11,8 @@ import com.worxbend.codeberg4s.organizations.OrganizationPermissions
   *
   * ==Nothing is required, and absent reads as "may not"==
   *
-  * [[toDomainAt]] cannot fail. There is no identifier in this payload — it answers a yes-or-no question about a pair
-  * the '''request''' named — so there is nothing a missing field would make unaddressable, and a decoding failure here
+  * [[toDomain]] cannot fail. There is no identifier in this payload — it answers a yes-or-no question about a pair the
+  * '''request''' named — so there is nothing a missing field would make unaddressable, and a decoding failure here
   * would cost a caller the answer over a field that was never load-bearing.
   *
   * Every absent flag becomes `false`. That is the one direction a permission may be guessed in: reading silence as

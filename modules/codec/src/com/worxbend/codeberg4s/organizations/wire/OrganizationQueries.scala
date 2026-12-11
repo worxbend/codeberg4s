@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.organizations.OrganizationLabelQuery
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.quota.QuotaSubject
+import com.worxbend.codeberg4s.users.account.wire.AccountQueries
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -61,7 +62,8 @@ private[codeberg4s] object OrganizationQueries:
 
   /** The one required parameter of `GET /orgs/{org}/quota/check`.
     *
-    * Always emitted: the spec marks `subject` required, and an omitted one is a `422` rather than a default.
+    * Always emitted: the spec marks `subject` required, and an omitted one is a `422` rather than a default. Delegates
+    * to [[com.worxbend.codeberg4s.users.account.wire.AccountQueries.quotaCheck]], which owns the parameter's spelling.
     */
   def quotaCheck(subject: QuotaSubject): List[(String, String)] =
-    List("subject" -> subject.value)
+    AccountQueries.quotaCheck(subject)

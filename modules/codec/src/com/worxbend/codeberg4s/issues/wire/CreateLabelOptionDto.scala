@@ -17,15 +17,22 @@ import com.worxbend.codeberg4s.issues.CreateLabel
   */
 private[codeberg4s] object CreateLabelOptionDto:
 
+  /** The wire keys of a label, shared by [[EditLabelOptionDto]] and [[LabelDto.fromFields]]. */
+  val NameKey: String        = "name"
+  val ColorKey: String       = "color"
+  val DescriptionKey: String = "description"
+  val ExclusiveKey: String   = "exclusive"
+  val IsArchivedKey: String  = "is_archived"
+
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateLabel): String =
     Json.render(JsonValue.Obj.from(fields(command)))
 
   private def fields(command: CreateLabel): List[(String, JsonValue)] =
     List(
-      Some("name"  -> JsonValue.Str(command.name.value)),
-      Some("color" -> JsonValue.Str(command.color.hashed)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
-      Option.when(command.isExclusive)("exclusive"  -> JsonValue.Bool(true)),
-      Option.when(command.isArchived)("is_archived" -> JsonValue.Bool(true)),
+      Some(NameKey  -> JsonValue.Str(command.name.value)),
+      Some(ColorKey -> JsonValue.Str(command.color.hashed)),
+      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
+      Option.when(command.isExclusive)(ExclusiveKey -> JsonValue.Bool(true)),
+      Option.when(command.isArchived)(IsArchivedKey -> JsonValue.Bool(true)),
     ).flatten

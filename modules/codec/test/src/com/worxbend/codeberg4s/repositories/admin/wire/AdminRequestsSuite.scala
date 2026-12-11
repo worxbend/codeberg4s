@@ -3,8 +3,8 @@ package com.worxbend.codeberg4s.repositories.admin.wire
 import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.organizations.TeamId
 import com.worxbend.codeberg4s.pulls.MergeStyle
 import com.worxbend.codeberg4s.pulls.UpdateStyle
@@ -49,7 +49,7 @@ import java.time.Instant
   * '''Every expected body was derived from `spec/swagger.v1.json`.''' No golden capture of any request in this group
   * exists.
   */
-final class AdminRequestsSuite extends FunSuite:
+final class AdminRequestsSuite extends FunSuite with ValidatedFixtures:
 
   // --- create and edit ------------------------------------------------------
 
@@ -533,8 +533,3 @@ final class AdminRequestsSuite extends FunSuite:
   private def sha(value: String): CommitSha = orFail(CommitSha.from(value))
 
   private def team(value: Long): TeamId = orFail(TeamId.from(value))
-
-  private def orFail[A](result: Either[ValidationError, A]): A =
-    result match
-      case Right(value) => value
-      case Left(error)  => fail(s"invalid fixture: ${error.field} ${error.message}")

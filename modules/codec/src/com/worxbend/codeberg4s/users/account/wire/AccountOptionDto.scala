@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.users.account.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.BranchName
+import com.worxbend.codeberg4s.repositories.admin.wire.RepositoryOptionDto
 import com.worxbend.codeberg4s.repositories.admin.{ObjectFormat, TrustModel}
 import com.worxbend.codeberg4s.users.account.{
   CreateRepository,
@@ -24,7 +25,7 @@ import com.worxbend.codeberg4s.{AvatarImage, RepoName}
   * and [[com.worxbend.codeberg4s.repositories.actions.wire.SecretOptionDto]], nothing this file renders carries a
   * secret: the account endpoints that involve one — the Actions secret `PUT` and the hook bodies — reuse those
   * renderers rather than growing a second copy. The one credential in this group travels the other way, out of a
-  * creation response; see [[com.worxbend.codeberg4s.users.account.ClientSecret]].
+  * creation response, or an update that re-issues it; see [[com.worxbend.codeberg4s.users.account.ClientSecret]].
   */
 private[codeberg4s] object AccountOptionDto:
 
@@ -33,6 +34,77 @@ private[codeberg4s] object AccountOptionDto:
 
   /** The wire key both email bodies send their addresses under. Note that add and delete use the same one. */
   val EmailsKey: String = "emails"
+
+  /** The wire key of an OAuth2 application's name, read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.OAuth2ApplicationDto]].
+    */
+  val ApplicationNameKey: String = "name"
+
+  /** The wire key of an OAuth2 application's redirect URIs. */
+  val RedirectUrisKey: String = "redirect_uris"
+
+  /** The wire key deciding whether an OAuth2 application is a confidential client. */
+  val ConfidentialClientKey: String = "confidential_client"
+
+  /** The settings wire key of the account's full name; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val FullNameKey: String = "full_name"
+
+  /** The settings wire key of the account's website; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val WebsiteKey: String = "website"
+
+  /** The settings wire key of the account's location; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val LocationKey: String = "location"
+
+  /** The settings wire key of the account's description; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val DescriptionKey: String = "description"
+
+  /** The settings wire key of the account's pronouns; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val PronounsKey: String = "pronouns"
+
+  /** The settings wire key of the interface language; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val LanguageKey: String = "language"
+
+  /** The settings wire key of the interface theme; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val ThemeKey: String = "theme"
+
+  /** The settings wire key of the diff view style; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val DiffViewStyleKey: String = "diff_view_style"
+
+  /** The settings wire key of whether the email address is hidden; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val HideEmailKey: String = "hide_email"
+
+  /** The settings wire key of whether the activity feed is hidden; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val HideActivityKey: String = "hide_activity"
+
+  /** The settings wire key of whether the pronouns are hidden; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val HidePronounsKey: String = "hide_pronouns"
+
+  /** The settings wire key of whether repository unit hints are shown; read back by
+    * [[com.worxbend.codeberg4s.users.account.wire.UserSettingsDto]].
+    */
+  val EnableRepoUnitHintsKey: String = "enable_repo_unit_hints"
 
   /** Renders an OAuth2 application definition as the JSON body of the create `POST` and of the update `PATCH`.
     *
@@ -46,9 +118,9 @@ private[codeberg4s] object AccountOptionDto:
   def renderApplication(definition: OAuth2ApplicationDefinition): String =
     Json.render(
       JsonValue.Obj(
-        "name"                -> JsonValue.Str(definition.name),
-        "redirect_uris"       -> WireValues.strings(definition.redirectUris),
-        "confidential_client" -> JsonValue.Bool(definition.isConfidentialClient),
+        ApplicationNameKey    -> JsonValue.Str(definition.name),
+        RedirectUrisKey       -> WireValues.strings(definition.redirectUris),
+        ConfidentialClientKey -> JsonValue.Bool(definition.isConfidentialClient),
       )
     )
 
@@ -80,18 +152,18 @@ private[codeberg4s] object AccountOptionDto:
     */
   def renderSettings(command: UpdateUserSettings): String =
     val fields = List(
-      command.fullName.map(value           => "full_name" -> JsonValue.Str(value)),
-      command.website.map(value            => "website" -> JsonValue.Str(value)),
-      command.location.map(value           => "location" -> JsonValue.Str(value)),
-      command.description.map(value        => "description" -> JsonValue.Str(value)),
-      command.pronouns.map(value           => "pronouns" -> JsonValue.Str(value)),
-      command.language.map(value           => "language" -> JsonValue.Str(value)),
-      command.theme.map(value              => "theme" -> JsonValue.Str(value)),
-      command.diffViewStyle.map(value      => "diff_view_style" -> JsonValue.Str(value)),
-      command.hidesEmail.map(value         => "hide_email" -> JsonValue.Bool(value)),
-      command.hidesActivity.map(value      => "hide_activity" -> JsonValue.Bool(value)),
-      command.hidesPronouns.map(value      => "hide_pronouns" -> JsonValue.Bool(value)),
-      command.showsRepoUnitHints.map(value => "enable_repo_unit_hints" -> JsonValue.Bool(value)),
+      command.fullName.map(value           => FullNameKey -> JsonValue.Str(value)),
+      command.website.map(value            => WebsiteKey -> JsonValue.Str(value)),
+      command.location.map(value           => LocationKey -> JsonValue.Str(value)),
+      command.description.map(value        => DescriptionKey -> JsonValue.Str(value)),
+      command.pronouns.map(value           => PronounsKey -> JsonValue.Str(value)),
+      command.language.map(value           => LanguageKey -> JsonValue.Str(value)),
+      command.theme.map(value              => ThemeKey -> JsonValue.Str(value)),
+      command.diffViewStyle.map(value      => DiffViewStyleKey -> JsonValue.Str(value)),
+      command.hidesEmail.map(value         => HideEmailKey -> JsonValue.Bool(value)),
+      command.hidesActivity.map(value      => HideActivityKey -> JsonValue.Bool(value)),
+      command.hidesPronouns.map(value      => HidePronounsKey -> JsonValue.Bool(value)),
+      command.showsRepoUnitHints.map(value => EnableRepoUnitHintsKey -> JsonValue.Bool(value)),
     ).flatten
 
     Json.render(JsonValue.Obj.from(fields))
@@ -105,18 +177,18 @@ private[codeberg4s] object AccountOptionDto:
     */
   def renderRepository(command: CreateRepository): String =
     val fields = List(
-      Some("name" -> JsonValue.Str(command.name.value)),
-      command.description.map(value => "description" -> JsonValue.Str(value)),
-      Some("private"   -> JsonValue.Bool(command.isPrivate)),
-      Some("template"  -> JsonValue.Bool(command.isTemplate)),
-      Some("auto_init" -> JsonValue.Bool(command.autoInit)),
-      command.defaultBranch.map(branch  => "default_branch" -> JsonValue.Str(branch.value)),
-      command.gitignores.map(value      => "gitignores" -> JsonValue.Str(value)),
-      command.license.map(value         => "license" -> JsonValue.Str(value)),
-      command.readme.map(value          => "readme" -> JsonValue.Str(value)),
-      command.issueLabels.map(value     => "issue_labels" -> JsonValue.Str(value)),
-      command.objectFormat.map(format   => "object_format_name" -> JsonValue.Str(format.wireValue)),
-      command.trustModel.map(trustModel => "trust_model" -> JsonValue.Str(trustModel.wireValue)),
+      Some(RepositoryOptionDto.NameKey -> JsonValue.Str(command.name.value)),
+      command.description.map(value => RepositoryOptionDto.DescriptionKey -> JsonValue.Str(value)),
+      Some(RepositoryOptionDto.PrivateKey  -> JsonValue.Bool(command.isPrivate)),
+      Some(RepositoryOptionDto.TemplateKey -> JsonValue.Bool(command.isTemplate)),
+      Some(RepositoryOptionDto.AutoInitKey -> JsonValue.Bool(command.autoInit)),
+      command.defaultBranch.map(branch  => RepositoryOptionDto.DefaultBranchKey -> JsonValue.Str(branch.value)),
+      command.gitignores.map(value      => RepositoryOptionDto.GitignoresKey -> JsonValue.Str(value)),
+      command.license.map(value         => RepositoryOptionDto.LicenseKey -> JsonValue.Str(value)),
+      command.readme.map(value          => RepositoryOptionDto.ReadmeKey -> JsonValue.Str(value)),
+      command.issueLabels.map(value     => RepositoryOptionDto.IssueLabelsKey -> JsonValue.Str(value)),
+      command.objectFormat.map(format   => RepositoryOptionDto.ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
+      command.trustModel.map(trustModel => RepositoryOptionDto.TrustModelKey -> JsonValue.Str(trustModel.wireValue)),
     ).flatten
 
     Json.render(JsonValue.Obj.from(fields))

@@ -81,10 +81,10 @@ object OAuth2ApplicationDto:
   def fromFields(fields: JsonFields): OAuth2ApplicationDto =
     OAuth2ApplicationDto(
       id                 = fields.number("id"),
-      name               = fields.text("name"),
+      name               = fields.text(AccountOptionDto.ApplicationNameKey),
       clientId           = fields.text("client_id"),
       clientSecret       = fields.text("client_secret"),
-      redirectUris       = fields.texts("redirect_uris"),
-      confidentialClient = fields.boolean("confidential_client"),
+      redirectUris       = fields.texts(AccountOptionDto.RedirectUrisKey),
+      confidentialClient = fields.boolean(AccountOptionDto.ConfidentialClientKey),
       created            = fields.text("created"),
     )
