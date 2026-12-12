@@ -12,6 +12,8 @@ opaque type Owner = String
 
 object Owner:
 
+  private inline val OwnerField = "owner"
+
   /** Parses an owner.
     *
     * Trims surrounding whitespace. Rejects an empty or blank value, a value containing `/` or `:`, a value containing a
@@ -22,8 +24,8 @@ object Owner:
     *   the trimmed owner, or a [[ValidationError]] on the `"owner"` field
     */
   def from(value: String): Either[ValidationError, Owner] =
-    PathSegment.from("owner", value).flatMap: parsed =>
-      if parsed.contains(':') then Left(ValidationError("owner", "must not contain a colon"))
+    PathSegment.from(OwnerField, value).flatMap: parsed =>
+      if parsed.contains(':') then Left(ValidationError(OwnerField, "must not contain a colon"))
       else Right(parsed)
 
   /** Builds an owner from a string literal, checked while the code compiles.
@@ -40,8 +42,8 @@ object Owner:
     inline constValueOpt[V] match
       case Some(_) =>
         inline if constValue[Matches[V, "(?s).*:.*"]] then error("not a valid owner: " + codeOf(value))
-        else SegmentLiteral.plain("owner", value)
-      case None    => SegmentLiteral.plain("owner", value)
+        else SegmentLiteral.plain(OwnerField, value)
+      case None    => SegmentLiteral.plain(OwnerField, value)
 
   extension (owner: Owner)
 

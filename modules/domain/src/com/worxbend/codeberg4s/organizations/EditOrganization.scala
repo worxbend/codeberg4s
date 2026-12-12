@@ -71,6 +71,14 @@ final case class EditOrganization(
   def repositoryAdminsChangeTeamAccess(allowed: Boolean): EditOrganization =
     copy(repoAdminChangeTeamAccess = Some(allowed))
 
+  /** Allows repository administrators to change which teams reach their repositories. */
+  def allowingRepositoryAdminsToChangeTeamAccess: EditOrganization =
+    repositoryAdminsChangeTeamAccess(true)
+
+  /** Forbids repository administrators from changing which teams reach their repositories. */
+  def forbiddingRepositoryAdminsToChangeTeamAccess: EditOrganization =
+    repositoryAdminsChangeTeamAccess(false)
+
 object EditOrganization:
 
   /** The edit that changes nothing, and the starting point for every other one. */

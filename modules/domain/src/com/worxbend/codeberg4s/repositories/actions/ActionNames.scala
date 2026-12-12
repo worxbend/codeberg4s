@@ -14,6 +14,8 @@ opaque type RunnerId = String
 
 object RunnerId:
 
+  private inline val RunnerIdField = "runnerId"
+
   /** Parses a runner identifier from its string spelling.
     *
     * Trims surrounding whitespace. Rejects an empty or blank value, a value containing `/`, a value containing a
@@ -24,7 +26,7 @@ object RunnerId:
     *   the identifier, or a [[ValidationError]] on the `"runnerId"` field
     */
   def from(value: String): Either[ValidationError, RunnerId] =
-    PathSegment.from("runnerId", value)
+    PathSegment.from(RunnerIdField, value)
 
   /** Builds a runner identifier from a string literal, checked while the code compiles.
     *
@@ -34,7 +36,7 @@ object RunnerId:
     * use [[from]] for a value known only at run time.
     */
   inline def apply[V <: String & Singleton](inline value: V): RunnerId =
-    SegmentLiteral.plain("runnerId", value)
+    SegmentLiteral.plain(RunnerIdField, value)
 
   /** The identifier of the runner whose numeric `id` is `value`.
     *
@@ -47,7 +49,7 @@ object RunnerId:
     *   the identifier, or a [[ValidationError]] on the `"runnerId"` field
     */
   def of(value: Long): Either[ValidationError, RunnerId] =
-    PositiveId.from("runnerId", value).map(_.toString)
+    PositiveId.from(RunnerIdField, value).map(_.toString)
 
   extension (id: RunnerId)
 

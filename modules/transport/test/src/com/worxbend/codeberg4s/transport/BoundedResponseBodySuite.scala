@@ -78,6 +78,27 @@ final class BoundedResponseBodySuite extends FunSuite:
     assertEquals(stream.consumed.get(), 4)
     assert(stream.closed.get())
 
+  test("a foreign stream larger than BufferSize returning zero from bulk reads makes progress through readRemaining"):
+    val body   = Array.tabulate[Byte](8200)(_.toByte)
+    val stream = zeroBulkProbe(body)
+    assertEquals(BoundedResponseBody.read(stream, 8200L).map(_.toList), Right(body.toList))
+    assertEquals(stream.consumed.get(), 8200)
+    assert(stream.closed.get())
+
+  test(
+    "a foreign stream larger than BufferSize returning zero from bulk reads stops cleanly at EOF during readRemaining"
+  ):
+    val body   = Array.tabulate[Byte](8200)(_.toByte)
+    val stream = zeroBulkProbe(body)
+    assertEquals(BoundedResponseBody.read(stream, 8205L).map(_.toList), Right(body.toList))
+    assertEquals(stream.consumed.get(), 8200)
+    assert(stream.closed.get())
+
+  private def zeroBulkProbe(body: Array[Byte]): Probe =
+    val zeroBulk = new ByteArrayInputStream(body):
+      override def read(buffer: Array[Byte], offset: Int, length: Int): Int = 0
+    Probe(zeroBulk)
+
   test("a negative internal limit is refused without reading and still closes"):
     val stream = Probe(ByteArrayInputStream(bytes))
     val result = BoundedResponseBody.read(stream, -1L)

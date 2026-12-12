@@ -44,23 +44,30 @@ private[wire] object BranchProtectionSettingsDto:
   def appendFields(builder: FieldBuilder, settings: BranchProtectionSettings): Unit =
     WireValues.appendBool(builder, BranchProtectionWire.EnablePush, settings.enablePush)
     WireValues.appendBool(builder, BranchProtectionWire.EnablePushWhitelist, settings.enablePushWhitelist)
-    appendStringsOf(builder, BranchProtectionWire.PushWhitelistUsernames, settings.pushWhitelistUsernames)(_.value)
-    appendStringsOf(builder, BranchProtectionWire.PushWhitelistTeams, settings.pushWhitelistTeams)(_.value)
-    WireValues.appendBool(builder, BranchProtectionWire.PushWhitelistDeployKeys, settings.pushWhitelistDeployKeys)
-    WireValues.appendBool(builder, BranchProtectionWire.EnableMergeWhitelist, settings.enableMergeWhitelist)
-    appendStringsOf(builder, BranchProtectionWire.MergeWhitelistUsernames, settings.mergeWhitelistUsernames)(_.value)
-    appendStringsOf(builder, BranchProtectionWire.MergeWhitelistTeams, settings.mergeWhitelistTeams)(_.value)
-    WireValues.appendBool(builder, BranchProtectionWire.EnableStatusCheck, settings.enableStatusCheck)
-    appendStrings(builder, BranchProtectionWire.StatusCheckContexts, settings.statusCheckContexts)
-    settings.requiredApprovals match
-      case Some(count) =>
-        builder.addOne(BranchProtectionWire.RequiredApprovals -> WireValues.whole(count.value)).discard
-      case None        => ()
-    WireValues.appendBool(builder, BranchProtectionWire.EnableApprovalsWhitelist, settings.enableApprovalsWhitelist)
-    appendStringsOf(builder, BranchProtectionWire.ApprovalsWhitelistUsernames, settings.approvalsWhitelistUsernames)(
+    WireValues.appendStringsOf(builder, BranchProtectionWire.PushWhitelistUsernames, settings.pushWhitelistUsernames)(
       _.value
     )
-    appendStringsOf(builder, BranchProtectionWire.ApprovalsWhitelistTeams, settings.approvalsWhitelistTeams)(_.value)
+    WireValues.appendStringsOf(builder, BranchProtectionWire.PushWhitelistTeams, settings.pushWhitelistTeams)(_.value)
+    WireValues.appendBool(builder, BranchProtectionWire.PushWhitelistDeployKeys, settings.pushWhitelistDeployKeys)
+    WireValues.appendBool(builder, BranchProtectionWire.EnableMergeWhitelist, settings.enableMergeWhitelist)
+    WireValues.appendStringsOf(builder, BranchProtectionWire.MergeWhitelistUsernames, settings.mergeWhitelistUsernames)(
+      _.value
+    )
+    WireValues.appendStringsOf(builder, BranchProtectionWire.MergeWhitelistTeams, settings.mergeWhitelistTeams)(_.value)
+    WireValues.appendBool(builder, BranchProtectionWire.EnableStatusCheck, settings.enableStatusCheck)
+    WireValues.appendStrings(builder, BranchProtectionWire.StatusCheckContexts, settings.statusCheckContexts)
+    WireValues.appendValue(builder, BranchProtectionWire.RequiredApprovals, settings.requiredApprovals)(count =>
+      WireValues.whole(count.value)
+    )
+    WireValues.appendBool(builder, BranchProtectionWire.EnableApprovalsWhitelist, settings.enableApprovalsWhitelist)
+    WireValues.appendStringsOf(
+      builder,
+      BranchProtectionWire.ApprovalsWhitelistUsernames,
+      settings.approvalsWhitelistUsernames,
+    )(_.value)
+    WireValues.appendStringsOf(builder, BranchProtectionWire.ApprovalsWhitelistTeams, settings.approvalsWhitelistTeams)(
+      _.value
+    )
     WireValues.appendBool(builder, BranchProtectionWire.BlockOnRejectedReviews, settings.blockOnRejectedReviews)
     WireValues.appendBool(
       builder,
@@ -74,18 +81,6 @@ private[wire] object BranchProtectionSettingsDto:
     WireValues.appendStr(builder, BranchProtectionWire.ProtectedFilePatterns, settings.protectedFilePatterns)
     WireValues.appendStr(builder, BranchProtectionWire.UnprotectedFilePatterns, settings.unprotectedFilePatterns)
     WireValues.appendBool(builder, BranchProtectionWire.ApplyToAdmins, settings.applyToAdmins)
-
-  private def appendStrings(builder: FieldBuilder, key: String, values: Option[Vector[String]]): Unit =
-    values match
-      case Some(items) => builder.addOne(key -> WireValues.strings(items)).discard
-      case None        => ()
-
-  private def appendStringsOf[A](builder: FieldBuilder, key: String, values: Option[Vector[A]])(
-      extract: A => String
-  ): Unit =
-    values match
-      case Some(items) => builder.addOne(key -> WireValues.stringsOf(items)(extract)).discard
-      case None        => ()
 
 /** Forgejo's `CreateBranchProtectionOption` request model — the body of
   * `POST /repos/{owner}/{repo}/branch_protections`.

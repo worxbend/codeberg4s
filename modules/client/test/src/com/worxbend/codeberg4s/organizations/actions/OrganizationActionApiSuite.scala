@@ -148,7 +148,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(Json.parse(bodyOf(backend)).toOption.flatMap(_.field("data")).flatMap(_.strOpt), Some("s3cr3t"))
         assertEquals(backend.allInteractions.size, 2, "the 503 was not retried")
 
-  test("orgs.actions.secrets.delete is NOT repeated, unlike the repository call of the same name"):
+  test("orgs.actions.secrets.delete is NOT repeated, matching the repository call of the same name"):
     val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
@@ -261,6 +261,57 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt.runners(Org, RunnerVisibility.AllVisible, window(1, 30)).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].id")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("orgs.actions.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base   = "https://forge.example/api/v1/orgs/forgejo/actions"
+    val labels = Vector(orFail(RunnerLabel.from("docker")))
+
+    for
+      _ <- verifyAttemptParity(
+             OrganizationActionApi.apply,
+             200,
+             OrganizationActionApiSuite.RunnerBody,
+             "GET",
+             s"$base/runners/37",
+             OrganizationActionApi.GetRunnerOperation,
+             404,
+             OrganizationActionApiSuite.NotFoundBody,
+           )(_.runner(Org, Runner))(_.attempt.runner(Org, Runner))(r => assertEquals(r.id, Runner))
+      _ <- verifyAttemptParity(
+             OrganizationActionApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/runners/37",
+             OrganizationActionApi.DeleteRunnerOperation,
+             404,
+             OrganizationActionApiSuite.NotFoundBody,
+           )(_.deleteRunner(Org, Runner))(_.attempt.deleteRunner(Org, Runner))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             OrganizationActionApi.apply,
+             200,
+             OrganizationActionApiSuite.JobListBody,
+             "GET",
+             s"$base/runners/jobs",
+             OrganizationActionApi.SearchRunnerJobsOperation,
+             404,
+             OrganizationActionApiSuite.NotFoundBody,
+           )(_.searchRunnerJobs(Org, labels))(_.attempt.searchRunnerJobs(Org, labels))(j =>
+             assertEquals(j.size, 1)
+           )
+      _ <- verifyAttemptParity(
+             OrganizationActionApi.apply,
+             200,
+             OrganizationActionApiSuite.VariableListBody,
+             "GET",
+             s"$base/variables",
+             OrganizationActionApi.ListVariablesOperation,
+             404,
+             OrganizationActionApiSuite.NotFoundBody,
+           )(_.variables(Org, window(1, 30)))(_.attempt.variables(Org, window(1, 30)))(p =>
+             assertEquals(p.items.map(_.name), Vector(Variable))
+           )
+    yield ()
 
   // --- fixtures -------------------------------------------------------------
 

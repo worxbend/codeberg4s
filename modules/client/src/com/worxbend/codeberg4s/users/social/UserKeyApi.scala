@@ -6,7 +6,7 @@ import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEl
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.users.social.wire.{CreateGpgKeyOptionDto, CreateKeyOptionDto, VerifyGpgKeyOptionDto}
-import com.worxbend.codeberg4s.users.{PublicKey, Username}
+import com.worxbend.codeberg4s.users.{PublicKey, UserRequests, Username}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
@@ -316,7 +316,7 @@ object UserKeyApi:
     read(GpgKeysOperation, AccountRequests.path(GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeysOfRequest(username: Username, params: PageParams): CodebergRequest =
-    read(GpgKeysOfOperation, List("users", username.value, GpgKeysSegment), PagingQuery.window(params))
+    read(GpgKeysOfOperation, UserRequests.userPath(username, GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeyRequest(id: GpgKeyId): CodebergRequest =
     read(GpgKeyOperation, gpgKeyPath(id), Nil)

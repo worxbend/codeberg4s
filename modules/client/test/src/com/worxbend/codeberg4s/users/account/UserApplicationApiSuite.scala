@@ -86,7 +86,7 @@ final class UserApplicationApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(201, UserApplicationApiSuite.CreatedBody))
 
     onApi(backend): api =>
-      api.attempt.create(definition).map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+      api.attempt.create(definition).map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("updating an application PATCHes the whole definition, because the API gives it the create model"):
     val backend = RecordingBackend(responding(200, UserApplicationApiSuite.ReadBody))
@@ -106,7 +106,7 @@ final class UserApplicationApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .update(Application, definition)
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("deleting an application is a DELETE by id that reads no body"):
     val backend = RecordingBackend(responding(204, ""))

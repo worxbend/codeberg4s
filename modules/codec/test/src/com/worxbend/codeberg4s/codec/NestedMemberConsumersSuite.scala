@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.IssueDto
 import com.worxbend.codeberg4s.quota.wire.{QuotaGroupDto, QuotaInfoDto, QuotaRuleDto}
@@ -185,3 +186,33 @@ final class NestedMemberConsumersSuite extends FunSuite:
     Vector("[]", "null", "\"wrong-kind\"", "{}", "7").foreach: container =>
       assert(Json.decode[A](s"""{"$field":$container}""").isRight)
     assert(Json.decode[A]("{}").isRight)
+
+  test("NestedMembers.objectArrays and stringArrays check fields in order and short-circuit on failure"):
+    val validFields = JsonFields(Vector(
+      "objs1" -> JsonValue.Arr(JsonValue.Obj("a" -> JsonValue.Int64(1L))),
+      "objs2" -> JsonValue.Arr(Vector.empty),
+      "strs1" -> JsonValue.Arr(JsonValue.Str("ok"), JsonValue.Str("also")),
+      "strs2" -> JsonValue.Null,
+    ))
+    assertEquals(NestedMembers.objectArrays(validFields, JsonPath.Root, "objs1", "objs2", "absent"), Right(()))
+    assertEquals(NestedMembers.stringArrays(validFields, JsonPath.Root, "strs1", "strs2", "absent"), Right(()))
+
+    val mixedObjs = JsonFields(Vector(
+      "first"  -> JsonValue.Arr(JsonValue.Obj(Vector.empty)),
+      "second" -> JsonValue.Arr(JsonValue.Obj(Vector.empty), JsonValue.Str("bad")),
+      "third"  -> JsonValue.Arr(JsonValue.Null),
+    ))
+    assertEquals(
+      NestedMembers.objectArrays(mixedObjs, JsonPath.Root, "first", "second", "third").swap.toOption.map(_.path.render),
+      Some("$.second[1]"),
+    )
+
+    val mixedStrs = JsonFields(Vector(
+      "first"  -> JsonValue.Arr(JsonValue.Str("ok")),
+      "second" -> JsonValue.Arr(JsonValue.Str("ok"), JsonValue.Int64(7L)),
+      "third"  -> JsonValue.Arr(JsonValue.Null),
+    ))
+    assertEquals(
+      NestedMembers.stringArrays(mixedStrs, JsonPath.Root, "first", "second", "third").swap.toOption.map(_.path.render),
+      Some("$.second[1]"),
+    )

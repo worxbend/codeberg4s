@@ -85,7 +85,7 @@ final class UserActionApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .registerRunner(orFail(RegisterRunner.named("build-box-3")))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("deleting a runner is a DELETE by id that reads no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -139,7 +139,7 @@ final class UserActionApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
-      api.attempt.deleteSecret(Secret).map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+      api.attempt.deleteSecret(Secret).map(outcome => assertAttemptNotRetried(backend, outcome, "the DELETE was retried"))
 
   test("deleting a secret addresses it by name"):
     val backend = RecordingBackend(responding(204, ""))
@@ -174,7 +174,7 @@ final class UserActionApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .createVariable(Variable, CreateVariable.of("staging"))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("creating a variable sends the value under the request spelling, not the response one"):
     val backend = RecordingBackend(responding(201, ""))
@@ -197,7 +197,7 @@ final class UserActionApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .updateVariable(Variable, command)
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the renaming PUT was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the renaming PUT was retried"))
 
   test("the retry decision is a function of the command, and is stated where it can be read"):
     assertEquals(
@@ -221,7 +221,9 @@ final class UserActionApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
-      api.attempt.deleteVariable(Variable).map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+      api.attempt
+        .deleteVariable(Variable)
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the DELETE was retried"))
 
   // --- failures -------------------------------------------------------------
 
@@ -256,6 +258,54 @@ final class UserActionApiSuite extends AccountApiSuite:
       api.attempt
         .variables(PageParams.First)
         .map(outcome => assertEquals(operationOf(outcome), UserActionApi.ListVariablesOperation))
+
+  test("users.account.actions.attempt mirrors forward remaining operations and match Future rail failures"):
+    val labels = Vector(orFail(RunnerLabel.from("docker")))
+
+    for
+      _ <- verifyAttemptParity(
+             UserActionApi.apply,
+             200,
+             s"[${UserActionApiSuite.RunnerBody}]",
+             "GET",
+             s"$ActionsRoot/runners",
+             UserActionApi.ListRunnersOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.runners(RunnerVisibility.AllVisible, PageParams.First))(
+             _.attempt.runners(RunnerVisibility.AllVisible, PageParams.First)
+           )(p => assertEquals(p.items.map(_.id), Vector(Runner)))
+      _ <- verifyAttemptParity(
+             UserActionApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$ActionsRoot/runners/37",
+             UserActionApi.DeleteRunnerOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.deleteRunner(Runner))(_.attempt.deleteRunner(Runner))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             UserActionApi.apply,
+             200,
+             UserActionApiSuite.JobListBody,
+             "GET",
+             s"$ActionsRoot/runners/jobs",
+             UserActionApi.SearchRunnerJobsOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.searchRunnerJobs(labels))(_.attempt.searchRunnerJobs(labels))(j => assertEquals(j.size, 1))
+      _ <- verifyAttemptParity(
+             UserActionApi.apply,
+             200,
+             UserActionApiSuite.VariableBody,
+             "GET",
+             s"$ActionsRoot/variables/ENVIRONMENT",
+             UserActionApi.GetVariableOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.variable(Variable))(_.attempt.variable(Variable))(v => assertEquals(v.name, Variable))
+    yield ()
 
   /** The method the per-command retry decision is asked about; a `PUT` is unsafe, so only `AlwaysRetry` permits it. */
   private def methodPut: HttpMethod = HttpMethod.Put

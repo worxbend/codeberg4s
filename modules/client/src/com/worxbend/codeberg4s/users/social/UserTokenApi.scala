@@ -5,8 +5,8 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.users.Username
 import com.worxbend.codeberg4s.users.social.wire.CreateAccessTokenOptionDto
+import com.worxbend.codeberg4s.users.{UserRequests, Username}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
@@ -33,7 +33,7 @@ import scala.concurrent.Future
   *     and mint another;
   *   - it cannot reach a failure a caller receives, or one a telemetry sink observes.
   *     [[com.worxbend.codeberg4s.CallContext]] carries a redacted URI and never a body, and the one channel that
-  *     '''would''' have carried the body — [[com.worxbend.codeberg4s.CodebergError.DecodingFailed.snippet]], which
+  *     '''would''' have carried the body — [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]].snippet, which
   *     [[com.worxbend.codeberg4s.core.ApiPipeline]] fills with an excerpt of the response — is replaced by a
   *     placeholder inside the pipeline, because the decoder this endpoint uses is marked
   *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]. See [[create]];
@@ -259,4 +259,4 @@ object UserTokenApi:
     remove(DeleteOperation, tokensPath(username) :+ token.pathSegment)
 
   private def tokensPath(username: Username): List[String] =
-    List("users", username.value, "tokens")
+    UserRequests.userPath(username, "tokens")

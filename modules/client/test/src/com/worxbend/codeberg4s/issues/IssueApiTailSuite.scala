@@ -127,10 +127,10 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.pins.attempt
         .pin(Handle, Name, Number)
-        .map: _ =>
+        .map: outcome =>
           assertEquals(methodOf(backend), "POST")
           assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/pin")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+          assertAttemptNotRetried(backend, outcome, "the POST was retried")
 
   test("unpinning DELETEs the same path, and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -261,6 +261,82 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
       yield
         assertEquals(operation(pinned), IssuePinApi.PinOperation)
         assertEquals(operation(blocked), IssueDependencyApi.AddBlockOperation)
+
+  test("pins and dependencies attempt mirrors forward remaining operations and match Future rail failures"):
+    val base = "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966"
+
+    for
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/pin",
+             IssuePinApi.UnpinOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.pins.unpin(Handle, Name, Number))(_.pins.attempt.unpin(Handle, Name, Number))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             204,
+             "",
+             "PATCH",
+             s"$base/pin/1",
+             IssuePinApi.MovePinOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.pins.movePin(Handle, Name, Number, PinPosition.First))(
+             _.pins.attempt.movePin(Handle, Name, Number, PinPosition.First)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             s"[$IssueBody]",
+             "GET",
+             s"$base/blocks",
+             IssueDependencyApi.ListBlocksOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.dependencies.blocks(Handle, Name, Number, window(1, 30)))(
+             _.dependencies.attempt.blocks(Handle, Name, Number, window(1, 30))
+           )(p => assertEquals(p.items.size, 1))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             IssueBody,
+             "DELETE",
+             s"$base/blocks",
+             IssueDependencyApi.RemoveBlockOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.dependencies.removeBlock(Handle, Name, Number, Other))(
+             _.dependencies.attempt.removeBlock(Handle, Name, Number, Other)
+           )(i => assertEquals(i.number, Number))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             s"[$IssueBody]",
+             "GET",
+             s"$base/dependencies",
+             IssueDependencyApi.ListDependenciesOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.dependencies.dependencies(Handle, Name, Number, window(1, 30)))(
+             _.dependencies.attempt.dependencies(Handle, Name, Number, window(1, 30))
+           )(p => assertEquals(p.items.size, 1))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             IssueBody,
+             "DELETE",
+             s"$base/dependencies",
+             IssueDependencyApi.RemoveDependencyOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.dependencies.removeDependency(Handle, Name, Number, Other))(
+             _.dependencies.attempt.removeDependency(Handle, Name, Number, Other)
+           )(i => assertEquals(i.number, Number))
+    yield ()
 
   private def operation[A](result: Either[CodebergError, A]): String =
     result match

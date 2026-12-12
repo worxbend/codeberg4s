@@ -16,19 +16,23 @@ private[codeberg4s] object NestedMembers:
 
   /** Checks object-array fields in declaration order and stops at the first malformed member. */
   def objectArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
-    forEachField(names)(objectArray(fields, at, _))
+    kindArrays(fields, at, names, "an object", isObject)
 
   /** Checks string-array fields in declaration order and stops at the first malformed member. */
   def stringArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
-    forEachField(names)(strings(fields, at, _))
+    kindArrays(fields, at, names, "a string", isString)
 
-  private def forEachField(
-      names: Seq[String]
-  )(check: String => Either[DecodeFailure, Unit]): Either[DecodeFailure, Unit] =
+  private def kindArrays(
+      fields: JsonFields,
+      at: JsonPath,
+      names: Seq[String],
+      expected: String,
+      accepts: JsonValue => Boolean,
+  ): Either[DecodeFailure, Unit] =
     @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
       if index >= names.size then RightUnit
       else
-        check(names(index)) match
+        kindArray(fields, at, names(index), expected, accepts) match
           case Left(failure) => Left(failure)
           case Right(_)      => loop(index + 1)
     loop(0)
@@ -46,16 +50,32 @@ private[codeberg4s] object NestedMembers:
     case _                => false
 
   def objectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "an object")(isObject)
+    kindArray(fields, at, name, "an object", isObject)
 
   /** For arrays where the server writes `null` for an entry that does not exist. */
   def nullableObjectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "an object or null")(isObjectOrNull)
+    kindArray(fields, at, name, "an object or null", isObjectOrNull)
 
   def objects(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
-    forEachElement(fields, at, name):
-      case obj: JsonValue.Obj => child(obj.cachedFields, JsonPath.Root)
-      case other              => Left(DecodeFailure(JsonPath.Root, s"expected an object but found ${other.kind}"))
+    checkObjects(fields.values(name), at, name, child, 0)
+
+  @tailrec
+  private def checkObjects(
+      values: Vector[JsonValue],
+      at: JsonPath,
+      name: String,
+      child: Check,
+      index: Int,
+  ): Either[DecodeFailure, Unit] =
+    if index >= values.size then RightUnit
+    else
+      values(index) match
+        case obj: JsonValue.Obj =>
+          child(obj.cachedFields, JsonPath.Root) match
+            case Right(_)      => checkObjects(values, at, name, child, index + 1)
+            case Left(failure) => Left(failure.copy(path = at.field(name).index(index).rebase(failure.path)))
+        case other              =>
+          mismatch(at, name, index, "an object", other)
 
   def nested(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
     fields.nested(name) match
@@ -66,7 +86,7 @@ private[codeberg4s] object NestedMembers:
       case None               => RightUnit
 
   def strings(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "a string")(isString)
+    kindArray(fields, at, name, "a string", isString)
 
   /** The same kind rule applies to every actual member, but never to an absent or wrong-kind container. */
   private def kindArray(
@@ -74,23 +94,30 @@ private[codeberg4s] object NestedMembers:
       at: JsonPath,
       name: String,
       expected: String,
-  )(accepts: JsonValue => Boolean): Either[DecodeFailure, Unit] =
-    forEachElement(fields, at, name): value =>
-      if accepts(value) then RightUnit
-      else Left(DecodeFailure(JsonPath.Root, s"expected $expected but found ${value.kind}"))
+      accepts: JsonValue => Boolean,
+  ): Either[DecodeFailure, Unit] =
+    checkKind(fields.values(name), at, name, expected, accepts, 0)
 
-  private def forEachElement(
-      fields: JsonFields,
+  @tailrec
+  private def checkKind(
+      values: Vector[JsonValue],
       at: JsonPath,
       name: String,
-  )(checkElement: JsonValue => Either[DecodeFailure, Unit]): Either[DecodeFailure, Unit] =
-    val values = fields.values(name)
-    if values.isEmpty then RightUnit
+      expected: String,
+      accepts: JsonValue => Boolean,
+      index: Int,
+  ): Either[DecodeFailure, Unit] =
+    if index >= values.size then RightUnit
     else
-      @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
-        if index >= values.size then RightUnit
-        else
-          checkElement(values(index)) match
-            case Right(_)      => loop(index + 1)
-            case Left(failure) => Left(failure.copy(path = at.field(name).index(index).rebase(failure.path)))
-      loop(0)
+      val value = values(index)
+      if accepts(value) then checkKind(values, at, name, expected, accepts, index + 1)
+      else mismatch(at, name, index, expected, value)
+
+  private def mismatch(
+      at: JsonPath,
+      name: String,
+      index: Int,
+      expected: String,
+      found: JsonValue,
+  ): Either[DecodeFailure, Unit] =
+    Left(DecodeFailure(at.field(name).index(index), s"expected $expected but found ${found.kind}"))

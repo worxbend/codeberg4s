@@ -177,7 +177,7 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
     *
     * '''Never retried''', unlike [[setSecret]]. The request names a reusable name, so a retry after a lost success can
     * delete a same-named secret recreated in between; the organisation and user scopes decide the same way, for the
-    * reason [[ActionRetries.deleteByName]] gives.
+    * reason `ActionRetries.deleteByName` gives.
     *
     * '''Failures.''' The group contract above.
     */
@@ -256,7 +256,7 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
 
   /** Deletes a variable — `DELETE /repos/{owner}/{repo}/actions/variables/{variablename}`.
     *
-    * '''Never retried''', for the reason [[ActionRetries.deleteByName]] gives: the request names a reusable name, so a
+    * '''Never retried''', for the reason `ActionRetries.deleteByName` gives: the request names a reusable name, so a
     * retry after a lost success can delete a same-named variable recreated in between.
     *
     * '''Failures.''' The group contract above.

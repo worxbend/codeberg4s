@@ -221,3 +221,19 @@ final class JsonFieldsSuite extends FunSuite:
       )).firstDuplicate,
       2,
     )
+
+  test("firstDuplicatePrefix finds the first repeated key index or -1 when distinct"):
+    assertEquals(JsonFields.firstDuplicatePrefix(Vector.empty), -1)
+    assertEquals(JsonFields.firstDuplicatePrefix(Vector("a" -> JsonValue.Null)), -1)
+    val distinct8 = (0 until 8).map(i => s"k$i" -> JsonValue.Int64(i.toLong)).toVector
+    assertEquals(JsonFields.firstDuplicatePrefix(distinct8), -1)
+    assertEquals(
+      JsonFields.firstDuplicatePrefix(Vector("a" -> JsonValue.Null, "a" -> JsonValue.Int64(1L))),
+      1,
+    )
+    assertEquals(
+      JsonFields.firstDuplicatePrefix(
+        Vector("a" -> JsonValue.Null, "b" -> JsonValue.Null, "a" -> JsonValue.Null, "b" -> JsonValue.Null)
+      ),
+      2,
+    )

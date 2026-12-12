@@ -1,8 +1,11 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.issues.*
 import com.worxbend.codeberg4s.issues.wire.*
+import com.worxbend.codeberg4s.organizations.*
+import com.worxbend.codeberg4s.organizations.wire.*
 import com.worxbend.codeberg4s.pulls.*
 import com.worxbend.codeberg4s.pulls.wire.*
 import com.worxbend.codeberg4s.repositories.BranchName
@@ -20,6 +23,16 @@ import com.worxbend.codeberg4s.repositories.hooks.*
 import com.worxbend.codeberg4s.repositories.hooks.wire.*
 import com.worxbend.codeberg4s.repositories.publishing.*
 import com.worxbend.codeberg4s.repositories.publishing.wire.*
+import com.worxbend.codeberg4s.users.account.wire.*
+import com.worxbend.codeberg4s.users.account.{CreateRepository as UserCreateRepository, *}
+import com.worxbend.codeberg4s.users.social.*
+import com.worxbend.codeberg4s.users.social.wire.{
+  CreateAccessTokenOptionDto,
+  CreateGpgKeyOptionDto,
+  CreateKeyOptionDto as UserCreateKeyOptionDto,
+  RemoteFollowOptionDto,
+  VerifyGpgKeyOptionDto
+}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -33,7 +46,13 @@ import org.scalacheck.Prop.forAll
   */
 final class OptionRenderersProps extends PropertyBase:
 
+  private val sampleOwner: Owner            = Owner.from("worxbend").getOrElse(sys.error("valid owner"))
   private val sampleRepo: RepoName          = RepoName.from("codeberg4s").getOrElse(sys.error("valid repo"))
+  private val sampleOrg: OrgName            = OrgName.from("forgejo").getOrElse(sys.error("valid org"))
+  private val sampleTeam: TeamName          = TeamName.from("maintainers").getOrElse(sys.error("valid team"))
+  private val sampleWikiPage: WikiPageName  = WikiPageName.from("Home").getOrElse(sys.error("valid wiki page"))
+  private val sampleGpgToken: GpgKeyToken   = GpgKeyToken.from("d3adb33f").getOrElse(sys.error("valid gpg token"))
+  private val sampleOpenPgp: OpenPgpKeyId   = OpenPgpKeyId.from("3AA5C34371567BD2").getOrElse(sys.error("valid key id"))
   private val sampleBranch: BranchName      = BranchName.from("main").getOrElse(sys.error("valid branch"))
   private val sampleTag: TagName            = TagName.from("v1.0.0").getOrElse(sys.error("valid tag"))
   private val sampleRule: BranchRuleName    = BranchRuleName.from("main").getOrElse(sys.error("valid rule"))
@@ -194,4 +213,147 @@ final class OptionRenderersProps extends PropertyBase:
       assertStringFields(NoteOptionsDto.render(freeText), "message" -> freeText) &&
       assertStringFields(DiffPatchOptionsDto.render(diffPatch), "content" -> freeText, "message" -> freeText) &&
       assertStringFields(PushMirrorOptionDto.render(pushMirror), "interval" -> freeText, "branch_filter" -> freeText)
+    }
+
+  property("organization and user option renderers produce valid JSON and preserve escaped text".tag(Property)):
+    forAll(safeTitle, nonBlankBody, PropertyBase.escapingText) { (titleText, requiredText, freeText) =>
+      val createOrg  = CreateOrganization
+        .named(sampleOrg)
+        .displayedAs(freeText)
+        .describedAs(freeText)
+        .contactableAt(freeText)
+        .linkingTo(freeText)
+        .locatedAt(freeText)
+      val editOrg    = EditOrganization.Empty
+        .displayedAs(freeText)
+        .describedAs(freeText)
+        .contactableAt(freeText)
+        .linkingTo(freeText)
+        .locatedAt(freeText)
+      val createTeam = CreateTeam.named(sampleTeam).describedAs(freeText)
+      val editTeam   = EditTeam.named(sampleTeam).describedAs(freeText)
+      val appDef = OAuth2ApplicationDefinition.named(titleText).getOrElse(sys.error("valid app")).redirectingTo(freeText)
+      val settings  = UpdateUserSettings.Empty
+        .named(freeText)
+        .linkingTo(freeText)
+        .locatedIn(freeText)
+        .describedAs(freeText)
+        .withPronouns(freeText)
+        .inLanguage(freeText)
+        .themed(freeText)
+        .viewingDiffsAs(freeText)
+      val userRepo  = UserCreateRepository
+        .named(sampleRepo)
+        .describedAs(freeText)
+        .withReadme(freeText)
+      val sshKey    = CreateSshKey.of(titleText, titleText).getOrElse(sys.error("valid ssh key"))
+      val sig       = ArmoredSignature.from(requiredText).getOrElse(sys.error("non-empty signature"))
+      val gpgKey    = CreateGpgKey.of(requiredText).getOrElse(sys.error("non-empty gpg key")).provingPossession(sig)
+      val verifyGpg = sampleGpgToken.signedWith(sampleOpenPgp, sig)
+      val tokenName = titleText.replace('/', '_')
+      val tokenCmd  = CreateAccessToken.named(tokenName).getOrElse(sys.error("valid token name"))
+      val followCmd = RemoteFollowTarget.from(titleText).getOrElse(sys.error("valid follow target"))
+
+      assertStringFields(
+        OrganizationOptionDto.renderCreate(createOrg),
+        "username"    -> sampleOrg.value,
+        "full_name"   -> freeText,
+        "description" -> freeText,
+        "email"       -> freeText,
+        "website"     -> freeText,
+        "location"    -> freeText,
+      ) &&
+      assertStringFields(
+        OrganizationOptionDto.renderEdit(editOrg),
+        "full_name"   -> freeText,
+        "description" -> freeText,
+        "email"       -> freeText,
+        "website"     -> freeText,
+        "location"    -> freeText,
+      ) &&
+      assertStringFields(TeamOptionDto.renderCreate(createTeam), "description" -> freeText) &&
+      assertStringFields(TeamOptionDto.renderEdit(editTeam), "description" -> freeText) &&
+      assertStringFields(AccountOptionDto.renderApplication(appDef), "name" -> appDef.name) &&
+      assertStringFields(
+        AccountOptionDto.renderSettings(settings),
+        "full_name"       -> freeText,
+        "website"         -> freeText,
+        "location"        -> freeText,
+        "description"     -> freeText,
+        "pronouns"        -> freeText,
+        "language"        -> freeText,
+        "theme"           -> freeText,
+        "diff_view_style" -> freeText,
+      ) &&
+      assertStringFields(
+        AccountOptionDto.renderRepository(userRepo),
+        "description" -> freeText,
+        "readme"      -> freeText,
+      ) &&
+      assertStringFields(UserCreateKeyOptionDto.render(sshKey), "title" -> sshKey.title, "key" -> sshKey.key) &&
+      assertStringFields(
+        CreateGpgKeyOptionDto.render(gpgKey),
+        "armored_public_key" -> requiredText,
+        "armored_signature"  -> requiredText,
+      ) &&
+      assertStringFields(
+        VerifyGpgKeyOptionDto.render(verifyGpg),
+        "key_id"            -> sampleOpenPgp.value,
+        "armored_signature" -> requiredText,
+      ) &&
+      assertStringFields(CreateAccessTokenOptionDto.render(tokenCmd), "name" -> tokenCmd.name.value) &&
+      assertStringFields(RemoteFollowOptionDto.render(followCmd), "target" -> followCmd.value)
+    }
+
+  property("misc repository option renderers produce valid JSON and preserve escaped text".tag(Property)):
+    forAll(safeTitle, nonBlankBody, PropertyBase.escapingText) { (titleText, requiredText, freeText) =>
+      val createWiki = CreateWikiPage.ofText(sampleWikiPage, freeText).withMessage(freeText)
+      val editWiki   = EditWikiPage.ofText(freeText).withMessage(freeText)
+      val editAsset  = EditAsset.Empty.renamedTo(freeText).pointingAt(freeText)
+      val genRepo    = GenerateRepository.of(sampleOwner, sampleRepo).describedAs(freeText)
+      val createFork = CreateFork.Empty.named(sampleRepo).into(sampleOwner)
+      val cred       = RemoteCredential.from(requiredText).getOrElse(sys.error("non-empty credential"))
+      val migrate    = MigrateRepository
+        .from(requiredText, sampleRepo)
+        .describedAs(freeText)
+        .authenticatedAs(freeText, cred)
+        .every(freeText)
+        .withLfsFrom(freeText)
+      val createFile = CreateFile.of(FileBytes.ofText(freeText)).committing(CommitOptions.Default.describedAs(freeText))
+      val secretVal  = SecretValue.from(requiredText).getOrElse(sys.error("non-empty secret"))
+      val regRunner  = RegisterRunner.named(titleText).getOrElse(sys.error("valid runner")).describedAs(freeText)
+      val dispatch   = DispatchWorkflow.on(titleText).getOrElse(sys.error("valid ref")).withInput("k", freeText)
+      val deployKey  = CreateDeployKey.of(titleText, titleText).getOrElse(sys.error("valid deploy key"))
+
+      assertStringFields(WikiPageOptionsDto.renderCreate(createWiki), "message" -> freeText) &&
+      assertStringFields(WikiPageOptionsDto.renderEdit(editWiki), "message" -> freeText) &&
+      assertStringFields(
+        EditAttachmentOptionsDto.render(editAsset),
+        "name"                 -> freeText,
+        "browser_download_url" -> freeText,
+      ) &&
+      assertStringFields(GenerateRepoOptionDto.render(genRepo), "description" -> freeText) &&
+      assertStringFields(
+        CreateForkOptionDto.render(createFork),
+        "name"         -> sampleRepo.value,
+        "organization" -> sampleOwner.value,
+      ) &&
+      assertStringFields(
+        MigrateRepoOptionsDto.render(migrate),
+        "clone_addr"      -> requiredText,
+        "description"     -> freeText,
+        "auth_username"   -> freeText,
+        "auth_password"   -> requiredText,
+        "mirror_interval" -> freeText,
+        "lfs_endpoint"    -> freeText,
+      ) &&
+      assertStringFields(FileOptionsDto.renderCreate(createFile), "message" -> freeText) &&
+      assertStringFields(SecretOptionDto.render(secretVal), "data" -> requiredText) &&
+      assertStringFields(
+        RegisterRunnerOptionDto.render(regRunner),
+        "name"        -> regRunner.name,
+        "description" -> freeText,
+      ) &&
+      assertStringFields(DispatchWorkflowOptionDto.render(dispatch), "ref" -> dispatch.ref) &&
+      assertStringFields(CreateKeyOptionDto.render(deployKey), "title" -> deployKey.title, "key" -> deployKey.key)
     }

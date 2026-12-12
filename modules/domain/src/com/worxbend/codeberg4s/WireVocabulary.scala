@@ -139,10 +139,8 @@ object WireVocabulary:
     (char >= 'a' && char <= 'f') ||
     (char >= 'A' && char <= 'F')
 
-  private def asciiLowerChar(char: Char): Char =
-    if char >= 'A' && char <= 'Z' then (char + ('a' - 'A')).toChar else char
-
-  private def asciiEqualsIgnoreCase(left: String, right: String): Boolean =
+  /** Whether `left` and `right` have equal length and match when ASCII letters `A`-`Z` are folded to `a`-`z`. */
+  private[codeberg4s] def asciiEqualsIgnoreCase(left: String, right: String): Boolean =
     val length = left.length
     if right.length < length || right.length > length then false
     else
@@ -154,3 +152,6 @@ object WireVocabulary:
           if lc < rc || lc > rc then false
           else loop(at + 1)
       loop(0)
+
+  private def asciiLowerChar(char: Char): Char =
+    if char >= 'A' && char <= 'Z' then (char + ('a' - 'A')).toChar else char

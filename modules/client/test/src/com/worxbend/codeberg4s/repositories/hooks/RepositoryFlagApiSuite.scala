@@ -109,5 +109,41 @@ final class RepositoryFlagApiSuite extends FunSuite with HookStubs:
         assertRailsAgree(raised, typed)
         assertEquals(operationOf(typed), RepositoryFlagApi.AddOperation)
 
+  test("flags.attempt mirrors forward remaining operations and match Future rail failures"):
+    for
+      _ <- verifyAttemptParity(
+             RepositoryFlagApi.apply,
+             204,
+             "",
+             "PUT",
+             s"$Repository/flags",
+             RepositoryFlagApi.ReplaceAllOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.replaceAll(Handle, Name, Vector(Featured)))(_.attempt.replaceAll(Handle, Name, Vector(Featured)))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             RepositoryFlagApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Repository/flags",
+             RepositoryFlagApi.DeleteAllOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.deleteAll(Handle, Name))(_.attempt.deleteAll(Handle, Name))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             RepositoryFlagApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Repository/flags/featured",
+             RepositoryFlagApi.DeleteOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.delete(Handle, Name, Featured))(_.attempt.delete(Handle, Name, Featured))(u => assertEquals(u, ()))
+    yield ()
+
   private def onApi[A](backend: Backend[Future])(use: RepositoryFlagApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryFlagApi(pipeline)))

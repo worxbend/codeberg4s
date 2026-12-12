@@ -73,7 +73,7 @@ unset unit_modules covered_modules production_src module
 #
 # `scripts/cpd.sh` finds real duplication in real code: element-wise DTO
 # conversion, the page/limit query pair, path-segment validation — the helpers
-# docs/LEDGER.md § "Helpers awaiting promotion" already names and owns. The
+# docs/LEDGER.md § "Promoted helpers" already names and owns. The
 # honest options were to leave --with-slow permanently red, which trains
 # everyone to ignore it, or to record what the debt is today and fail on any
 # increase. This is the second.
@@ -380,13 +380,13 @@ executed=$(sum_executed "$test_log")
 # grow towards. It sat at 100 against a suite thirty-six times that size, which
 # would have let four of the five modules vanish unnoticed.
 #
-# MEASURED, NOT RECALLED: the routine gate executed 3646 tests on 2026-09-29
-# (domain 1183, core 193, codec 1242, transport 45, client 992 — the per-module
-# figures from the JUnit reports below, which count the 9 ignored as well).
-# 3000 leaves room for suites to be merged or trimmed and none for a module to
+# MEASURED, NOT RECALLED: the routine gate executed 5913 tests on 2026-12-13
+# (domain 1458, core 506, codec 2141, transport 366, client 1461 — the per-module
+# figures from the JUnit reports below, which count the 19 ignored as well).
+# 5400 leaves room for suites to be merged or trimmed and none for a module to
 # drop out. To remeasure, read the "tests executed" line of a green run and the
 # per-module lines under it, then move both this number and this comment.
-readonly UNIT_TEST_FLOOR=3000
+readonly UNIT_TEST_FLOOR=5400
 if [[ "$executed" -lt "$UNIT_TEST_FLOOR" ]]; then
   fail "only $executed tests executed, floor is $UNIT_TEST_FLOOR — the suite is not actually running"
 fi
@@ -701,7 +701,7 @@ if $with_slow; then
   elif [[ "$cpd_groups" -gt 0 ]]; then
     printf '\033[33m  %s known duplication group(s) — tracked debt, not a clean result.\033[0m\n' \
       "$cpd_groups"
-    printf '  docs/LEDGER.md § "Helpers awaiting promotion" names the ones with owners.\n'
+    printf '  docs/LEDGER.md § "Promoted helpers" names the promoted helpers and remaining exceptions.\n'
     printf '  Run scripts/cpd.sh --report to see them all.\n'
   fi
 

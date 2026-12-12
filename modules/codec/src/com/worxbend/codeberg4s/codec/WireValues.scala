@@ -70,6 +70,10 @@ private[codeberg4s] object WireValues:
   def appendWhole(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Long]): Unit =
     appendValue(builder, key, value)(whole)
 
+  /** Appends `key -> WireValues.strings(values)` to `builder` when `values` is present. */
+  def appendStrings(builder: VectorBuilder[(String, JsonValue)], key: String, values: Option[Vector[String]]): Unit =
+    appendStringsOf(builder, key, values)(identity)
+
   /** Appends `key -> WireValues.stringsOf(values)(extract)` to `builder` when `values` is present. */
   def appendStringsOf[A](builder: VectorBuilder[(String, JsonValue)], key: String, values: Option[Vector[A]])(
       extract: A => String

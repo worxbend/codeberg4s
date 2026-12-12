@@ -104,14 +104,38 @@ final case class RepositorySearchQuery private[codeberg4s] (
   /** States explicitly whether private repositories the credentials may see are included. */
   def withPrivate(included: Boolean): RepositorySearchQuery = copy(includePrivate = Some(included))
 
+  /** Explicitly includes private repositories the credentials may see. */
+  def includingPrivate: RepositorySearchQuery = withPrivate(true)
+
+  /** Excludes private repositories even when the credentials could see them. */
+  def excludingPrivate: RepositorySearchQuery = withPrivate(false)
+
   /** Restricts the search to private repositories, or to public ones; see [[onlyPrivate]]. */
   def restrictedToPrivate(only: Boolean): RepositorySearchQuery = copy(onlyPrivate = Some(only))
+
+  /** Restricts the search to private repositories only. */
+  def privateOnly: RepositorySearchQuery = restrictedToPrivate(true)
+
+  /** Restricts the search to public repositories only. */
+  def publicOnly: RepositorySearchQuery = restrictedToPrivate(false)
 
   /** Restricts the search to template repositories, or to non-templates; see [[onlyTemplate]]. */
   def restrictedToTemplates(only: Boolean): RepositorySearchQuery = copy(onlyTemplate = Some(only))
 
+  /** Restricts the search to template repositories only. */
+  def templatesOnly: RepositorySearchQuery = restrictedToTemplates(true)
+
+  /** Restricts the search to non-template repositories only. */
+  def nonTemplatesOnly: RepositorySearchQuery = restrictedToTemplates(false)
+
   /** Restricts the search to archived repositories, or to live ones; see [[onlyArchived]]. */
   def restrictedToArchived(only: Boolean): RepositorySearchQuery = copy(onlyArchived = Some(only))
+
+  /** Restricts the search to archived repositories only. */
+  def archivedOnly: RepositorySearchQuery = restrictedToArchived(true)
+
+  /** Restricts the search to live (non-archived) repositories only. */
+  def liveOnly: RepositorySearchQuery = restrictedToArchived(false)
 
   /** Restricts the search to one kind of repository; see [[RepositorySearchMode]]. */
   def onlyOf(kind: RepositorySearchMode): RepositorySearchQuery = copy(mode = Some(kind))

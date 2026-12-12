@@ -56,6 +56,21 @@ enum HookType:
 
 object HookType:
 
+  // Indexed by HookType.ordinal for the 11 named cases; Other(name) sits after them and is matched explicitly.
+  private[hooks] val WireValues: IArray[String] = IArray(
+    "forgejo",
+    "gitea",
+    "gogs",
+    "slack",
+    "discord",
+    "dingtalk",
+    "msteams",
+    "telegram",
+    "feishu",
+    "wechatwork",
+    "packagist",
+  )
+
   private val parseWire: String => HookType =
     WireVocabulary.openParser(
       Vector(Forgejo, Gitea, Gogs, Slack, Discord, Dingtalk, MsTeams, Telegram, Feishu, WeChatWork, Packagist)
@@ -76,18 +91,8 @@ object HookType:
     /** The wire spelling, which is what a create request sends and what a response carries. */
     def wireValue: String =
       hookType match
-        case Forgejo     => "forgejo"
-        case Gitea       => "gitea"
-        case Gogs        => "gogs"
-        case Slack       => "slack"
-        case Discord     => "discord"
-        case Dingtalk    => "dingtalk"
-        case MsTeams     => "msteams"
-        case Telegram    => "telegram"
-        case Feishu      => "feishu"
-        case WeChatWork  => "wechatwork"
-        case Packagist   => "packagist"
         case Other(name) => name
+        case known       => WireValues(known.ordinal)
 
 /** How a webhook's payload is encoded — the `content_type` entry of a hook's config.
   *

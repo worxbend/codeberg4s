@@ -52,6 +52,21 @@ final class HookEnumSuite extends FunSuite:
     "packagist",
   )
 
+  /** The eleven named hook type spellings in enum declaration order. */
+  private val TypeDeclarationSpellings: Vector[String] = Vector(
+    "forgejo",
+    "gitea",
+    "gogs",
+    "slack",
+    "discord",
+    "dingtalk",
+    "msteams",
+    "telegram",
+    "feishu",
+    "wechatwork",
+    "packagist",
+  )
+
   test("every documented event spelling parses to a named case and renders back unchanged"):
     EventSpellings.foreach: spelling =>
       val parsed = HookEvent.parse(spelling)
@@ -61,6 +76,14 @@ final class HookEnumSuite extends FunSuite:
 
   test("every named event case renders one of the documented spellings, and they line up one for one"):
     assertEquals(HookEnumSuite.NamedEvents.map(_.wireValue), EventSpellings)
+
+  test("HookEvent WireValues aligns with named event ordinals and Other sits after them"):
+    assertEquals(HookEvent.WireValues.length, HookEnumSuite.NamedEvents.length)
+    assertEquals(HookEvent.Other("custom").ordinal, HookEvent.WireValues.length)
+    HookEnumSuite.NamedEvents.zipWithIndex.foreach: (event, index) =>
+      assertEquals(event.ordinal, index)
+      assertEquals(event.wireValue, EventSpellings(index))
+      assertEquals(HookEvent.parse(event.wireValue), event)
 
   test("an event name this library does not know survives as Other, rather than being dropped"):
     assertEquals(HookEvent.parse("action_run_failure"), HookEvent.Other("action_run_failure"))
@@ -85,6 +108,15 @@ final class HookEnumSuite extends FunSuite:
 
   test("every named hook type case is one the spec enumerates, and they line up one for one"):
     assertEquals(HookEnumSuite.NamedTypes.map(_.wireValue).sorted, TypeSpellings.sorted)
+
+  test("HookType WireValues aligns with named hook type ordinals and Other sits after them"):
+    assertEquals(HookType.WireValues.length, HookEnumSuite.NamedTypes.length)
+    assertEquals(HookType.Other("custom").ordinal, HookType.WireValues.length)
+    assertEquals(HookEnumSuite.NamedTypes.map(_.wireValue), TypeDeclarationSpellings)
+    HookEnumSuite.NamedTypes.zipWithIndex.foreach: (hookType, index) =>
+      assertEquals(hookType.ordinal, index)
+      assertEquals(hookType.wireValue, TypeDeclarationSpellings(index))
+      assertEquals(HookType.parse(hookType.wireValue), hookType)
 
   test("a hook type outside the spec's enum survives as Other, because a response is not constrained by it"):
     assertEquals(HookType.parse("matrix"), HookType.Other("matrix"))

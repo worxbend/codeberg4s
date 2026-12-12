@@ -327,7 +327,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.config.attempt
         .registerRunner(Handle, Name, orFail(RegisterRunner.named("build-box-3")))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a registration response that does not decode reports no part of the credential"):
     val truncated = RepositoryActionApiSuite.RegisteredBody.dropRight(1)
@@ -454,7 +454,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.config.attempt
         .deleteSecret(Handle, Name, Secret)
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the DELETE was retried"))
 
   // --- variables ------------------------------------------------------------
 
@@ -537,7 +537,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.config.attempt
         .deleteVariable(Handle, Name, Variable)
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the DELETE was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the DELETE was retried"))
 
   // --- workflows ------------------------------------------------------------
 
@@ -580,7 +580,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .dispatchWorkflow(Handle, Name, Workflow, orFail(DispatchWorkflow.on("main")))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   // --- failures -------------------------------------------------------------
 

@@ -6,7 +6,9 @@ import com.worxbend.codeberg4s.CodebergConfig
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
+import com.worxbend.codeberg4s.RepositoryRequests
 import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.issues.IssueRequests
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
@@ -218,6 +220,105 @@ final class RepositoryApiSuite extends FunSuite with ClientSuiteHarness:
     onStub(responding(404, RepositoryApiSuite.NotFoundBody, Nil)): client =>
       client.repos.attempt.commits(Handle, Name, FirstPage).map: result =>
         assertEquals(operationOf(result), RepositoryApi.ListCommitsOperation)
+
+  test("RepositoryRequests and IssueRequests expose the shared repository sub-collection prefixes"):
+    assertEquals(RepositoryRequests.branchesPath(Handle, Name), List("repos", "forgejo", "forgejo", "branches"))
+    assertEquals(RepositoryRequests.commitsPath(Handle, Name), List("repos", "forgejo", "forgejo", "commits"))
+    assertEquals(RepositoryRequests.contentsPath(Handle, Name), List("repos", "forgejo", "forgejo", "contents"))
+    assertEquals(IssueRequests.issuesPath(Handle, Name), List("repos", "forgejo", "forgejo", "issues"))
+
+  test("repos.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base   = "https://forge.example/api/v1/repos/forgejo/forgejo"
+    val branch = orFail(BranchName.from("forgejo"))
+    val path   = orFail(ContentPath.from("README.md"))
+    val ref    = orFail(RefName.from("refs/heads/main"))
+
+    for
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             s"[${RepositoryApiSuite.BranchBody}]",
+             "GET",
+             s"$base/branches",
+             RepositoryApi.ListBranchesOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.branches(Handle, Name, FirstPage))(_.attempt.branches(Handle, Name, FirstPage))(p =>
+             assertEquals(p.items.map(_.name.value), Vector("forgejo"))
+           )
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             RepositoryApiSuite.BranchBody,
+             "GET",
+             s"$base/branches/forgejo",
+             RepositoryApi.GetBranchOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.getBranch(Handle, Name, branch))(_.attempt.getBranch(Handle, Name, branch))(b =>
+             assertEquals(b.name.value, "forgejo")
+           )
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             RepositoryApiSuite.OneTag,
+             "GET",
+             s"$base/tags",
+             RepositoryApi.ListTagsOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.tags(Handle, Name, FirstPage))(_.attempt.tags(Handle, Name, FirstPage))(p =>
+             assertEquals(p.items.size, 1)
+           )
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             "[]",
+             "GET",
+             s"$base/commits",
+             RepositoryApi.ListCommitsOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.commits(Handle, Name, CommitQuery.Empty, FirstPage))(
+             _.attempt.commits(Handle, Name, CommitQuery.Empty, FirstPage)
+           )(p => assert(p.items.isEmpty))
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             s"[${RepositoryApiSuite.ReleaseBody}]",
+             "GET",
+             s"$base/releases",
+             RepositoryApi.ListReleasesOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.releases(Handle, Name, FirstPage))(_.attempt.releases(Handle, Name, FirstPage))(p =>
+             assertEquals(p.items.size, 1)
+           )
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             RepositoryApiSuite.FileBody,
+             "GET",
+             s"$base/contents/README.md",
+             RepositoryApi.GetContentsOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.getContents(Handle, Name, path, Some(ref)))(_.attempt.getContents(Handle, Name, path, Some(ref))):
+             case RepositoryContent.File(entry) => assertEquals(entry.meta.name, "README.md")
+             case other                         => fail(s"expected a file, got $other")
+      _ <- verifyAttemptParity(
+             RepositoryApi.apply,
+             200,
+             "[]",
+             "GET",
+             s"$base/forks",
+             RepositoryApi.ListForksOperation,
+             404,
+             RepositoryApiSuite.NotFoundBody,
+           )(_.forks(Handle, Name, FirstPage))(_.attempt.forks(Handle, Name, FirstPage))(p =>
+             assert(p.items.isEmpty)
+           )
+    yield ()
 
   // --- assertions -----------------------------------------------------------
 

@@ -77,3 +77,59 @@ final class JsonValueSuite extends FunSuite:
     assertEquals(JsonValue.Str("s").kind, "a string")
     assertEquals(arr.arrOpt, Some(Vector(JsonValue.Null, JsonValue.Str("x"), JsonValue.Decimal(BigDecimal("1.5")))))
     assertEquals(obj.arrOpt, None)
+
+  test("Json.render preserves order across consecutive scalars, empty containers, and nested containers"):
+    val doc = JsonValue.Obj(
+      "n"      -> JsonValue.Null,
+      "flag"   -> JsonValue.Bool(true),
+      "id"     -> JsonValue.Int64(42L),
+      "dec"    -> JsonValue.Decimal(BigDecimal("1.25")),
+      "text"   -> JsonValue.Str("hello"),
+      "emptyA" -> JsonValue.Arr(Vector.empty),
+      "emptyO" -> JsonValue.Obj(Vector.empty),
+      "arr"    -> JsonValue.Arr(
+        JsonValue.Int64(1L),
+        JsonValue.Str("a"),
+        JsonValue.Arr(Vector.empty),
+        JsonValue.Obj(Vector.empty),
+        JsonValue.Obj("inner" -> JsonValue.Bool(false), "num" -> JsonValue.Int64(9L)),
+        JsonValue.Arr(JsonValue.Int64(2L), JsonValue.Int64(3L)),
+        JsonValue.Null,
+      ),
+      "tail"   -> JsonValue.Int64(99L),
+    )
+
+    val rendered = Json.render(doc)
+    assertEquals(
+      rendered,
+      """{"n":null,"flag":true,"id":42,"dec":1.25,"text":"hello","emptyA":[],"emptyO":{},""" +
+        """"arr":[1,"a",[],{},{"inner":false,"num":9},[2,3],null],"tail":99}""",
+    )
+    assertEquals(Json.parse(rendered), Right(doc))
+
+  test("Json.render handles nesting deeper than MaxDepth without overflowing the stack"):
+    val depth    = JsonValue.MaxDepth + 200
+    val nested   = (0 until depth).foldLeft[JsonValue](JsonValue.Int64(7L))((acc, _) => JsonValue.Arr(Vector(acc)))
+    val rendered = Json.render(nested)
+    assert(rendered.startsWith("[".repeat(depth)))
+    assert(rendered.endsWith("7" + "]".repeat(depth)))
+
+  test("Decimal.longOpt handles zero, sub-unit values, and huge-scale decimals accurately"):
+    assertEquals(JsonValue.Decimal(BigDecimal("0.0")).longOpt, Some(0L))
+    assertEquals(JsonValue.Decimal(BigDecimal("0e100")).longOpt, Some(0L))
+    assertEquals(JsonValue.Decimal(BigDecimal("0.5")).longOpt, Some(0L))
+    assertEquals(JsonValue.Decimal(BigDecimal("-0.5")).longOpt, Some(0L))
+    assertEquals(JsonValue.Decimal(BigDecimal("12." + "0" * 25 + "1")).longOpt, Some(12L))
+    assertEquals(JsonValue.Decimal(BigDecimal("-12." + "0" * 25 + "1")).longOpt, Some(-12L))
+
+  test("readObject rejects repeated keys on narrow objects with duplicated field message"):
+    Vector(
+      """{"a":1,"a":2}""",
+      """{"k0":0,"k1":1,"k2":2,"k3":3,"k4":4,"k5":5,"k6":6,"k3":7}""",
+    ).foreach: raw =>
+      Json.parse(raw) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root)
+          assert(failure.message.contains("duplicated field"), failure.message)
+        case Right(value)  =>
+          fail(s"expected duplicate key failure for '$raw', got $value")

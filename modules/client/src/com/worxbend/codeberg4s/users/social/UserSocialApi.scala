@@ -10,7 +10,7 @@ import com.worxbend.codeberg4s.repositories.Repository
 import com.worxbend.codeberg4s.repositories.admin.RepositoryActivity
 import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.users.social.wire.{RemoteFollowOptionDto, SocialQueries}
-import com.worxbend.codeberg4s.users.{User, Username}
+import com.worxbend.codeberg4s.users.{User, UserRequests, Username}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
 
 import scala.concurrent.Future
@@ -548,7 +548,6 @@ object UserSocialApi:
     def heatmap(username: Username): Future[Either[CodebergError, Vector[HeatmapEntry]]] =
       exec.attempt(rail.heatmap(username))
 
-  private val UsersSegment: String         = "users"
   private val FollowingSegment: String     = "following"
   private val StarredSegment: String       = "starred"
   private val SubscriptionsSegment: String = "subscriptions"
@@ -569,7 +568,7 @@ object UserSocialApi:
     read(IsFollowingOperation, followingPath(username), Nil)
 
   private def followsRequest(username: Username, target: Username): CodebergRequest =
-    read(FollowsOperation, userPath(username) ++ List(FollowingSegment, target.value), Nil)
+    read(FollowsOperation, UserRequests.userPath(username, FollowingSegment, target.value), Nil)
 
   private def followRemoteRequest(target: RemoteFollowTarget): CodebergRequest =
     write(
@@ -583,7 +582,7 @@ object UserSocialApi:
     read(StarredOperation, AccountRequests.path(StarredSegment), PagingQuery.window(params))
 
   private def starredByRequest(username: Username, params: PageParams): CodebergRequest =
-    read(StarredByOperation, userPath(username) :+ StarredSegment, PagingQuery.window(params))
+    read(StarredByOperation, UserRequests.userPath(username, StarredSegment), PagingQuery.window(params))
 
   private def starRequest(owner: Owner, name: RepoName): CodebergRequest =
     bodiless(StarOperation, HttpMethod.Put, starredPath(owner, name))
@@ -598,7 +597,7 @@ object UserSocialApi:
     read(SubscriptionsOperation, AccountRequests.path(SubscriptionsSegment), PagingQuery.window(params))
 
   private def subscriptionsOfRequest(username: Username, params: PageParams): CodebergRequest =
-    read(SubscriptionsOfOperation, userPath(username) :+ SubscriptionsSegment, PagingQuery.window(params))
+    read(SubscriptionsOfOperation, UserRequests.userPath(username, SubscriptionsSegment), PagingQuery.window(params))
 
   private def blockRequest(username: Username): CodebergRequest =
     bodiless(BlockOperation, HttpMethod.Put, AccountRequests.path("block", username.value))
@@ -626,15 +625,12 @@ object UserSocialApi:
   ): CodebergRequest =
     read(
       ActivityFeedsOperation,
-      userPath(username) ++ List("activities", "feeds"),
+      UserRequests.userPath(username, "activities", "feeds"),
       SocialQueries.activityFeeds(query) ++ PagingQuery.window(params),
     )
 
   private def heatmapRequest(username: Username): CodebergRequest =
-    read(HeatmapOperation, userPath(username) :+ "heatmap", Nil)
-
-  private def userPath(username: Username): List[String] =
-    List(UsersSegment, username.value)
+    read(HeatmapOperation, UserRequests.userPath(username, "heatmap"), Nil)
 
   private def followingPath(username: Username): List[String] =
     AccountRequests.path(FollowingSegment, username.value)

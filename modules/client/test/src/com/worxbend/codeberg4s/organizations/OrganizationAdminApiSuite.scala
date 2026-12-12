@@ -50,7 +50,7 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.attempt
         .create(CreateOrganization.named(Org))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the create was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the create was repeated"))
 
   test("orgs.edit patches the organisation and never sends a name"):
     val backend = RecordingBackend(responding(200, OrganizationAdminApiSuite.OrgBody))
@@ -69,7 +69,7 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.attempt
         .edit(Org, EditOrganization.Empty.describedAs("we forge"))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the edit was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the edit was repeated"))
 
   test("orgs.delete sends a bodiless DELETE"):
     val backend = RecordingBackend(responding(204, ""))
@@ -86,7 +86,7 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
     val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
-      api.attempt.delete(Org).map(_ => assertEquals(attemptsOn(backend), 1, "the delete was repeated"))
+      api.attempt.delete(Org).map(outcome => assertAttemptNotRetried(backend, outcome, "the delete was repeated"))
 
   // --- rename ---------------------------------------------------------------
 
@@ -107,7 +107,7 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.attempt
         .rename(Org, orFail(OrgName.from("forgejo-forge")))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the rename was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the rename was repeated"))
 
   // --- avatar ---------------------------------------------------------------
 

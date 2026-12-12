@@ -207,6 +207,32 @@ final class UserKeyApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(responding(403, UserKeyApiSuite.ForbiddenBody)): api =>
       api.attempt.deleteKey(Ssh).map(outcome => assertEquals(operationOf(outcome), UserKeyApi.DeleteKeyOperation))
 
+  test("users.keys.attempt mirrors forward key and gpgKeysOf, and match Future rail failures"):
+    for
+      _ <- verifyAttemptParity(
+             UserKeyApi.apply,
+             200,
+             UserKeyApiSuite.PublicKeyBody,
+             "GET",
+             s"$Root/user/keys/12",
+             UserKeyApi.KeyOperation,
+             404,
+             UserKeyApiSuite.NotFoundBody,
+           )(_.key(Ssh))(_.attempt.key(Ssh))(k => assertEquals(k.id, 12L))
+      _ <- verifyAttemptParity(
+             UserKeyApi.apply,
+             200,
+             UserKeyApiSuite.GpgKeyListBody,
+             "GET",
+             s"$Root/users/earl-warren/gpg_keys",
+             UserKeyApi.GpgKeysOfOperation,
+             404,
+             UserKeyApiSuite.NotFoundBody,
+           )(_.gpgKeysOf(Handle, PageParams.First))(_.attempt.gpgKeysOf(Handle, PageParams.First))(p =>
+             assertEquals(p.items.map(_.id), Vector(Gpg))
+           )
+    yield ()
+
   // --- harness --------------------------------------------------------------
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */

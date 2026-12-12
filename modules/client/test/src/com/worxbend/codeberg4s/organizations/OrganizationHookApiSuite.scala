@@ -100,7 +100,7 @@ final class OrganizationHookApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.hooks.attempt
         .create(Org, CreateHook.to(HookType.Forgejo, "https://ci.example/forgejo", HookContentType.Json))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the hook create was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the hook create was repeated"))
 
   test(
     "orgs.hooks.edit is never retried, because a partial PATCH re-applied after a lost success can overwrite a change"
@@ -186,6 +186,18 @@ final class OrganizationHookApiSuite extends FunSuite with OrganizationStubs:
           assert(!error.describe.contains("sekrit"), s"the credential reached the description: ${error.describe}")
         case other                                                        =>
           fail(s"expected a decoding failure, got $other")
+
+  test("orgs.hooks.attempt.delete forwards DELETE and matches Future rail failures"):
+    verifyAttemptParity(
+      OrganizationApi.apply,
+      204,
+      "",
+      "DELETE",
+      "https://forge.example/api/v1/orgs/forgejo/hooks/7",
+      OrganizationHookApi.DeleteOperation,
+      404,
+      OrganizationStubs.NotFoundBody,
+    )(_.hooks.delete(Org, Hook))(_.hooks.attempt.delete(Org, Hook))(u => assertEquals(u, ()))
 
 /** The response bodies this suite stubs. Derived from the spec's `Hook` definition; no capture of a hook exists. */
 object OrganizationHookApiSuite:

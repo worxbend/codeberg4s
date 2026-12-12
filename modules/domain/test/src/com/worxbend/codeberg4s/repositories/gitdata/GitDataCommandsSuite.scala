@@ -33,6 +33,19 @@ final class GitDataCommandsSuite extends FunSuite:
   test("verification is settable on its own"):
     assertEquals(CommitInclude.Default.withVerification(false).verification, Some(false))
 
+  test("the zero-argument commit-include builders set their own part and leave the others alone"):
+    val all = CommitInclude(Some(false), Some(false), Some(false))
+
+    assertEquals(all.withStatIncluded, all.copy(stat = Some(true)))
+    assertEquals(all.withStatIncluded.withoutStat, all.copy(stat = Some(false)))
+    assertEquals(all.withVerificationIncluded, all.copy(verification = Some(true)))
+    assertEquals(all.withVerificationIncluded.withoutVerification, all.copy(verification = Some(false)))
+    assertEquals(all.withFilesIncluded, all.copy(files = Some(true)))
+    assertEquals(all.withFilesIncluded.withoutFiles, all.copy(files = Some(false)))
+    assertEquals(CommitInclude.Default.withoutStat, CommitInclude(Some(false), None, None))
+    assertEquals(CommitInclude.Default.withVerificationIncluded, CommitInclude(None, Some(true), None))
+    assertEquals(CommitInclude.Default.withoutFiles, CommitInclude(None, None, Some(false)))
+
   test("an empty status query filters nothing"):
     assertEquals(CommitStatusQuery.Empty, CommitStatusQuery(None, None))
 

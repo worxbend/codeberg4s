@@ -68,6 +68,63 @@ final class BranchProtectionSettingsSuite extends FunSuite:
     assertEquals(settings.unprotectingFiles("docs/**"), settings.copy(unprotectedFilePatterns = Some("docs/**")))
     assertEquals(settings.applyingToAdmins(true), settings.copy(applyToAdmins = Some(true)))
 
+  test("every zero-argument branch protection builder sets its own field and leaves all twenty-two others alone"):
+    val disabled = populated
+
+    assertEquals(disabled.allowingPush, disabled.copy(enablePush = Some(true)))
+    assertEquals(disabled.allowingPush.forbiddingPush, disabled.copy(enablePush = Some(false)))
+    assertEquals(disabled.enablingPushWhitelist, disabled.copy(enablePushWhitelist = Some(true)))
+    assertEquals(disabled.enablingPushWhitelist.disablingPushWhitelist, disabled.copy(enablePushWhitelist = Some(false)))
+    assertEquals(disabled.allowingPushWhitelistDeployKeys, disabled.copy(pushWhitelistDeployKeys = Some(true)))
+    assertEquals(
+      disabled.allowingPushWhitelistDeployKeys.forbiddingPushWhitelistDeployKeys,
+      disabled.copy(pushWhitelistDeployKeys = Some(false)),
+    )
+    assertEquals(disabled.enablingMergeWhitelist, disabled.copy(enableMergeWhitelist = Some(true)))
+    assertEquals(
+      disabled.enablingMergeWhitelist.disablingMergeWhitelist,
+      disabled.copy(enableMergeWhitelist = Some(false)),
+    )
+    assertEquals(disabled.enablingStatusCheck, disabled.copy(enableStatusCheck = Some(true)))
+    assertEquals(disabled.enablingStatusCheck.disablingStatusCheck, disabled.copy(enableStatusCheck = Some(false)))
+    assertEquals(disabled.enablingApprovalWhitelist, disabled.copy(enableApprovalsWhitelist = Some(true)))
+    assertEquals(
+      disabled.enablingApprovalWhitelist.disablingApprovalWhitelist,
+      disabled.copy(enableApprovalsWhitelist = Some(false)),
+    )
+    assertEquals(disabled.blockingRejectedReviews, disabled.copy(blockOnRejectedReviews = Some(true)))
+    assertEquals(
+      disabled.blockingRejectedReviews.notBlockingRejectedReviews,
+      disabled.copy(blockOnRejectedReviews = Some(false)),
+    )
+    assertEquals(disabled.blockingOfficialReviewRequests, disabled.copy(blockOnOfficialReviewRequests = Some(true)))
+    assertEquals(
+      disabled.blockingOfficialReviewRequests.notBlockingOfficialReviewRequests,
+      disabled.copy(blockOnOfficialReviewRequests = Some(false)),
+    )
+    assertEquals(disabled.blockingOutdatedBranch, disabled.copy(blockOnOutdatedBranch = Some(true)))
+    assertEquals(
+      disabled.blockingOutdatedBranch.notBlockingOutdatedBranch,
+      disabled.copy(blockOnOutdatedBranch = Some(false)),
+    )
+    assertEquals(disabled.withStaleApprovalsDismissed, disabled.copy(dismissStaleApprovals = Some(true)))
+    assertEquals(
+      disabled.withStaleApprovalsDismissed.withStaleApprovalsKept,
+      disabled.copy(dismissStaleApprovals = Some(false)),
+    )
+    assertEquals(disabled.withStaleApprovalsIgnored, disabled.copy(ignoreStaleApprovals = Some(true)))
+    assertEquals(
+      disabled.withStaleApprovalsIgnored.withStaleApprovalsCounted,
+      disabled.copy(ignoreStaleApprovals = Some(false)),
+    )
+    assertEquals(disabled.enforcingSignedCommits, disabled.copy(requireSignedCommits = Some(true)))
+    assertEquals(
+      disabled.enforcingSignedCommits.allowingUnsignedCommits,
+      disabled.copy(requireSignedCommits = Some(false)),
+    )
+    assertEquals(disabled.appliedToAdmins, disabled.copy(applyToAdmins = Some(true)))
+    assertEquals(disabled.appliedToAdmins.exemptingAdmins, disabled.copy(applyToAdmins = Some(false)))
+
   test("stating a whitelist does not switch it on, because an inert list is the caller's decision to make"):
     val stated = BranchProtectionSettings.Unchanged
       .pushWhitelistedTo(Reviewers)

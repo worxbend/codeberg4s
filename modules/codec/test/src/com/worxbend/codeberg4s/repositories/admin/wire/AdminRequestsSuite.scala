@@ -5,6 +5,8 @@ import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.codec.ValidatedFixtures
+import com.worxbend.codeberg4s.miscellaneous.ServerAttachmentSettings
+import com.worxbend.codeberg4s.miscellaneous.wire.ServerAttachmentSettingsDto
 import com.worxbend.codeberg4s.organizations.TeamId
 import com.worxbend.codeberg4s.pulls.MergeStyle
 import com.worxbend.codeberg4s.pulls.UpdateStyle
@@ -122,6 +124,18 @@ final class AdminRequestsSuite extends FunSuite with ValidatedFixtures:
       RepositoryOptionDto.renderEdit(command),
       """{"external_wiki":{"external_wiki_url":"https://wiki.test"},""" +
         """"internal_tracker":{"enable_time_tracker":true}}""",
+    )
+
+  test("an edit with an empty ExternalWikiSettings emits an empty external_wiki object"):
+    assertEquals(
+      RepositoryOptionDto.renderEdit(EditRepository.Empty.hostingWikiAt(ExternalWikiSettings(None))),
+      """{"external_wiki":{}}""",
+    )
+
+  test("ServerAttachmentSettingsDto with an empty allowedTypes string converts to an empty allowedTypes vector"):
+    assertEquals(
+      ServerAttachmentSettingsDto(None, Some(""), None, None).toDomain,
+      Right(ServerAttachmentSettings(enabled = false, allowedTypes = Vector.empty, maxSizeMib = None, maxFiles = None)),
     )
 
   test("a rename is one key, and it is the key the edit model uses"):

@@ -268,6 +268,9 @@ final class WireSuite extends FunSuite:
     WireValues.appendTrue(fields, "false_flag", false)
     WireValues.appendWhole(fields, "present_whole", Some(99L))
     WireValues.appendWhole(fields, "absent_whole", None)
+    WireValues.appendStrings(fields, "present_plain_strs", Some(Vector("u", "v")))
+    WireValues.appendStrings(fields, "empty_plain_strs", Some(Vector.empty))
+    WireValues.appendStrings(fields, "absent_plain_strs", None)
     WireValues.appendStringsOf(fields, "present_strs", Some(Vector(1, 2)))(_.toString)
     WireValues.appendStringsOf(fields, "absent_strs", Option.empty[Vector[Int]])(_.toString)
     WireValues.appendNonEmptyStrings(fields, "non_empty_strs", Vector("x"))
@@ -279,14 +282,16 @@ final class WireSuite extends FunSuite:
     assertEquals(
       fields.result(),
       Vector(
-        "present_str"       -> JsonValue.Str("ok"),
-        "present_str_of"    -> JsonValue.Str("42"),
-        "present_bool"      -> JsonValue.Bool(true),
-        "true_flag"         -> JsonValue.Bool(true),
-        "present_whole"     -> JsonValue.Num(99L),
-        "present_strs"      -> JsonValue.Arr(Vector(JsonValue.Str("1"), JsonValue.Str("2"))),
-        "non_empty_strs"    -> JsonValue.Arr(Vector(JsonValue.Str("x"))),
-        "non_empty_strs_of" -> JsonValue.Arr(Vector(JsonValue.Str("3"))),
-        "present_val"       -> JsonValue.Num(7L),
+        "present_str"        -> JsonValue.Str("ok"),
+        "present_str_of"     -> JsonValue.Str("42"),
+        "present_bool"       -> JsonValue.Bool(true),
+        "true_flag"          -> JsonValue.Bool(true),
+        "present_whole"      -> JsonValue.Num(99L),
+        "present_plain_strs" -> JsonValue.Arr(Vector(JsonValue.Str("u"), JsonValue.Str("v"))),
+        "empty_plain_strs"   -> JsonValue.Arr(Vector.empty),
+        "present_strs"       -> JsonValue.Arr(Vector(JsonValue.Str("1"), JsonValue.Str("2"))),
+        "non_empty_strs"     -> JsonValue.Arr(Vector(JsonValue.Str("x"))),
+        "non_empty_strs_of"  -> JsonValue.Arr(Vector(JsonValue.Str("3"))),
+        "present_val"        -> JsonValue.Num(7L),
       ),
     )

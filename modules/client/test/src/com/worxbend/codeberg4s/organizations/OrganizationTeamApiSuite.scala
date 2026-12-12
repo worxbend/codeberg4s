@@ -164,7 +164,7 @@ final class OrganizationTeamApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.teamAdmin.attempt
         .create(Org, CreateTeam.named(Reviewers))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the team create was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the team create was repeated"))
 
   test("orgs.teams.edit is never retried, because EditTeamOption's required name makes every edit a rename"):
     val backend = RecordingBackend(flakyThen(200, OrganizationTeamApiSuite.TeamBody))
@@ -172,7 +172,7 @@ final class OrganizationTeamApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.teamAdmin.attempt
         .edit(Maintainers, EditTeam.named(Reviewers))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the team edit was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the team edit was repeated"))
 
   test("orgs.teams.delete is retried, because a team id is a row id the instance never reuses"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -236,6 +236,70 @@ final class OrganizationTeamApiSuite extends FunSuite with OrganizationStubs:
       api.teamAdmin.attempt.edit(Maintainers, EditTeam.named(Reviewers)).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.name")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("orgs.teams.attempt mirrors forward remaining operations and match Future rail failures"):
+    val day = LocalDate.of(2026, 2, 9)
+
+    for
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             204,
+             "",
+             "DELETE",
+             "https://forge.example/api/v1/teams/42",
+             OrganizationTeamApi.DeleteOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.teamAdmin.delete(Maintainers))(_.teamAdmin.attempt.delete(Maintainers))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             200,
+             "[]",
+             "GET",
+             "https://forge.example/api/v1/teams/42/activities/feeds",
+             OrganizationTeamApi.ActivitiesOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.teamAdmin.activities(Maintainers, Some(day), PageParams.First))(
+             _.teamAdmin.attempt.activities(Maintainers, Some(day), PageParams.First)
+           )(p => assert(p.items.isEmpty))
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             204,
+             "",
+             "PUT",
+             "https://forge.example/api/v1/teams/42/members/earl-warren",
+             OrganizationTeamApi.AddMemberOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.teamAdmin.addMember(Maintainers, Account))(
+             _.teamAdmin.attempt.addMember(Maintainers, Account)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             204,
+             "",
+             "DELETE",
+             "https://forge.example/api/v1/teams/42/members/earl-warren",
+             OrganizationTeamApi.RemoveMemberOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.teamAdmin.removeMember(Maintainers, Account))(
+             _.teamAdmin.attempt.removeMember(Maintainers, Account)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             200,
+             OrganizationTeamApiSuite.RepoBody,
+             "GET",
+             "https://forge.example/api/v1/teams/42/repos/forgejo/forgejo",
+             OrganizationTeamApi.RepositoryOperation,
+             404,
+             OrganizationStubs.NotFoundBody,
+           )(_.teamAdmin.repository(Maintainers, Org, Repo))(
+             _.teamAdmin.attempt.repository(Maintainers, Org, Repo)
+           )(r => assertEquals(r.slug.value, "forgejo/forgejo"))
+    yield ()
 
 /** The response bodies this suite stubs. All derived from the pinned spec; no team payload was ever captured. */
 object OrganizationTeamApiSuite:

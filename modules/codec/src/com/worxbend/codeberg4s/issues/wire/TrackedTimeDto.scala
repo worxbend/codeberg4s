@@ -47,8 +47,8 @@ final case class TrackedTimeDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, TrackedTime] =
     for
       identifier <- Wire.validated(at, "id", id)(TrackedTimeId.from)
-      spent      <- Wire.required(at, "time", time).flatMap(Wire.seconds(at, "time", _))
-      target     <- Wire.nestedModel(at, "issue", issue)
+      spent      <- Wire.required(at, TrackedTimeDto.TimeKey, time).flatMap(Wire.seconds(at, TrackedTimeDto.TimeKey, _))
+      target     <- Wire.nestedModel(at, TrackedTimeDto.IssueKey, issue)
     yield TrackedTime(
       id        = identifier,
       issue     = target,
@@ -59,9 +59,12 @@ final case class TrackedTimeDto(
 
 object TrackedTimeDto:
 
+  private val IssueKey: String = "issue"
+  private val TimeKey: String  = "time"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.nested(fields, at, "issue")(IssueDto.validateMembers)
+    NestedMembers.nested(fields, at, IssueKey)(IssueDto.validateMembers)
 
   /** Reads a `TrackedTime` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
@@ -73,9 +76,9 @@ object TrackedTimeDto:
   def fromFields(fields: JsonFields): TrackedTimeDto =
     TrackedTimeDto(
       id       = fields.number("id"),
-      issue    = fields.nested("issue").map(IssueDto.fromFields),
+      issue    = fields.nested(IssueKey).map(IssueDto.fromFields),
       issueId  = fields.number("issue_id"),
-      time     = fields.number("time"),
+      time     = fields.number(TimeKey),
       userId   = fields.number("user_id"),
       userName = fields.text("user_name"),
       created  = fields.text("created"),

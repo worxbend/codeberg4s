@@ -195,7 +195,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, Number, EditPullRequest.Empty.close)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   // --- the merge ------------------------------------------------------------
 
@@ -286,6 +286,83 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt.list(Handle, Name, PullRequestQuery.Empty, PageParams.First).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].state")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("pulls.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base = "https://forge.example/api/v1/repos/forgejo/forgejo/pulls"
+    val head = PullRequestHead.branch(Topic)
+
+    for
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             PullRequestApiSuite.CommitListBody,
+             "GET",
+             s"$base/13726/commits",
+             PullRequestApi.ListCommitsOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.commits(Handle, Name, Number, PageParams.First))(
+             _.attempt.commits(Handle, Name, Number, PageParams.First)
+           )(p => assertEquals(p.items.map(_.sha), Vector(Head)))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             PullRequestApiSuite.FileListBody,
+             "GET",
+             s"$base/13726/files",
+             PullRequestApi.ListFilesOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.files(Handle, Name, Number, PageParams.First))(_.attempt.files(Handle, Name, Number, PageParams.First))(
+             p => assertEquals(p.items.map(_.changes), Vector(34L))
+           )
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             PullRequestApiSuite.PullListBody,
+             "GET",
+             s"$base/pinned",
+             PullRequestApi.ListPinnedOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.pinned(Handle, Name))(_.attempt.pinned(Handle, Name))(p => assertEquals(p.map(_.number), Vector(Number)))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             PullRequestApiSuite.MergedBody,
+             "GET",
+             s"$base/forgejo/fix-pep691",
+             PullRequestApi.GetByBaseHeadOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.getByBaseHead(Handle, Name, Base, head))(_.attempt.getByBaseHead(Handle, Name, Base, head))(pr =>
+             assertEquals(pr.number, Number)
+           )
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             "diff --git a/a b/a",
+             "GET",
+             s"$base/13726.diff",
+             PullRequestApi.DownloadOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.download(Handle, Name, Number, DiffRequest.of(DiffFormat.Diff)))(
+             _.attempt.download(Handle, Name, Number, DiffRequest.of(DiffFormat.Diff))
+           )(raw => assertEquals(raw, "diff --git a/a b/a"))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/13726/merge",
+             PullRequestApi.CancelScheduledMergeOperation,
+             404,
+             PullRequestApiSuite.NotFoundBody,
+           )(_.cancelScheduledMerge(Handle, Name, Number))(_.attempt.cancelScheduledMerge(Handle, Name, Number))(u =>
+             assertEquals(u, ())
+           )
+    yield ()
 
   // --- the merge probe and telemetry ---------------------------------------
 

@@ -76,10 +76,10 @@ final case class TimelineCommentDto(
       tag        <- Wire.nestedModel(at, "label", label)
       target     <- Wire.nestedModel(at, "milestone", milestone)
       previous   <- Wire.nestedModel(at, "old_milestone", oldMilestone)
-      referring  <- Wire.nestedModel(at, "ref_issue", refIssue)
-      dependent  <- Wire.nestedModel(at, "dependent_issue", dependentIssue)
+      referring  <- Wire.nestedModel(at, TimelineCommentDto.RefIssueKey, refIssue)
+      dependent  <- Wire.nestedModel(at, TimelineCommentDto.DependentIssueKey, dependentIssue)
       quoted     <- Wire.nestedModel(at, "ref_comment", refComment)
-      logged     <- Wire.nestedModel(at, "tracked_time", trackedTime)
+      logged     <- Wire.nestedModel(at, TimelineCommentDto.TrackedTimeKey, trackedTime)
     yield TimelineEvent(
       id              = identifier,
       eventType       = commentType,
@@ -113,12 +113,16 @@ final case class TimelineCommentDto(
 
 object TimelineCommentDto:
 
+  private val RefIssueKey: String       = "ref_issue"
+  private val DependentIssueKey: String = "dependent_issue"
+  private val TrackedTimeKey: String    = "tracked_time"
+
   /** Validates consumed members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     for
-      _ <- NestedMembers.nested(fields, at, "ref_issue")(IssueDto.validateMembers)
-      _ <- NestedMembers.nested(fields, at, "dependent_issue")(IssueDto.validateMembers)
-      _ <- NestedMembers.nested(fields, at, "tracked_time")(TrackedTimeDto.validateMembers)
+      _ <- NestedMembers.nested(fields, at, RefIssueKey)(IssueDto.validateMembers)
+      _ <- NestedMembers.nested(fields, at, DependentIssueKey)(IssueDto.validateMembers)
+      _ <- NestedMembers.nested(fields, at, TrackedTimeKey)(TrackedTimeDto.validateMembers)
     yield ()
 
   /** Reads a `TimelineComment` object. Absent and `null` are the same thing for every field; see
@@ -148,14 +152,14 @@ object TimelineCommentDto:
         newRef          = fields.text("new_ref"),
         refAction       = fields.text("ref_action"),
         refCommitSha    = fields.text("ref_commit_sha"),
-        refIssue        = fields.nested("ref_issue").map(IssueDto.fromFields),
+        refIssue        = fields.nested(RefIssueKey).map(IssueDto.fromFields),
         refComment      = fields.nested("ref_comment").map(CommentDto.fromFields),
-        dependentIssue  = fields.nested("dependent_issue").map(IssueDto.fromFields),
+        dependentIssue  = fields.nested(DependentIssueKey).map(IssueDto.fromFields),
         resolveDoer     = fields.nested("resolve_doer").map(UserDto.fromFields),
         reviewId        = fields.number("review_id"),
         projectId       = fields.number("project_id"),
         oldProjectId    = fields.number("old_project_id"),
-        trackedTime     = fields.nested("tracked_time").map(TrackedTimeDto.fromFields),
+        trackedTime     = fields.nested(TrackedTimeKey).map(TrackedTimeDto.fromFields),
         htmlUrl         = htmlUrl,
         issueUrl        = issueUrl,
         pullRequestUrl  = pullRequestUrl,

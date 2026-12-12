@@ -277,32 +277,28 @@ object UserApi:
     def keys(username: Username, params: PageParams): Future[Either[CodebergError, Page[PublicKey]]] =
       exec.attempt(rail.keys(username, params))
 
-  private val UsersSegment: String = "users"
-  private val KeysSegment: String  = "keys"
+  private val KeysSegment: String = "keys"
 
   private def currentRequest: CodebergRequest =
     read(CurrentOperation, AccountRequests.path(), Nil)
 
   private def getRequest(username: Username): CodebergRequest =
-    read(GetOperation, userPath(username), Nil)
+    read(GetOperation, UserRequests.userPath(username), Nil)
 
   private def searchRequest(query: UserSearchQuery, params: PageParams): CodebergRequest =
-    read(SearchOperation, List(UsersSegment, "search"), UserQueries.search(query, params))
+    read(SearchOperation, UserRequests.searchPath, UserQueries.search(query, params))
 
   private def repositoriesRequest(username: Username, params: PageParams): CodebergRequest =
-    read(RepositoriesOperation, userPath(username) :+ "repos", PagingQuery.window(params))
+    read(RepositoriesOperation, UserRequests.userPath(username, "repos"), PagingQuery.window(params))
 
   private def followersRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowersOperation, userPath(username) :+ "followers", PagingQuery.window(params))
+    read(FollowersOperation, UserRequests.userPath(username, "followers"), PagingQuery.window(params))
 
   private def followingRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowingOperation, userPath(username) :+ "following", PagingQuery.window(params))
+    read(FollowingOperation, UserRequests.userPath(username, "following"), PagingQuery.window(params))
 
   private def currentKeysRequest(params: PageParams): CodebergRequest =
     read(CurrentKeysOperation, AccountRequests.path(KeysSegment), PagingQuery.window(params))
 
   private def keysRequest(username: Username, params: PageParams): CodebergRequest =
-    read(KeysOperation, userPath(username) :+ KeysSegment, PagingQuery.window(params))
-
-  private def userPath(username: Username): List[String] =
-    List(UsersSegment, username.value)
+    read(KeysOperation, UserRequests.userPath(username, KeysSegment), PagingQuery.window(params))

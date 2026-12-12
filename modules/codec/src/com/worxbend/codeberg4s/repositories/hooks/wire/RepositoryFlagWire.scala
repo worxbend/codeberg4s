@@ -37,4 +37,4 @@ private[codeberg4s] object RepositoryFlagWire:
     * `com.worxbend.codeberg4s.repositories.hooks.RepositoryFlagApi.deleteAll` reaches, spelled as a replacement.
     */
   def renderReplace(flags: Vector[RepositoryFlag]): String =
-    Json.render(JsonValue.Obj(FlagsKey -> WireValues.strings(flags.map(_.value))))
+    Json.render(JsonValue.Obj(FlagsKey -> WireValues.stringsOf(flags)(_.value)))

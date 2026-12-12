@@ -574,6 +574,8 @@ object PullRequestApi:
     ): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.updateBranch(owner, name, number, style))
 
+  private val MergeSegment: String = "merge"
+
   private def listRequest(
       owner: Owner,
       name: RepoName,
@@ -610,7 +612,7 @@ object PullRequestApi:
     write(
       MergeOperation,
       HttpMethod.Post,
-      pullPath(owner, name, number) :+ "merge",
+      mergePath(owner, name, number),
       MergePullRequestOptionDto.render(command),
     )
 
@@ -654,10 +656,13 @@ object PullRequestApi:
     )
 
   private def mergeStatusRequest(owner: Owner, name: RepoName, number: PullRequestNumber): CodebergRequest =
-    read(MergeStatusOperation, pullPath(owner, name, number) :+ "merge", Nil)
+    read(MergeStatusOperation, mergePath(owner, name, number), Nil)
 
   private def cancelMergeRequest(owner: Owner, name: RepoName, number: PullRequestNumber): CodebergRequest =
-    remove(CancelScheduledMergeOperation, pullPath(owner, name, number) :+ "merge")
+    remove(CancelScheduledMergeOperation, mergePath(owner, name, number))
+
+  private def mergePath(owner: Owner, name: RepoName, number: PullRequestNumber): List[String] =
+    pullPath(owner, name, number) :+ MergeSegment
 
   private def updateBranchRequest(
       owner: Owner,

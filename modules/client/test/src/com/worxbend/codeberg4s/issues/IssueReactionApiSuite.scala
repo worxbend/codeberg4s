@@ -132,6 +132,61 @@ final class IssueReactionApiSuite extends FunSuite with IssueLaneHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.content")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("reactions.attempt mirrors forward remaining operations and match Future rail failures"):
+    val issuePath   = "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/reactions"
+    val commentPath = "https://forge.example/api/v1/repos/Codeberg/Community/issues/comments/20366420/reactions"
+
+    for
+      _ <- verifyAttemptParity(
+             IssueReactionApi.apply,
+             200,
+             s"[$ReactionBody]",
+             "GET",
+             issuePath,
+             IssueReactionApi.ListOnIssueOperation,
+             403,
+             IssueReactionApiSuite.ForbiddenBody,
+           )(_.listOnIssue(Handle, Name, Number, window(1, 30)))(
+             _.attempt.listOnIssue(Handle, Name, Number, window(1, 30))
+           )(p => assertEquals(p.items.map(_.content), Vector(ThumbsUp)))
+      _ <- verifyAttemptParity(
+             IssueReactionApi.apply,
+             200,
+             "",
+             "DELETE",
+             issuePath,
+             IssueReactionApi.RemoveFromIssueOperation,
+             403,
+             IssueReactionApiSuite.ForbiddenBody,
+           )(_.removeFromIssue(Handle, Name, Number, ThumbsUp))(
+             _.attempt.removeFromIssue(Handle, Name, Number, ThumbsUp)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             IssueReactionApi.apply,
+             200,
+             s"[$ReactionBody]",
+             "GET",
+             commentPath,
+             IssueReactionApi.ListOnCommentOperation,
+             403,
+             IssueReactionApiSuite.ForbiddenBody,
+           )(_.listOnComment(Handle, Name, CommentRef))(_.attempt.listOnComment(Handle, Name, CommentRef))(r =>
+             assertEquals(r.map(_.content), Vector(ThumbsUp))
+           )
+      _ <- verifyAttemptParity(
+             IssueReactionApi.apply,
+             200,
+             "",
+             "DELETE",
+             commentPath,
+             IssueReactionApi.RemoveFromCommentOperation,
+             403,
+             IssueReactionApiSuite.ForbiddenBody,
+           )(_.removeFromComment(Handle, Name, CommentRef, Rocket))(
+             _.attempt.removeFromComment(Handle, Name, CommentRef, Rocket)
+           )(u => assertEquals(u, ()))
+    yield ()
+
   private def onApi[A](backend: Backend[Future])(use: IssueReactionApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueReactionApi(pipeline)))
 

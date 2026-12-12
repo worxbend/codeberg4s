@@ -37,17 +37,13 @@ private[codeberg4s] object EditPullRequestOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditPullRequest): String =
-    val builder                  = VectorBuilder[(String, JsonValue)]()
+    val builder = VectorBuilder[(String, JsonValue)]()
     EditIssueOptionDto.appendEditHeaderFields(builder, command.title, command.body, command.assignees)
-    command.labels.foreach(ids                  =>
-      builder.addOne(EditIssueOptionDto.LabelsKey -> WireValues.identifiers(ids.map(_.value))).discard
+    WireValues.appendValue(builder, EditIssueOptionDto.LabelsKey, command.labels)(ids =>
+      WireValues.identifiersOf(ids)(_.value)
     )
     EditIssueOptionDto.appendEditTrackingFields(builder, command.milestone, command.state)
-    command.base.foreach(branch                 =>
-      builder.addOne(CreatePullRequestOptionDto.BaseKey -> JsonValue.Str(branch.value)).discard
-    )
-    command.dueDate.foreach(change              => builder.addOne(EditIssueOptionDto.dueDateField(change)).discard)
-    command.allowMaintainerEdit.foreach(allowed =>
-      builder.addOne(AllowMaintainerEditKey -> JsonValue.Bool(allowed)).discard
-    )
+    WireValues.appendStrOf(builder, CreatePullRequestOptionDto.BaseKey, command.base)(_.value)
+    command.dueDate.foreach(change => builder.addOne(EditIssueOptionDto.dueDateField(change)).discard)
+    WireValues.appendBool(builder, AllowMaintainerEditKey, command.allowMaintainerEdit)
     Json.render(JsonValue.Obj(builder.result()))

@@ -1,9 +1,12 @@
 package com.worxbend.codeberg4s.core
 
+import com.worxbend.codeberg4s.WireVocabulary
 import com.worxbend.codeberg4s.paging.PageNumber
+import com.worxbend.codeberg4s.syntax.discard
 
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
+import scala.collection.mutable
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import java.util.Locale
@@ -40,7 +43,7 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     rawHeader(name).map(_.trim).filter(_.nonEmpty)
 
   private def rawHeader(name: String): Option[String] =
-    headers.get(CodebergResponse.normalizeKey(name)).flatMap(_.headOption)
+    headers.get(CodebergResponse.normalizeHeaderName(name)).flatMap(_.headOption)
 
   /** How many items the whole collection holds, from `x-total-count`.
     *
@@ -165,40 +168,61 @@ object CodebergResponse:
     */
   private def lowercased(headers: Map[String, List[String]]): Map[String, List[String]] =
     if headers.isEmpty || allLowercase(headers.keysIterator) then headers
-    else buildLowercased(headers.iterator, TreeMap.empty)
+    else buildLowercased(headers.iterator)
 
   @tailrec
   private def allLowercase(keys: Iterator[String]): Boolean =
     if !keys.hasNext then true
-    else if isAlreadyLowercase(keys.next(), 0) then allLowercase(keys)
-    else false
+    else
+      val key = keys.next()
+      if key.equals(normalizeHeaderName(key)) then allLowercase(keys)
+      else false
 
-  @tailrec
-  private def buildLowercased(
-      entries: Iterator[(String, List[String])],
-      acc: TreeMap[String, List[String]],
+  private def buildLowercased(entries: Iterator[(String, List[String])]): TreeMap[String, List[String]] =
+    groupHeaders(entries)(_._1, (entry, existing) => existing.reverse_:::(entry._2))
+
+  /** Lowercases an HTTP header name with ASCII folding, falling back to `Locale.ROOT` only when non-ASCII characters
+    * appear.
+    */
+  private[codeberg4s] def normalizeHeaderName(name: String): String =
+    @tailrec
+    def loop(index: Int, hasAsciiUpper: Boolean): String =
+      if index >= name.length then
+        if hasAsciiUpper then WireVocabulary.asciiLowerCase(name)
+        else name
+      else
+        val char = name.charAt(index)
+        if char > 0x7F then name.toLowerCase(Locale.ROOT)
+        else loop(index + 1, hasAsciiUpper || (char >= 'A' && char <= 'Z'))
+    loop(0, false)
+
+  /** Accumulates header entries into a collision-safe, lowercased `TreeMap`, reversing multi-value lists once when
+    * freezing so repeated values preserve wire order without O(k^2) appends or repeated immutable map updates.
+    */
+  private[codeberg4s] def groupHeaders[A](
+      entries: Iterator[A],
+  )(
+      name: A => String,
+      prepend: (A, List[String]) => List[String],
   ): TreeMap[String, List[String]] =
-    if !entries.hasNext then acc
+    if !entries.hasNext then TreeMap.empty[String, List[String]]
     else
-      entries.next() match
-        case (name, values) =>
-          val key     = normalizeKey(name)
-          val updated = acc.get(key) match
-            case Some(existing) => existing ++ values
-            case None           => values
-          buildLowercased(entries, acc.updated(key, updated))
-
-  private def normalizeKey(name: String): String =
-    if isAlreadyLowercase(name, 0) then name else name.toLowerCase(Locale.ROOT)
-
-  @tailrec
-  private def isAlreadyLowercase(name: String, index: Int): Boolean =
-    if index >= name.length then true
-    else
-      val char = name.charAt(index)
-      if char >= 'A' && char <= 'Z' then false
-      else if char > 0x7F then name.equals(name.toLowerCase(Locale.ROOT))
-      else isAlreadyLowercase(name, index + 1)
+      val acc                         = mutable.TreeMap.empty[String, List[String]]
+      @tailrec def accumulate(): Unit =
+        if entries.hasNext then
+          val entry    = entries.next()
+          val key      = normalizeHeaderName(name(entry))
+          val existing = acc.getOrElse(key, Nil)
+          acc.update(key, prepend(entry, existing))
+          accumulate()
+      accumulate()
+      val builder                     = TreeMap.newBuilder[String, List[String]]
+      acc.foreach: (key, reversed) =>
+        val ordered = reversed match
+          case _ :: Nil => reversed
+          case _        => reversed.reverse
+        builder.addOne(key -> ordered).discard
+      builder.result()
 
   /** The `page` parameter of a link target as a validated page number, absent when the target carries none or carries
     * something that is not a page index.

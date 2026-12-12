@@ -192,6 +192,18 @@ now been promoted into shared locations and the local copies deleted:
 | the `page`/`limit` query pair          | done — promoted to `private[codeberg4s] object PagingQuery` (`window`, `pageOnly`, `perPageWindow`) | `codec.PagingQuery` |
 | path-segment validation                | done — `PathSegment` moved to the domain module root as `private[codeberg4s]`, and `Username.from` and `OrgName.from` now call it | the domain module root |
 
+## 0.1.x MiMa exceptions and 0.2 consolidation targets
+
+Two command-model pairs remain duplicated in `modules/domain` during the `0.1.x`
+line because both types in each pair were published in `0.1.1` on Maven Central,
+and `Publish.binaryCompatibleWith = Seq("0.1.1")` forbids removing, moving, or
+changing the case-class shape of a published command model in a patch release:
+
+| Model pair | Why kept in `0.1.x` | Wire mitigation in place | `0.2.0` consolidation target |
+| ---------- | ------------------- | ------------------------ | ---------------------------- |
+| `repositories.admin.CreateRepository` vs `users.account.CreateRepository` | Both `final case class`es model Forgejo's `CreateRepoOption` (12 fields) and were published in `0.1.1` (`RepositoryAdminApi.create` / `OrganizationApi.createRepository` take the `repositories.admin` model; `UserAccountApi.createRepository` takes `users.account`). Removing or unifying them breaks MiMa binary compatibility. | `RepositoryOptionDto.CreateRepoOption`, `CreateRepoOption.from`, and `renderCreateOption` in `modules/codec` unify wire rendering while preserving each endpoint's JSON field order. | Consolidate into a single `CreateRepository` command model. |
+| `organizations.CreateOrganization` vs `organizations.EditOrganization` | Both `final case class`es share the same 7 optional profile fields (`fullName`, `description`, `email`, `website`, `location`, `visibility`, `repoAdminChangeTeamAccess`) and identical builder methods (`CreateOrganization` adds `name: OrgName`). Changing their field lists or constructors breaks `0.1.1` binary compatibility. | `OrganizationOptionDto.appendProfileFields` renders both from the shared 7-field profile projection in `modules/codec`. | Extract/share the 7-field organization profile structure across `CreateOrganization` and `EditOrganization`. |
+
 ## Pending claims
 
 None outstanding. Waves 4, 5 and 6 each needed models from earlier waves —

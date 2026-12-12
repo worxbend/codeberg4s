@@ -28,3 +28,15 @@ private[codeberg4s] object RepositoryRequests:
   /** The `/repos/{owner}/{repo}` prefix. */
   def repositoryPath(owner: Owner, name: RepoName): List[String] =
     List(ReposSegment, owner.value, name.value)
+
+  /** The `/repos/{owner}/{repo}/branches` collection. */
+  def branchesPath(owner: Owner, name: RepoName): List[String] =
+    repositoryPath(owner, name) :+ "branches"
+
+  /** The `/repos/{owner}/{repo}/commits` collection. */
+  def commitsPath(owner: Owner, name: RepoName): List[String] =
+    repositoryPath(owner, name) :+ "commits"
+
+  /** The `/repos/{owner}/{repo}/contents` collection. */
+  def contentsPath(owner: Owner, name: RepoName): List[String] =
+    repositoryPath(owner, name) :+ "contents"

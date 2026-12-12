@@ -30,11 +30,29 @@ final case class CommitInclude(stat: Option[Boolean], verification: Option[Boole
   /** This selection with an explicit answer for `stat`. */
   def withStat(wanted: Boolean): CommitInclude = copy(stat = Some(wanted))
 
+  /** Explicitly requests line counts in `stat`. */
+  def withStatIncluded: CommitInclude = withStat(true)
+
+  /** Declines line counts in `stat`. */
+  def withoutStat: CommitInclude = withStat(false)
+
   /** This selection with an explicit answer for `verification`. */
   def withVerification(wanted: Boolean): CommitInclude = copy(verification = Some(wanted))
 
+  /** Explicitly requests the signature verdict in `verification`. */
+  def withVerificationIncluded: CommitInclude = withVerification(true)
+
+  /** Declines the signature verdict in `verification`. */
+  def withoutVerification: CommitInclude = withVerification(false)
+
   /** This selection with an explicit answer for `files`. */
   def withFiles(wanted: Boolean): CommitInclude = copy(files = Some(wanted))
+
+  /** Explicitly requests the list of affected files in `files`. */
+  def withFilesIncluded: CommitInclude = withFiles(true)
+
+  /** Declines the list of affected files in `files`. */
+  def withoutFiles: CommitInclude = withFiles(false)
 
 object CommitInclude:
 

@@ -117,7 +117,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.attempt
         .editRelease(Handle, Name, Id, EditRelease.Empty.draft(false))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("repos.releases.delete addresses the release by id and reads no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -370,7 +370,7 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.attempt
         .generate(Handle, Name, GenerateRepository.of(Handle, Name))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the generate was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the generate was retried"))
 
   // --- failures -------------------------------------------------------------
 
@@ -426,6 +426,108 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
       api.attempt.getTag(Handle, Name, Version).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.id")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("publishing and assets attempt mirrors forward remaining operations and match Future rail failures"):
+    val editAssetCmd = EditAsset.Empty.renamedTo("checksums.txt")
+
+    for
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             200,
+             RepositoryPublishingApiSuite.ReleaseBody,
+             "GET",
+             s"$Base/releases/latest",
+             RepositoryPublishingApi.LatestReleaseOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.latestRelease(Handle, Name))(_.attempt.latestRelease(Handle, Name))(r =>
+             assertEquals(r.tagName.value, "v16.0.2")
+           )
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             200,
+             RepositoryPublishingApiSuite.ReleaseBody,
+             "GET",
+             s"$Base/releases/tags/v16.0.2",
+             RepositoryPublishingApi.ReleaseByTagOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.releaseByTag(Handle, Name, Version))(_.attempt.releaseByTag(Handle, Name, Version))(r =>
+             assertEquals(r.id, Id)
+           )
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Base/releases/tags/v16.0.2",
+             RepositoryPublishingApi.DeleteReleaseByTagOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.deleteReleaseByTag(Handle, Name, Version))(_.attempt.deleteReleaseByTag(Handle, Name, Version))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             204,
+             "",
+             "PUT",
+             s"$Base/topics",
+             RepositoryPublishingApi.ReplaceTopicsOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.replaceTopics(Handle, Name, Vector(Forge)))(_.attempt.replaceTopics(Handle, Name, Vector(Forge)))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Base/topics/forge",
+             RepositoryPublishingApi.RemoveTopicOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.removeTopic(Handle, Name, Forge))(_.attempt.removeTopic(Handle, Name, Forge))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             200,
+             RepositoryPublishingApiSuite.AssetBody,
+             "GET",
+             s"$Base/releases/11189746/assets/1730449",
+             ReleaseAssetApi.GetAssetOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.assets.getAsset(Handle, Name, Id, Attachment))(
+             _.assets.attempt.getAsset(Handle, Name, Id, Attachment)
+           )(a => assertEquals(a.id, Attachment.value))
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             201,
+             RepositoryPublishingApiSuite.AssetBody,
+             "PATCH",
+             s"$Base/releases/11189746/assets/1730449",
+             ReleaseAssetApi.EditAssetOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.assets.editAsset(Handle, Name, Id, Attachment, editAssetCmd))(
+             _.assets.attempt.editAsset(Handle, Name, Id, Attachment, editAssetCmd)
+           )(a => assertEquals(a.id, Attachment.value))
+      _ <- verifyAttemptParity(
+             RepositoryPublishingApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Base/releases/11189746/assets/1730449",
+             ReleaseAssetApi.DeleteAssetOperation,
+             404,
+             RepositoryPublishingApiSuite.NotFoundBody,
+           )(_.assets.deleteAsset(Handle, Name, Id, Attachment))(
+             _.assets.attempt.deleteAsset(Handle, Name, Id, Attachment)
+           )(u => assertEquals(u, ()))
+    yield ()
 
   // --- harness --------------------------------------------------------------
 

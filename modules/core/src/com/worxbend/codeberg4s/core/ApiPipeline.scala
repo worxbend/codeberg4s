@@ -293,15 +293,9 @@ final class ApiPipeline[F[_]](
         case Nil                   => ()
         case (name, value) :: rest =>
           builder.append(separator).discard
-          val scrubbedName = diagnostics.text(name)
-          Redaction.appendPercentEncoded(builder, scrubbedName)
+          Redaction.appendPercentEncoded(builder, diagnostics.text(name))
           builder.append('=').discard
-          if Redaction.isSensitiveParameter(name) then
-            if scrubbedName.eq(name) || Redaction.isSensitiveParameter(scrubbedName) then
-              builder.append(Redaction.Mask).discard
-            else Redaction.appendPercentEncoded(builder, Redaction.Mask)
-          else if !scrubbedName.eq(name) && Redaction.isSensitiveParameter(scrubbedName) then
-            builder.append(Redaction.Mask).discard
+          if Redaction.isSensitiveParameter(name) then builder.append(Redaction.Mask).discard
           else Redaction.appendPercentEncoded(builder, diagnostics.text(value))
           loop(rest, '&')
 

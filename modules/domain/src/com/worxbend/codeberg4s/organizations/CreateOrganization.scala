@@ -83,6 +83,14 @@ final case class CreateOrganization(
   def repositoryAdminsChangeTeamAccess(allowed: Boolean): CreateOrganization =
     copy(repoAdminChangeTeamAccess = Some(allowed))
 
+  /** Allows repository administrators to change which teams reach their repositories. */
+  def allowingRepositoryAdminsToChangeTeamAccess: CreateOrganization =
+    repositoryAdminsChangeTeamAccess(true)
+
+  /** Forbids repository administrators from changing which teams reach their repositories. */
+  def forbiddingRepositoryAdminsToChangeTeamAccess: CreateOrganization =
+    repositoryAdminsChangeTeamAccess(false)
+
 object CreateOrganization:
 
   /** Starts a command from the one thing Forgejo insists on.

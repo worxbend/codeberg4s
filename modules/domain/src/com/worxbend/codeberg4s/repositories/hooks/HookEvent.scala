@@ -108,6 +108,34 @@ enum HookEvent:
 
 object HookEvent:
 
+  // Indexed by HookEvent.ordinal for the 24 named cases; Other(name) sits after them and is matched explicitly.
+  private[hooks] val WireValues: IArray[String] = IArray(
+    "create",
+    "delete",
+    "fork",
+    "push",
+    "issues",
+    "issue_assign",
+    "issue_label",
+    "issue_milestone",
+    "issue_comment",
+    "pull_request",
+    "pull_request_assign",
+    "pull_request_label",
+    "pull_request_milestone",
+    "pull_request_comment",
+    "pull_request_review_approved",
+    "pull_request_review_rejected",
+    "pull_request_review_comment",
+    "pull_request_review_request",
+    "pull_request_sync",
+    "wiki",
+    "repository",
+    "release",
+    "package",
+    "status",
+  )
+
   private val parseWire: String => HookEvent =
     WireVocabulary.openParser(
       Vector(
@@ -154,28 +182,5 @@ object HookEvent:
     /** The wire spelling, which is what a request body sends and what a response carries. */
     def wireValue: String =
       event match
-        case Create                    => "create"
-        case Delete                    => "delete"
-        case Fork                      => "fork"
-        case Push                      => "push"
-        case Issues                    => "issues"
-        case IssueAssign               => "issue_assign"
-        case IssueLabel                => "issue_label"
-        case IssueMilestone            => "issue_milestone"
-        case IssueComment              => "issue_comment"
-        case PullRequest               => "pull_request"
-        case PullRequestAssign         => "pull_request_assign"
-        case PullRequestLabel          => "pull_request_label"
-        case PullRequestMilestone      => "pull_request_milestone"
-        case PullRequestComment        => "pull_request_comment"
-        case PullRequestReviewApproved => "pull_request_review_approved"
-        case PullRequestReviewRejected => "pull_request_review_rejected"
-        case PullRequestReviewComment  => "pull_request_review_comment"
-        case PullRequestReviewRequest  => "pull_request_review_request"
-        case PullRequestSync           => "pull_request_sync"
-        case Wiki                      => "wiki"
-        case Repository                => "repository"
-        case Release                   => "release"
-        case Package                   => "package"
-        case Status                    => "status"
-        case Other(name)               => name
+        case Other(name) => name
+        case known       => WireValues(known.ordinal)

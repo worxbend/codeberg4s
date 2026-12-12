@@ -208,6 +208,67 @@ final class UserApiSuite extends FunSuite with ClientSuiteHarness:
       ),
     )
 
+  test("UserRequests exposes the shared /users prefixes and segments"):
+    assertEquals(UserRequests.UsersSegment, "users")
+    assertEquals(UserRequests.searchPath, List("users", "search"))
+    assertEquals(UserRequests.userPath(Handle), List("users", "earl-warren"))
+    assertEquals(
+      UserRequests.userPath(Handle, "activities", "feeds"),
+      List("users", "earl-warren", "activities", "feeds"),
+    )
+
+  test("users.attempt mirrors forward remaining operations and match Future rail failures"):
+    val build = (p: com.worxbend.codeberg4s.core.ApiPipeline[Future]) => UserApi(p, Auth.Anonymous)
+
+    for
+      _ <- verifyAttemptParity(
+             build,
+             200,
+             UserApiSuite.UserBody,
+             "GET",
+             s"$Root/user",
+             UserApi.CurrentOperation,
+             401,
+             UserApiSuite.UnauthorizedBody,
+           )(_.current())(_.attempt.current())(u => assertEquals(u.login.value, Handle.value))
+      _ <- verifyAttemptParity(
+             build,
+             200,
+             UserApiSuite.RepositoryListBody,
+             "GET",
+             s"$Root/users/earl-warren/repos",
+             UserApi.RepositoriesOperation,
+             404,
+             UserApiSuite.NotFoundBody,
+           )(_.repositories(Handle, FirstPage))(_.attempt.repositories(Handle, FirstPage))(p =>
+             assertEquals(p.items.size, 2)
+           )
+      _ <- verifyAttemptParity(
+             build,
+             200,
+             UserApiSuite.UserListBody,
+             "GET",
+             s"$Root/users/earl-warren/following",
+             UserApi.FollowingOperation,
+             404,
+             UserApiSuite.NotFoundBody,
+           )(_.following(Handle, FirstPage))(_.attempt.following(Handle, FirstPage))(p =>
+             assertEquals(p.items.size, 2)
+           )
+      _ <- verifyAttemptParity(
+             build,
+             200,
+             UserApiSuite.KeyListBody,
+             "GET",
+             s"$Root/users/earl-warren/keys",
+             UserApi.KeysOperation,
+             404,
+             UserApiSuite.NotFoundBody,
+           )(_.keys(Handle, FirstPage))(_.attempt.keys(Handle, FirstPage))(p =>
+             assertEquals(p.items.map(_.id), Vector(12L, 13L))
+           )
+    yield ()
+
   // --- fixtures -------------------------------------------------------------
 
   /** Runs `use` against a [[UserApi]] recording what it dialled. */

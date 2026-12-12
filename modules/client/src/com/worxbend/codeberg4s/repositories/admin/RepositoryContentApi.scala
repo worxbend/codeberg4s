@@ -232,7 +232,7 @@ object RepositoryContentApi:
       exec.attempt(rail.changeFiles(owner, name, command))
 
   private def contentsRequest(owner: Owner, name: RepoName, ref: Option[RefName]): CodebergRequest =
-    read(ListContentsOperation, contentsPath(owner, name), AdminQueries.contents(ref))
+    read(ListContentsOperation, RepositoryRequests.contentsPath(owner, name), AdminQueries.contents(ref))
 
   private def createFileRequest(
       owner: Owner,
@@ -243,7 +243,7 @@ object RepositoryContentApi:
     write(
       CreateFileOperation,
       HttpMethod.Post,
-      contentsPath(owner, name) ++ path.segments,
+      RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       FileOptionsDto.renderCreate(command),
     )
 
@@ -256,7 +256,7 @@ object RepositoryContentApi:
     write(
       UpdateFileOperation,
       HttpMethod.Put,
-      contentsPath(owner, name) ++ path.segments,
+      RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       FileOptionsDto.renderUpdate(command),
     )
 
@@ -269,12 +269,14 @@ object RepositoryContentApi:
   ): CodebergRequest =
     removeWithBody(
       DeleteFileOperation,
-      contentsPath(owner, name) ++ path.segments,
+      RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       FileOptionsDto.renderDelete(command),
     )
 
   private def changeFilesRequest(owner: Owner, name: RepoName, command: ChangeFiles): CodebergRequest =
-    write(ChangeFilesOperation, HttpMethod.Post, contentsPath(owner, name), FileOptionsDto.renderChange(command))
-
-  private def contentsPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "contents"
+    write(
+      ChangeFilesOperation,
+      HttpMethod.Post,
+      RepositoryRequests.contentsPath(owner, name),
+      FileOptionsDto.renderChange(command),
+    )

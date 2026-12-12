@@ -195,6 +195,54 @@ trait ClientSuiteHarness:
       case Left(CodebergError.Api(_, _, body, _)) => body.errors
       case other                                  => fail(s"expected an Api failure, got $other")
 
+  /** Asserts that a non-retryable `.attempt` call returned the initial 503 failure without retrying. */
+  def assertAttemptNotRetried[A](
+      backend: RecordingBackend,
+      outcome: Either[CodebergError, A],
+      message: String,
+  ): Unit =
+    outcome match
+      case Left(CodebergError.Api(_, 503, _, _)) =>
+        assertEquals(attemptsOn(backend), 1, message)
+      case other                                 =>
+        fail(s"expected 503 Api failure when retry was refused, got $other")
+
+  /** Verifies one `.attempt` mirror in both directions: a successful `Right` matching method/path and a failed `Left`
+    * matching the convenience rail's `CodebergError.Api` and operation id.
+    */
+  def verifyAttemptParity[Api, A](
+      buildApi: ApiPipeline[Future] => Api,
+      status: Int,
+      body: String,
+      expectedMethod: String,
+      expectedPath: String,
+      expectedOperation: String,
+      errorStatus: Int,
+      errorBody: String,
+  )(
+      futureCall: Api => Future[A]
+  )(
+      attemptCall: Api => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val okBackend = RecordingBackend(responding(status, body))
+    for
+      _ <- onPipeline(okBackend): pipeline =>
+             attemptCall(buildApi(pipeline)).map:
+               case Right(value) =>
+                 check(value)
+                 assertEquals(methodOf(okBackend), expectedMethod)
+                 assertEquals(pathOf(okBackend), expectedPath)
+               case Left(error)  => fail(s"expected Right, got Left($error)")
+      _ <- onPipeline(responding(errorStatus, errorBody)): pipeline =>
+             val api = buildApi(pipeline)
+             for
+               raised <- futureCall(api).failed
+               typed  <- attemptCall(api)
+             yield
+               assertEquals(operationOf(typed), expectedOperation)
+               assertRailsAgree(raised, typed)
+    yield ()
+
   /** Unwraps a smart constructor in a fixture, failing the test rather than the call under test. */
   def orFail[A](result: Either[ValidationError, A]): A =
     result match

@@ -105,7 +105,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       runner generates mutants from these sources, scalameta parsed every one of
       the 196 production files those modules held at the time under the Scala 3
       dialect, the instrumented output recompiles under `-Werror`, and the break
-      threshold demonstrably fails the run. Those modules hold 503 production
+      threshold demonstrably fails the run. Those modules hold 521 production
       files today, so even the parse half of that proof predates the current
       sources. **No score exists for this repository** — that needs a run with
       the real test command, roughly 1400 `mill test` invocations. The ≥ 80 %
@@ -114,15 +114,15 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 - [x] PMD CPD wired, fails above 40 duplicated tokens in production sources —
       **wired, verified, and green.** PMD 7.26.0's scalameta Scala module
       tokenises Scala 3 here without a lexical error, and `scripts/cpd.sh
-      --report` finds **363 duplication groups** at 40+ tokens. Ticked because
-      the tool runs and the gate holds, not because the code is
-      duplication-free: `verify.sh` compares that count against
-      `CPD_BASELINE_GROUPS`, so it fails on an increase and tells you to bank a
-      decrease. `CPD_MIN_TOKENS` is still 40 and every group is still reported.
-      Paying the debt down is `docs/LEDGER.md` §"Helpers awaiting promotion".
+      --report` finds **118 duplication groups** at 40+ tokens (down from earlier
+      363 and 151 baselines). Ticked because the tool runs and the gate holds,
+      not because the code is duplication-free: `verify.sh` compares that count
+      against `CPD_BASELINE_GROUPS`, so it fails on an increase and tells you to
+      bank a decrease. `CPD_MIN_TOKENS` is still 40 and every group is still
+      reported. Paying the debt down is `docs/LEDGER.md` §"Promoted helpers".
 - [x] `scripts/crap.sc`, fails on any method with CRAP > 30 — implemented over
-      the scoverage XML, and **run against a fresh report**: 2,217 methods
-      measured, worst 28.0, limit 30. Note the complexity input is a documented
+      the scoverage XML, and **run against a fresh report**: 4,068 methods
+      measured, worst 20.0, limit 30. Note the complexity input is a documented
       proxy (`branch="true"` statement count), not a control-flow analysis; the
       script's header lists the three directions it is known to be wrong in.
       Read it as a ranking, not a certified metric.
@@ -133,23 +133,25 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       `branch-rate`, floors at 90/85 for `domain`+`core`+`codec` and 80/80 for
       `transport`+`client`, and treats a missing report as a failure rather than
       a skip. Called by `verify.sh`, and **asserted against a freshly generated
-      report**: `domain` 100.00 % statement / 100.00 % branch, `core` 96.59 % /
-      92.48 %, `codec` 95.20 % / 91.47 %.
+      report**: `domain` 99.81 % statement / 99.82 % branch, `core` 99.82 % /
+      99.71 %, `codec` 99.48 % / 97.83 %, `transport` 98.60 % / 96.73 %,
+      `client` 100.00 % / 100.00 %.
 - [ ] README with compiling examples, `CHANGELOG.md` — `CHANGELOG.md` written
       and corrected against the current sources; README rewritten and every
       Scala block compiled against those sources under the project's flags.
       Unticked because that check is manual: `PLAN.md` §"Phase 4" asks for mdoc
       so the *build* enforces it.
-- [ ] Maven Central publishing config, MIMA baseline from 0.1.0 — publishing is
-      **configured**: `build.mill` publishes five artifacts
+- [x] Maven Central publishing config, MIMA baseline from 0.1.1 — publishing is
+      **configured and live for `0.1.1`**: `build.mill` publishes five artifacts
       (`codeberg4s-domain`, `-core`, `-codec`, `-transport`, `-client`) under
-      `com.worxbend` at `0.1.0-SNAPSHOT`, MIT, `EarlySemVer`, with `modules.it`
-      deliberately excluded. **MIMA is now wired** through
-      `com.github.lolgab::mill-mima::0.2.2`, mixed into
-      `Codeberg4sPublishModule` so one declaration covers all five artifacts.
-      What remains is the publication itself: `binaryCompatibleWith` is
-      `Seq.empty` because there is nothing on Central to compare against, so
-      `mimaReportBinaryIssues` reports nothing until 0.1.0 is released.
+      `com.worxbend` at `Publish.version = "0.1.1"` (`0.1.0` was tagged before
+      signed Central publication was configured and never reached Central), MIT,
+      `EarlySemVer`, with `modules.it` deliberately excluded. **MIMA is wired**
+      through `com.github.lolgab::mill-mima::0.2.2`, mixed into
+      `Codeberg4sPublishModule` so one declaration covers all five artifacts,
+      with `Publish.binaryCompatibleWith = Seq("0.1.1")` in `build.mill` so
+      `./mill modules.__.mimaReportBinaryIssues` checks binary compatibility
+      against the published `0.1.1` jars.
       `RELEASING.md` § "Binary compatibility is checked by MIMA" carries the
       measured detail of what MIMA does and does not see through the response
       models' `private[codeberg4s]` constructors.
@@ -169,22 +171,22 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 | Definition-of-done clause | State |
 | ------------------------- | ----- |
 | All in-scope endpoints on both rails with documented error contracts | **432 / 432, 100 %** (`docs/API_INVENTORY.md` §0) — every one on both rails with a Scaladoc error contract |
-| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **3,658 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
-| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 100.00 % / 100.00 %, `core` 96.59 % / 92.48 %, `codec` 95.20 % / 91.47 % |
+| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **5,913 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
+| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.81 % / 99.82 %, `core` 99.82 % / 99.71 %, `codec` 99.48 % / 97.83 %, `transport` 98.60 % / 96.73 %, `client` 100.00 % / 100.00 % |
 | Mutation ≥ 80 % | Runner proven, **no score produced — the figure is unproven** — see Phase 4 |
-| Zero CRAP > 30 | **Yes:** 2,217 methods measured, worst 28.0. Its complexity input is a documented proxy, so read it as a ranking |
-| CPD clean | **No — 363 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names most of them |
+| Zero CRAP > 30 | **Yes:** 4,068 methods measured, worst 20.0. Its complexity input is a documented proxy, so read it as a ranking |
+| CPD clean | **No — 118 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
 | Acceptance features + Gherkin mutation clean | Dormant by decision — `docs/CONSTITUTION_MAPPING.md` |
-| Published to Maven Central | Configured and MIMA wired, but nothing published, so there is still no baseline to compare against |
+| Published to Maven Central | **Yes:** `0.1.1` is published on Maven Central, and `Publish.binaryCompatibleWith = Seq("0.1.1")` arms MIMA against it (`0.1.0` was tagged before Central publication was configured) |
 | README quickstart works against live codeberg.org | Samples are checked against the source signatures by hand. `CodebergLiveSmokeSuite` exercises the same calls against codeberg.org under `CODEBERG_IT=1`, but nobody has run the README itself |
 | Mapping doc, ADRs, inventory, provenance current | Yes, as of this revision |
 
 The endpoint surface is done. What is left is evidence, not code. Two clauses
 are genuinely unmet — the mutation score does not exist, and the codebase
-carries 363 duplication groups that the gate records rather than forgives — and
-two more are met only by hand: the README's examples are checked by a person
-rather than by mdoc, and nothing has been published, so MIMA has nothing to
-compare 0.1.1 against until the 0.1.0 tag is on Central.
+carries 118 duplication groups that the gate records rather than forgives — and
+the README's examples are checked by a person rather than by mdoc. (`0.1.1` is
+published on Maven Central and `Publish.binaryCompatibleWith = Seq("0.1.1")`
+checks binary compatibility against it.)
 
 ## Out of scope for 0.1.0
 

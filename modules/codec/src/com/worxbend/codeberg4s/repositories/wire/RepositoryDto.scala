@@ -5,8 +5,11 @@ import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.admin.PushMirror
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.repositories.{BranchName, RepoSlug, Repository, RepositoryId}
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.wire.UserDto
 import com.worxbend.codeberg4s.{JsonPath, Owner, RepoName}
+
+import scala.annotation.tailrec
 
 /** Forgejo's `Repository` model, field for field.
   *
@@ -172,7 +175,7 @@ final case class RepositoryDto(
       defaultBranch        = branch,
       language             = language,
       avatarUrl            = avatarUrl,
-      topics               = topics.flatMap(name => Topic.from(name).toOption),
+      topics               = RepositoryDto.validatedTopics(topics),
       sizeKb               = size.getOrElse(0L),
       starsCount           = starsCount.getOrElse(0L),
       forksCount           = forksCount.getOrElse(0L),
@@ -202,6 +205,22 @@ final case class RepositoryDto(
     )
 
 object RepositoryDto:
+
+  private def validatedTopics(raw: Vector[String]): Vector[Topic] =
+    if raw.isEmpty then Vector.empty
+    else
+      val builder = Vector.newBuilder[Topic]
+      builder.sizeHint(raw.size)
+
+      @tailrec def loop(index: Int): Vector[Topic] =
+        if index >= raw.size then builder.result()
+        else
+          Topic.from(raw(index)) match
+            case Right(topic) => builder.addOne(topic).discard
+            case Left(_)      => ()
+          loop(index + 1)
+
+      loop(0)
 
   /** Reads a `Repository` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

@@ -16,14 +16,20 @@ private[codeberg4s] object QueryValues:
       case 0 => ""
       case 1 => extract(values(0))
       case _ =>
-        @tailrec def totalLength(index: Int, acc: Int): Int =
-          if index >= values.size then acc
-          else totalLength(index + 1, acc + extract(values(index)).length)
-        val joined                                          = JStringBuilder(totalLength(0, values.size - 1))
-        joined.append(extract(values(0))).discard
-        @tailrec def appendLoop(index: Int): Unit           =
-          if index < values.size then
-            joined.append(',').append(extract(values(index))).discard
+        val size                                              = values.size
+        val extracted                                         = new Array[String](size)
+        @tailrec def extractLoop(index: Int, acc: Long): Long =
+          if index >= size then acc
+          else
+            val part = extract(values(index))
+            extracted(index) = part
+            extractLoop(index + 1, acc + part.length.toLong)
+        val capacity = math.min(Int.MaxValue.toLong, extractLoop(0, (size - 1).toLong)).toInt
+        val joined                                            = JStringBuilder(capacity)
+        joined.append(extracted(0)).discard
+        @tailrec def appendLoop(index: Int): Unit             =
+          if index < size then
+            joined.append(',').append(extracted(index)).discard
             appendLoop(index + 1)
         appendLoop(1)
         joined.toString

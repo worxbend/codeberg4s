@@ -17,6 +17,7 @@ import com.worxbend.codeberg4s.repositories.wire.*
 import com.worxbend.codeberg4s.users.account.wire.*
 import com.worxbend.codeberg4s.users.social.wire.*
 import com.worxbend.codeberg4s.users.wire.*
+import com.worxbend.codeberg4s.wire.ServerVersionDto
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -173,7 +174,16 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkModel[BranchProtectionDto](raw, "BranchProtectionDto") &&
       checkModel[TagProtectionDto](raw, "TagProtectionDto") &&
       checkModel[DeployKeyDto](raw, "DeployKeyDto") &&
-      checkModel[CollaboratorAccessDto](raw, "CollaboratorAccessDto")
+      checkModel[CollaboratorAccessDto](raw, "CollaboratorAccessDto") &&
+      checkTotal[ArchiveDownloadCountDto](raw, "ArchiveDownloadCountDto")(_.toDomain) &&
+      checkModel[CommitAffectedFileDto](raw, "CommitAffectedFileDto") &&
+      checkModel[CommitMetaDto](raw, "CommitMetaDto") &&
+      checkTotal[CommitStatsDto](raw, "CommitStatsDto")(_.toDomain) &&
+      checkTotal[GitIdentityDto](raw, "GitIdentityDto")(_.toDomain) &&
+      checkModel[PayloadCommitDto](raw, "PayloadCommitDto") &&
+      checkTotal[PermissionDto](raw, "PermissionDto")(_.toDomain) &&
+      checkWith[TopicNamesDto](raw, "TopicNamesDto")(_.toDomain) &&
+      checkTotal[VerificationDto](raw, "VerificationDto")(_.toDomain)
     }
 
   property("repository actions, hooks, admin, and gitdata DTOs are total over arbitrary bodies".tag(Property)):
@@ -189,16 +199,38 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkWith[DispatchedWorkflowRunDto](raw, "DispatchedWorkflowRunDto")(_.toDomain) &&
       checkTotal[ActionRepoRefDto](raw, "ActionRepoRefDto")(_.toSlug) &&
       checkModel[WebhookDto](raw, "WebhookDto") &&
-      checkModel[IssueTemplateDto](raw, "IssueTemplateDto") &&
-      checkModel[IssueConfigDto](raw, "IssueConfigDto") &&
       checkModel[GitHookDto](raw, "GitHookDto") &&
+      checkModel[IssueTemplateDto](raw, "IssueTemplateDto") &&
+      checkTotal[IssueFormFieldDto](raw, "IssueFormFieldDto")(_.toDomain) &&
+      checkModel[IssueConfigDto](raw, "IssueConfigDto") &&
+      checkModel[IssueConfigValidationDto](raw, "IssueConfigValidationDto") &&
+      checkModel[IssueContactLinkDto](raw, "IssueContactLinkDto") &&
+      checkModel[WikiCommitDto](raw, "WikiCommitDto") &&
+      checkModel[WikiPageDto](raw, "WikiPageDto") &&
+      checkModel[WikiPageMetaDto](raw, "WikiPageMetaDto") &&
+      checkWith[WikiCommitListDto](raw, "WikiCommitListDto")(env =>
+        WireModel.all(JsonPath.Root.field(WikiCommitListDto.EntriesKey), env.entries)
+      ) &&
       checkModel[PushMirrorDto](raw, "PushMirrorDto") &&
       checkModel[ActivityDto](raw, "ActivityDto") &&
       checkModel[TopicSummaryDto](raw, "TopicSummaryDto") &&
+      checkTotal[LanguageStatisticsDto](raw, "LanguageStatisticsDto")(_.toDomain) &&
+      checkTotal[IssuePinsAllowedDto](raw, "IssuePinsAllowedDto")(_.toDomain) &&
+      checkTotal[SyncForkInfoDto](raw, "SyncForkInfoDto")(_.toDomain) &&
+      checkTotal[WatchInfoDto](raw, "WatchInfoDto")(_.toDomain) &&
       checkModel[FilesResponseDto](raw, "FilesResponseDto") &&
       checkWith[GitTreeDto](raw, "GitTreeDto")(_.toDomain) &&
       checkModel[CompareDto](raw, "CompareDto") &&
       checkModel[CombinedStatusDto](raw, "CombinedStatusDto") &&
+      checkModel[CommitStatusDto](raw, "CommitStatusDto") &&
+      checkModel[AnnotatedTagDto](raw, "AnnotatedTagDto") &&
+      checkTotal[EditorConfigDto](raw, "EditorConfigDto")(_.toDomain) &&
+      checkModel[FileCommitDto](raw, "FileCommitDto") &&
+      checkModel[GitBlobDto](raw, "GitBlobDto") &&
+      checkModel[GitEntryDto](raw, "GitEntryDto") &&
+      checkModel[GitObjectDto](raw, "GitObjectDto") &&
+      checkModel[NoteDto](raw, "NoteDto") &&
+      checkModel[ReferenceDto](raw, "ReferenceDto") &&
       checkModel[FileResponseDto](raw, "FileResponseDto") &&
       checkWith[WorkflowRunsEnvelopeDto[ActionRunDto]](raw, "WorkflowRunsEnvelopeDto")(env =>
         WireModel.all(JsonPath.Root.field(WorkflowRunsEnvelopeDto.EntriesKey), env.entries)
@@ -251,6 +283,7 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkTotal[NodeInfoUsageDto](raw, "NodeInfoUsageDto")(_.toDomainValue) &&
       checkTotal[NodeInfoUsersDto](raw, "NodeInfoUsersDto")(_.toDomainValue) &&
       checkModel[ServerApiSettingsDto](raw, "ServerApiSettingsDto") &&
+      checkModel[ServerVersionDto](raw, "ServerVersionDto") &&
       checkWith[ServerAttachmentSettingsDto](raw, "ServerAttachmentSettingsDto")(_.toDomain) &&
       checkWith[ServerRepositorySettingsDto](raw, "ServerRepositorySettingsDto")(_.toDomain) &&
       checkWith[ServerUiSettingsDto](raw, "ServerUiSettingsDto")(_.toDomain) &&

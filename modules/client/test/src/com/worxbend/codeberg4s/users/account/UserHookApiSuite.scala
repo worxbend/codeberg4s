@@ -83,7 +83,7 @@ final class UserHookApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(201, UserHookApiSuite.HookBody))
 
     onApi(backend): api =>
-      api.attempt.create(command).map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+      api.attempt.create(command).map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a secret sent on the way in never comes back on the way out"):
     onApi(responding(201, UserHookApiSuite.HookWithSecretBody)): api =>

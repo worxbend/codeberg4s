@@ -30,9 +30,9 @@ import com.worxbend.codeberg4s.{BaseUri, WireVocabulary}
   * A `url` that carries user information is refused the same way. `https://bot:token@hooks.example/...` would otherwise
   * sit in [[entries]], and the generated `toString` would print the token. [[HookConfig.of]] leaves that URL out,
   * [[HookConfig.from]] drops it, and [[withEntry]] ignores the replacement. The authority check is
-  * [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]]: an `@` in the path is not user information. The `url` key is
-  * matched the way [[HookConfig.RedactedKeys]] are, and the scheme case-insensitively, so `" URL "` and `HTTPS://` are
-  * refused too.
+  * [[com.worxbend.codeberg4s.BaseUri]] (`BaseUri.carriesUserInfo`): an `@` in the path is not user information. The
+  * `url` key is matched the way [[HookConfig.RedactedKeys]] are, and the scheme case-insensitively, so `" URL "` and
+  * `HTTPS://` are refused too.
   *
   * The `url` value can itself be a credential when the hook type puts the secret in the URL's path or query rather than
   * its authority. Forgejo builds a Telegram hook's url as `https://api.telegram.org/bot<token>/sendMessage?...` and a
@@ -104,8 +104,9 @@ object HookConfig:
 
   /** The configuration Forgejo requires of every hook type: where to post, and in what encoding.
     *
-    * A URL for which [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]] is true is not stored. The content type still
-    * is, so the refusal does not invent a second constructor, and the credential never reaches [[HookConfig.entries]].
+    * A URL for which `BaseUri.carriesUserInfo` (on [[com.worxbend.codeberg4s.BaseUri]]) is true is not stored. The
+    * content type still is, so the refusal does not invent a second constructor, and the credential never reaches
+    * [[HookConfig.entries]].
     */
   def of(url: String, contentType: HookContentType): HookConfig =
     from(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))

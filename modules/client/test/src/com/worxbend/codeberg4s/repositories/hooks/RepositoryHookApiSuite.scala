@@ -233,6 +233,59 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("hooks.attempt mirrors forward webhook delete and Git hook operations and match Future rail failures"):
+    val path    = s"$Repository/hooks/git/pre-receive"
+    val editCmd = EditGitHook.of("#!/bin/sh\nexit 0\n")
+
+    for
+      _ <- verifyAttemptParity(
+             RepositoryHookApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Repository/hooks/4242",
+             RepositoryHookApi.DeleteOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.delete(Handle, Name, Identifier))(_.attempt.delete(Handle, Name, Identifier))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             RepositoryHookApi.apply,
+             200,
+             RepositoryHookApiSuite.GitHookBody,
+             "GET",
+             path,
+             RepositoryHookApi.GetGitHookOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.gitHook(Handle, Name, PreReceive))(_.attempt.gitHook(Handle, Name, PreReceive))(h =>
+             assertEquals(h.name.value, "pre-receive")
+           )
+      _ <- verifyAttemptParity(
+             RepositoryHookApi.apply,
+             200,
+             RepositoryHookApiSuite.GitHookBody,
+             "PATCH",
+             path,
+             RepositoryHookApi.EditGitHookOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.editGitHook(Handle, Name, PreReceive, editCmd))(_.attempt.editGitHook(Handle, Name, PreReceive, editCmd))(
+             h => assertEquals(h.isActive, Some(true))
+           )
+      _ <- verifyAttemptParity(
+             RepositoryHookApi.apply,
+             204,
+             "",
+             "DELETE",
+             path,
+             RepositoryHookApi.DeleteGitHookOperation,
+             403,
+             HookStubs.NotFoundBody,
+           )(_.deleteGitHook(Handle, Name, PreReceive))(_.attempt.deleteGitHook(Handle, Name, PreReceive))(u =>
+             assertEquals(u, ())
+           )
+    yield ()
+
   private def onApi[A](backend: Backend[Future])(use: RepositoryHookApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryHookApi(pipeline)))
 

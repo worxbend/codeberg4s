@@ -37,6 +37,14 @@ final class OrganizationBuilderSuite extends FunSuite:
       command.repositoryAdminsChangeTeamAccess(false),
       command.copy(repoAdminChangeTeamAccess = Some(false)),
     )
+    assertEquals(
+      command.forbiddingRepositoryAdminsToChangeTeamAccess,
+      command.copy(repoAdminChangeTeamAccess = Some(false)),
+    )
+    assertEquals(
+      command.forbiddingRepositoryAdminsToChangeTeamAccess.allowingRepositoryAdminsToChangeTeamAccess,
+      command.copy(repoAdminChangeTeamAccess = Some(true)),
+    )
 
   // --- EditOrganization -----------------------------------------------------
 
@@ -52,6 +60,14 @@ final class OrganizationBuilderSuite extends FunSuite:
     assertEquals(
       edit.repositoryAdminsChangeTeamAccess(false),
       edit.copy(repoAdminChangeTeamAccess = Some(false)),
+    )
+    assertEquals(
+      edit.forbiddingRepositoryAdminsToChangeTeamAccess,
+      edit.copy(repoAdminChangeTeamAccess = Some(false)),
+    )
+    assertEquals(
+      edit.forbiddingRepositoryAdminsToChangeTeamAccess.allowingRepositoryAdminsToChangeTeamAccess,
+      edit.copy(repoAdminChangeTeamAccess = Some(true)),
     )
 
   test("an organisation edit that changes only the website says nothing about the name, which is a separate endpoint"):
@@ -95,7 +111,17 @@ final class OrganizationBuilderSuite extends FunSuite:
       edit.copy(unitPermissions = edit.unitPermissions.updated("repo.code", TeamPermission.Admin)),
     )
     assertEquals(edit.creatingRepositories(false), edit.copy(canCreateOrgRepo = Some(false)))
+    assertEquals(edit.forbiddingRepositoryCreation, edit.copy(canCreateOrgRepo = Some(false)))
+    assertEquals(
+      edit.forbiddingRepositoryCreation.allowingRepositoryCreation,
+      edit.copy(canCreateOrgRepo = Some(true)),
+    )
     assertEquals(edit.includingAllRepositories(false), edit.copy(includesAllRepositories = Some(false)))
+    assertEquals(edit.restrictingToExplicitRepositories, edit.copy(includesAllRepositories = Some(false)))
+    assertEquals(
+      edit.restrictingToExplicitRepositories.includingEveryRepository,
+      edit.copy(includesAllRepositories = Some(true)),
+    )
 
   test("no team-edit builder can change the name, because every edit is a rename and the caller states it once"):
     assertEquals(populatedTeamEdit.describedAs("replaced").name, Reviewers)

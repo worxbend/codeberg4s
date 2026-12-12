@@ -19,4 +19,4 @@ private[codeberg4s] object RepoTopicOptionsDto:
 
   /** Renders the complete replacement set as the JSON body to `PUT`. */
   def render(topics: Vector[Topic]): String =
-    Json.render(JsonValue.Obj(TopicNamesDto.EntriesKey -> WireValues.strings(topics.map(_.value))))
+    Json.render(JsonValue.Obj(TopicNamesDto.EntriesKey -> WireValues.stringsOf(topics)(_.value)))

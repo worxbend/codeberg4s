@@ -460,6 +460,8 @@ object RepositoryAdminApi:
     def deleteAvatar(owner: Owner, name: RepoName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteAvatar(owner, name))
 
+  private val TransferSegment: String = "transfer"
+
   private def createRequest(command: CreateRepository): CodebergRequest =
     write(
       CreateOperation,
@@ -494,7 +496,7 @@ object RepositoryAdminApi:
     write(
       TransferOperation,
       HttpMethod.Post,
-      RepositoryRequests.repositoryPath(owner, name) :+ "transfer",
+      transferPath(owner, name),
       TransferRepoOptionDto.render(command),
     )
 
@@ -502,24 +504,29 @@ object RepositoryAdminApi:
     bodiless(
       AcceptTransferOperation,
       HttpMethod.Post,
-      RepositoryRequests.repositoryPath(owner, name) ++ List("transfer", "accept")
+      transferPath(owner, name) :+ "accept",
     )
 
   private def rejectTransferRequest(owner: Owner, name: RepoName): CodebergRequest =
     bodiless(
       RejectTransferOperation,
       HttpMethod.Post,
-      RepositoryRequests.repositoryPath(owner, name) ++ List("transfer", "reject")
+      transferPath(owner, name) :+ "reject",
     )
 
   private def convertRequest(owner: Owner, name: RepoName): CodebergRequest =
     bodiless(ConvertOperation, HttpMethod.Post, RepositoryRequests.repositoryPath(owner, name) :+ "convert")
 
   private def createBranchRequest(owner: Owner, name: RepoName, command: CreateBranch): CodebergRequest =
-    write(CreateBranchOperation, HttpMethod.Post, branchesPath(owner, name), BranchOptionDto.renderCreate(command))
+    write(
+      CreateBranchOperation,
+      HttpMethod.Post,
+      RepositoryRequests.branchesPath(owner, name),
+      BranchOptionDto.renderCreate(command),
+    )
 
   private def deleteBranchRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    remove(DeleteBranchOperation, branchesPath(owner, name) ++ branch.segments)
+    remove(DeleteBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments)
 
   private def renameBranchRequest(
       owner: Owner,
@@ -530,7 +537,7 @@ object RepositoryAdminApi:
     write(
       RenameBranchOperation,
       HttpMethod.Patch,
-      branchesPath(owner, name) ++ branch.segments,
+      RepositoryRequests.branchesPath(owner, name) ++ branch.segments,
       BranchOptionDto.renderRename(command),
     )
 
@@ -540,8 +547,8 @@ object RepositoryAdminApi:
   private def deleteAvatarRequest(owner: Owner, name: RepoName): CodebergRequest =
     remove(DeleteAvatarOperation, avatarPath(owner, name))
 
-  private def branchesPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "branches"
+  private def transferPath(owner: Owner, name: RepoName): List[String] =
+    RepositoryRequests.repositoryPath(owner, name) :+ TransferSegment
 
   private def avatarPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ "avatar"

@@ -59,7 +59,7 @@ final class IssueLabelApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, Bug, EditLabel.Empty.describedAs("broken"))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("deleting a repository label is retried, because it names one label row id"):
     val backend = RecordingBackend(flakyThen(204, ""))

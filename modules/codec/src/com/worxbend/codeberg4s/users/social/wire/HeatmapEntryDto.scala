@@ -39,11 +39,18 @@ final case class HeatmapEntryDto(timestamp: Option[Long], contributions: Option[
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, HeatmapEntry] =
     for
-      moment <- Wire.required(at, "timestamp", timestamp).flatMap(Wire.epochSecond(at, "timestamp", _))
+      moment <-
+        Wire.required(
+          at,
+          HeatmapEntryDto.TimestampKey,
+          timestamp
+        ).flatMap(Wire.epochSecond(at, HeatmapEntryDto.TimestampKey, _))
       count  <- Wire.required(at, "contributions", contributions)
     yield HeatmapEntry(at = moment, contributions = count)
 
 object HeatmapEntryDto:
+
+  private val TimestampKey: String = "timestamp"
 
   /** Reads a `UserHeatmapData` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
@@ -54,6 +61,6 @@ object HeatmapEntryDto:
   /** Projects an already-decoded object, so the field spellings exist in exactly one place. */
   def fromFields(fields: JsonFields): HeatmapEntryDto =
     HeatmapEntryDto(
-      timestamp     = fields.number("timestamp"),
+      timestamp     = fields.number(TimestampKey),
       contributions = fields.number("contributions"),
     )

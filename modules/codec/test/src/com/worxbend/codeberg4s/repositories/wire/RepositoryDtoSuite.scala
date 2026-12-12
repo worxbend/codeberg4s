@@ -467,3 +467,10 @@ final class RepositoryDtoSuite extends FunSuite with GoldenFixtures:
     val repoRendered = repository.toString
     assert(repoRendered.contains(cloneSsh), repoRendered)
     assert(repoRendered.contains(originalSsh), repoRendered)
+
+  test("a non-empty topics array whose elements all fail Topic.from converts to Vector.empty"):
+    Json.decode[RepositoryDto](
+      """{"id":1,"name":"r","owner":{"id":2,"login":"o"},"topics":["bad/topic","  ",".."]}"""
+    ).flatMap(_.toDomain) match
+      case Right(repository) => assertEquals(repository.topics.map(_.value), Vector.empty[String])
+      case Left(failure) => fail(s"expected repository conversion to succeed: ${failure.path.render} ${failure.message}")

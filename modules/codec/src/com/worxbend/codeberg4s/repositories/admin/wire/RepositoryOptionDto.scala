@@ -154,7 +154,7 @@ private[codeberg4s] object RepositoryOptionDto:
         builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
         builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
         WireValues.appendStr(builder, DescriptionKey, option.description)
-        option.defaultBranch.foreach(branch => builder.addOne(DefaultBranchKey -> JsonValue.Str(branch.value)).discard)
+        WireValues.appendStrOf(builder, DefaultBranchKey, option.defaultBranch)(_.value)
         WireValues.appendStr(builder, ReadmeKey, option.readme)
         WireValues.appendStr(builder, GitignoresKey, option.gitignores)
         WireValues.appendStr(builder, LicenseKey, option.license)
@@ -163,13 +163,13 @@ private[codeberg4s] object RepositoryOptionDto:
         builder.addOne(PrivateKey -> JsonValue.Bool(option.isPrivate)).discard
         builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
         builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
-        option.defaultBranch.foreach(branch => builder.addOne(DefaultBranchKey -> JsonValue.Str(branch.value)).discard)
+        WireValues.appendStrOf(builder, DefaultBranchKey, option.defaultBranch)(_.value)
         WireValues.appendStr(builder, GitignoresKey, option.gitignores)
         WireValues.appendStr(builder, LicenseKey, option.license)
         WireValues.appendStr(builder, ReadmeKey, option.readme)
     WireValues.appendStr(builder, IssueLabelsKey, option.issueLabels)
-    option.objectFormat.foreach(format => builder.addOne(ObjectFormatNameKey -> JsonValue.Str(format.wireValue)).discard)
-    option.trustModel.foreach(model => builder.addOne(TrustModelKey -> JsonValue.Str(model.wireValue)).discard)
+    WireValues.appendStrOf(builder, ObjectFormatNameKey, option.objectFormat)(_.wireValue)
+    WireValues.appendStrOf(builder, TrustModelKey, option.trustModel)(_.wireValue)
     Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`.
@@ -178,13 +178,13 @@ private[codeberg4s] object RepositoryOptionDto:
     * `{}`, which Forgejo accepts and which changes nothing.
     */
   def renderEdit(command: EditRepository): String =
-    val builder          = VectorBuilder[(String, JsonValue)]()
-    command.name.foreach(value          => builder.addOne(NameKey -> JsonValue.Str(value.value)).discard)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, NameKey, command.name)(_.value)
     WireValues.appendStr(builder, DescriptionKey, command.description)
     WireValues.appendStr(builder, "website", command.website)
     WireValues.appendBool(builder, PrivateKey, command.isPrivate)
     WireValues.appendBool(builder, TemplateKey, command.isTemplate)
-    command.defaultBranch.foreach(value => builder.addOne(DefaultBranchKey -> JsonValue.Str(value.value)).discard)
+    WireValues.appendStrOf(builder, DefaultBranchKey, command.defaultBranch)(_.value)
     WireValues.appendBool(builder, "archived", command.archived)
     appendUnitFields(builder, command)
     appendMergeFields(builder, command)
@@ -212,24 +212,20 @@ private[codeberg4s] object RepositoryOptionDto:
     WireValues.appendBool(builder, "autodetect_manual_merge", command.autodetectManualMerge)
     WireValues.appendBool(builder, "default_delete_branch_after_merge", command.defaultDeleteBranchAfterMerge)
     WireValues.appendBool(builder, "default_allow_maintainer_edit", command.defaultAllowMaintainerEdit)
-    command.defaultMergeStyle.foreach(style  =>
-      builder.addOne("default_merge_style" -> JsonValue.Str(style.wireValue)).discard
-    )
-    command.defaultUpdateStyle.foreach(style =>
-      builder.addOne("default_update_style" -> JsonValue.Str(style.wireValue)).discard
-    )
+    WireValues.appendStrOf(builder, "default_merge_style", command.defaultMergeStyle)(_.wireValue)
+    WireValues.appendStrOf(builder, "default_update_style", command.defaultUpdateStyle)(_.wireValue)
     WireValues.appendBool(builder, "ignore_whitespace_conflicts", command.ignoreWhitespaceConflicts)
 
   private def appendMirrorFields(builder: FieldBuilder, command: EditRepository): Unit =
     WireValues.appendBool(builder, "enable_prune", command.enablePrune)
     WireValues.appendStr(builder, "mirror_interval", command.mirrorInterval)
-    command.wikiBranch.foreach(branch => builder.addOne("wiki_branch" -> JsonValue.Str(branch.value)).discard)
+    WireValues.appendStrOf(builder, "wiki_branch", command.wikiBranch)(_.value)
     WireValues.appendBool(builder, "globally_editable_wiki", command.globallyEditableWiki)
 
   private def appendTrackerFields(builder: FieldBuilder, command: EditRepository): Unit =
-    command.externalTracker.foreach(settings => builder.addOne("external_tracker" -> externalTracker(settings)).discard)
-    command.externalWiki.foreach(settings    => builder.addOne("external_wiki" -> externalWiki(settings)).discard)
-    command.internalTracker.foreach(settings => builder.addOne("internal_tracker" -> internalTracker(settings)).discard)
+    WireValues.appendValue(builder, "external_tracker", command.externalTracker)(externalTracker)
+    WireValues.appendValue(builder, "external_wiki", command.externalWiki)(externalWiki)
+    WireValues.appendValue(builder, "internal_tracker", command.internalTracker)(internalTracker)
 
   private def externalTracker(settings: ExternalTrackerSettings): JsonValue =
     val builder = VectorBuilder[(String, JsonValue)]()

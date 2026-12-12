@@ -447,10 +447,10 @@ object RepositoryApi:
     read(SearchOperation, RepositoryRequests.reposPath :+ "search", RepositoryQueries.search(query, params))
 
   private def branchesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListBranchesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "branches", PagingQuery.window(params))
+    read(ListBranchesOperation, RepositoryRequests.branchesPath(owner, name), PagingQuery.window(params))
 
   private def branchRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    read(GetBranchOperation, (RepositoryRequests.repositoryPath(owner, name) :+ "branches") ++ branch.segments, Nil)
+    read(GetBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments, Nil)
 
   private def tagsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
     read(ListTagsOperation, PublishingRequests.tagsPath(owner, name), PagingQuery.window(params))
@@ -458,7 +458,7 @@ object RepositoryApi:
   private def commitsRequest(owner: Owner, name: RepoName, query: CommitQuery, params: PageParams): CodebergRequest =
     read(
       ListCommitsOperation,
-      RepositoryRequests.repositoryPath(owner, name) :+ "commits",
+      RepositoryRequests.commitsPath(owner, name),
       RepositoryQueries.commits(query.sha, query.path, query.not) ++ PagingQuery.window(params),
     )
 
@@ -474,7 +474,7 @@ object RepositoryApi:
   private def contentsRequest(owner: Owner, name: RepoName, path: ContentPath, ref: Option[RefName]): CodebergRequest =
     read(
       GetContentsOperation,
-      (RepositoryRequests.repositoryPath(owner, name) :+ "contents") ++ path.segments,
+      RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       GitDataQueries.atRef(ref),
     )
 

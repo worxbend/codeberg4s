@@ -225,7 +225,7 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, Number, EditIssue.Empty.close)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("issues.comments.create POSTs the comment body to the issue's comments"):
     val backend = RecordingBackend(responding(201, IssueApiSuite.CommentBody))
@@ -304,6 +304,88 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
         raised <- api.listComments(Handle, Name, Number, CommentQuery.Empty).failed
         typed  <- api.attempt.listComments(Handle, Name, Number, CommentQuery.Empty)
       yield assertRailsAgree(raised, typed)
+
+  test("issues.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base      = "https://forge.example/api/v1/repos/Codeberg/Community"
+    val comment   = orFail(CreateComment.of("looks right"))
+    val newLabel  = CreateLabel.of(orFail(LabelName.from("bug")), orFail(LabelColor.from("ee0701")))
+    val pageFirst = PageParams.First
+
+    for
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             201,
+             IssueApiSuite.CommentBody,
+             "POST",
+             s"$base/issues/2966/comments",
+             IssueApi.CreateCommentOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.createComment(Handle, Name, Number, comment))(_.attempt.createComment(Handle, Name, Number, comment))(
+             c =>
+               assertEquals(c.body, Some("looks right"))
+           )
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             IssueApiSuite.LabelListBody,
+             "GET",
+             s"$base/labels",
+             IssueApi.ListLabelsOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.listLabels(Handle, Name, pageFirst))(_.attempt.listLabels(Handle, Name, pageFirst))(p =>
+             assertEquals(p.items.map(_.id.value), Vector(102L))
+           )
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             201,
+             IssueApiSuite.LabelBody,
+             "POST",
+             s"$base/labels",
+             IssueApi.CreateLabelOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.createLabel(Handle, Name, newLabel))(_.attempt.createLabel(Handle, Name, newLabel))(l =>
+             assertEquals(l.name, "bug")
+           )
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             s"[${IssueApiSuite.MilestoneBody}]",
+             "GET",
+             s"$base/milestones",
+             IssueApi.ListMilestonesOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.listMilestones(Handle, Name, StateFilter.All, pageFirst))(
+             _.attempt.listMilestones(Handle, Name, StateFilter.All, pageFirst)
+           )(p => assertEquals(p.items.map(_.id.value), Vector(3109L)))
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             IssueApiSuite.MilestoneBody,
+             "GET",
+             s"$base/milestones/3109",
+             IssueApi.GetMilestoneOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.getMilestone(Handle, Name, Release))(_.attempt.getMilestone(Handle, Name, Release))(m =>
+             assertEquals(m.id, Release)
+           )
+      _ <- verifyAttemptParity(
+             IssueApi.apply,
+             200,
+             "[]",
+             "GET",
+             s"$base/issues/2966/timeline",
+             IssueApi.TimelineOperation,
+             404,
+             IssueApiSuite.NotFoundBody,
+           )(_.timeline(Handle, Name, Number, CommentQuery.Empty, pageFirst))(
+             _.attempt.timeline(Handle, Name, Number, CommentQuery.Empty, pageFirst)
+           )(p => assert(p.items.isEmpty))
+    yield ()
 
   // --- harness --------------------------------------------------------------
 

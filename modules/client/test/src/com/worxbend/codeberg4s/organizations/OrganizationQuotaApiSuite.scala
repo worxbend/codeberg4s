@@ -139,6 +139,34 @@ final class OrganizationQuotaApiSuite extends FunSuite with OrganizationStubs:
         assertEquals(operationOf(typed), OrganizationQuotaApi.ArtifactsOperation)
         assertRailsAgree(raised, typed)
 
+  test("orgs.quota.attempt mirrors forward attachments and packages, and match Future rail failures"):
+    for
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             200,
+             "[]",
+             "GET",
+             "https://forge.example/api/v1/orgs/forgejo/quota/attachments",
+             OrganizationQuotaApi.AttachmentsOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.quota.attachments(Org, PageParams.First))(_.quota.attempt.attachments(Org, PageParams.First))(p =>
+             assert(p.items.isEmpty)
+           )
+      _ <- verifyAttemptParity(
+             OrganizationApi.apply,
+             200,
+             "[]",
+             "GET",
+             "https://forge.example/api/v1/orgs/forgejo/quota/packages",
+             OrganizationQuotaApi.PackagesOperation,
+             403,
+             OrganizationStubs.UnauthorizedBody,
+           )(_.quota.packages(Org, PageParams.First))(_.quota.attempt.packages(Org, PageParams.First))(p =>
+             assert(p.items.isEmpty)
+           )
+    yield ()
+
 /** The response bodies this suite stubs. Derived from the spec's quota definitions; no capture exists. */
 object OrganizationQuotaApiSuite:
 

@@ -116,7 +116,7 @@ final class IssueAttachmentApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .editOnIssue(Handle, Name, Number, Attachment, EditAttachment.Empty.renamedTo("build.log"))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("a delete is retried, because it names one attachment row id"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -190,6 +190,99 @@ final class IssueAttachmentApiSuite extends FunSuite with IssueLaneHarness:
       api.attempt.getOnIssue(Handle, Name, Number, Attachment).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.name")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("attachments.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base      = "https://forge.example/api/v1/repos/Codeberg/Community"
+    val issueBase = s"$base/issues/2966/assets"
+    val cmtBase   = s"$base/issues/comments/20366420/assets"
+    val editCmd   = EditAttachment.Empty.renamedTo("build.log")
+
+    for
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             200,
+             s"[$AttachmentBody]",
+             "GET",
+             issueBase,
+             IssueAttachmentApi.ListForIssueOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.listForIssue(Handle, Name, Number))(_.attempt.listForIssue(Handle, Name, Number))(a =>
+             assertEquals(a.map(_.id), Vector(Attachment))
+           )
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$issueBase/88",
+             IssueAttachmentApi.DeleteOnIssueOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.deleteOnIssue(Handle, Name, Number, Attachment))(
+             _.attempt.deleteOnIssue(Handle, Name, Number, Attachment)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             200,
+             s"[$AttachmentBody]",
+             "GET",
+             cmtBase,
+             IssueAttachmentApi.ListForCommentOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.listForComment(Handle, Name, CommentRef))(_.attempt.listForComment(Handle, Name, CommentRef))(a =>
+             assertEquals(a.map(_.id), Vector(Attachment))
+           )
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             201,
+             AttachmentBody,
+             "POST",
+             cmtBase,
+             IssueAttachmentApi.UploadToCommentOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.uploadToComment(Handle, Name, CommentRef, upload))(
+             _.attempt.uploadToComment(Handle, Name, CommentRef, upload)
+           )(a => assertEquals(a.id, Attachment))
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             200,
+             AttachmentBody,
+             "GET",
+             s"$cmtBase/88",
+             IssueAttachmentApi.GetOnCommentOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.getOnComment(Handle, Name, CommentRef, Attachment))(
+             _.attempt.getOnComment(Handle, Name, CommentRef, Attachment)
+           )(a => assertEquals(a.id, Attachment))
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             201,
+             AttachmentBody,
+             "PATCH",
+             s"$cmtBase/88",
+             IssueAttachmentApi.EditOnCommentOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.editOnComment(Handle, Name, CommentRef, Attachment, editCmd))(
+             _.attempt.editOnComment(Handle, Name, CommentRef, Attachment, editCmd)
+           )(a => assertEquals(a.id, Attachment))
+      _ <- verifyAttemptParity(
+             IssueAttachmentApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$cmtBase/88",
+             IssueAttachmentApi.DeleteOnCommentOperation,
+             413,
+             IssueAttachmentApiSuite.TooLargeBody,
+           )(_.deleteOnComment(Handle, Name, CommentRef, Attachment))(
+             _.attempt.deleteOnComment(Handle, Name, CommentRef, Attachment)
+           )(u => assertEquals(u, ()))
+    yield ()
 
   private def onApi[A](backend: Backend[Future])(use: IssueAttachmentApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueAttachmentApi(pipeline)))

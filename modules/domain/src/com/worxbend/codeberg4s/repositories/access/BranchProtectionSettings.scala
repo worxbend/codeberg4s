@@ -121,8 +121,20 @@ final case class BranchProtectionSettings private[codeberg4s] (
   /** States whether pushing to a matching branch is permitted at all. */
   def pushing(allowed: Boolean): BranchProtectionSettings = copy(enablePush = Some(allowed))
 
+  /** Permits pushing directly to matching branches. */
+  def allowingPush: BranchProtectionSettings = pushing(true)
+
+  /** Forbids direct pushes to matching branches, leaving them merge-only. */
+  def forbiddingPush: BranchProtectionSettings = pushing(false)
+
   /** States whether the push whitelist is consulted. */
   def pushWhitelisting(enabled: Boolean): BranchProtectionSettings = copy(enablePushWhitelist = Some(enabled))
+
+  /** Enables consulting the push whitelist. */
+  def enablingPushWhitelist: BranchProtectionSettings = pushWhitelisting(true)
+
+  /** Disables consulting the push whitelist. */
+  def disablingPushWhitelist: BranchProtectionSettings = pushWhitelisting(false)
 
   /** Replaces the accounts on the push whitelist. */
   def pushWhitelistedTo(usernames: Vector[Username]): BranchProtectionSettings =
@@ -136,8 +148,20 @@ final case class BranchProtectionSettings private[codeberg4s] (
   def pushWhitelistingDeployKeys(enabled: Boolean): BranchProtectionSettings =
     copy(pushWhitelistDeployKeys = Some(enabled))
 
+  /** Allows deploy keys with write access to bypass the push whitelist. */
+  def allowingPushWhitelistDeployKeys: BranchProtectionSettings = pushWhitelistingDeployKeys(true)
+
+  /** Forbids deploy keys with write access from bypassing the push whitelist. */
+  def forbiddingPushWhitelistDeployKeys: BranchProtectionSettings = pushWhitelistingDeployKeys(false)
+
   /** States whether the merge whitelist is consulted. */
   def mergeWhitelisting(enabled: Boolean): BranchProtectionSettings = copy(enableMergeWhitelist = Some(enabled))
+
+  /** Enables consulting the merge whitelist. */
+  def enablingMergeWhitelist: BranchProtectionSettings = mergeWhitelisting(true)
+
+  /** Disables consulting the merge whitelist. */
+  def disablingMergeWhitelist: BranchProtectionSettings = mergeWhitelisting(false)
 
   /** Replaces the accounts on the merge whitelist. */
   def mergeWhitelistedTo(usernames: Vector[Username]): BranchProtectionSettings =
@@ -150,6 +174,12 @@ final case class BranchProtectionSettings private[codeberg4s] (
   /** States whether status checks are required before a merge. */
   def statusChecking(enabled: Boolean): BranchProtectionSettings = copy(enableStatusCheck = Some(enabled))
 
+  /** Requires status checks to pass before a merge. */
+  def enablingStatusCheck: BranchProtectionSettings = statusChecking(true)
+
+  /** Does not require status checks before a merge. */
+  def disablingStatusCheck: BranchProtectionSettings = statusChecking(false)
+
   /** Replaces the status check contexts that must report success. */
   def statusCheckingContexts(contexts: Vector[String]): BranchProtectionSettings =
     copy(statusCheckContexts = Some(contexts))
@@ -160,6 +190,12 @@ final case class BranchProtectionSettings private[codeberg4s] (
   /** States whether only whitelisted reviewers' approvals count. */
   def approvalWhitelisting(enabled: Boolean): BranchProtectionSettings =
     copy(enableApprovalsWhitelist = Some(enabled))
+
+  /** Restricts counted approvals to reviewers on the approval whitelist. */
+  def enablingApprovalWhitelist: BranchProtectionSettings = approvalWhitelisting(true)
+
+  /** Counts approvals from any reviewer rather than consulting the approval whitelist. */
+  def disablingApprovalWhitelist: BranchProtectionSettings = approvalWhitelisting(false)
 
   /** Replaces the accounts whose approvals count. */
   def approvalWhitelistedTo(usernames: Vector[Username]): BranchProtectionSettings =
@@ -173,25 +209,61 @@ final case class BranchProtectionSettings private[codeberg4s] (
   def blockingOnRejectedReviews(enabled: Boolean): BranchProtectionSettings =
     copy(blockOnRejectedReviews = Some(enabled))
 
+  /** Blocks merging when any review requests changes. */
+  def blockingRejectedReviews: BranchProtectionSettings = blockingOnRejectedReviews(true)
+
+  /** Allows merging even when a review has requested changes. */
+  def notBlockingRejectedReviews: BranchProtectionSettings = blockingOnRejectedReviews(false)
+
   /** States whether an outstanding official review request blocks the merge. */
   def blockingOnOfficialReviewRequests(enabled: Boolean): BranchProtectionSettings =
     copy(blockOnOfficialReviewRequests = Some(enabled))
+
+  /** Blocks merging while an official review request is outstanding. */
+  def blockingOfficialReviewRequests: BranchProtectionSettings = blockingOnOfficialReviewRequests(true)
+
+  /** Allows merging without waiting for outstanding official review requests. */
+  def notBlockingOfficialReviewRequests: BranchProtectionSettings = blockingOnOfficialReviewRequests(false)
 
   /** States whether a branch behind its base must be updated before merging. */
   def blockingOnOutdatedBranch(enabled: Boolean): BranchProtectionSettings =
     copy(blockOnOutdatedBranch = Some(enabled))
 
+  /** Blocks merging when the head branch is behind its base branch. */
+  def blockingOutdatedBranch: BranchProtectionSettings = blockingOnOutdatedBranch(true)
+
+  /** Allows merging even when the head branch is behind its base branch. */
+  def notBlockingOutdatedBranch: BranchProtectionSettings = blockingOnOutdatedBranch(false)
+
   /** States whether a new push discards existing approvals. */
   def dismissingStaleApprovals(enabled: Boolean): BranchProtectionSettings =
     copy(dismissStaleApprovals = Some(enabled))
+
+  /** Discards existing approvals when new commits are pushed. */
+  def withStaleApprovalsDismissed: BranchProtectionSettings = dismissingStaleApprovals(true)
+
+  /** Retains existing approvals when new commits are pushed. */
+  def withStaleApprovalsKept: BranchProtectionSettings = dismissingStaleApprovals(false)
 
   /** States whether approvals of a superseded head stop counting. */
   def ignoringStaleApprovals(enabled: Boolean): BranchProtectionSettings =
     copy(ignoreStaleApprovals = Some(enabled))
 
+  /** Stops counting approvals given to a superseded head without discarding them. */
+  def withStaleApprovalsIgnored: BranchProtectionSettings = ignoringStaleApprovals(true)
+
+  /** Continues counting approvals given to a superseded head. */
+  def withStaleApprovalsCounted: BranchProtectionSettings = ignoringStaleApprovals(false)
+
   /** States whether every commit must be signed. */
   def requiringSignedCommits(enabled: Boolean): BranchProtectionSettings =
     copy(requireSignedCommits = Some(enabled))
+
+  /** Requires every commit reaching a matching branch to carry a trusted signature. */
+  def enforcingSignedCommits: BranchProtectionSettings = requiringSignedCommits(true)
+
+  /** Allows unsigned commits on matching branches. */
+  def allowingUnsignedCommits: BranchProtectionSettings = requiringSignedCommits(false)
 
   /** Replaces the protected-file glob list, in Forgejo's semicolon-separated spelling. */
   def protectingFiles(patterns: String): BranchProtectionSettings = copy(protectedFilePatterns = Some(patterns))
@@ -201,6 +273,12 @@ final case class BranchProtectionSettings private[codeberg4s] (
 
   /** States whether repository administrators are bound by the rule. */
   def applyingToAdmins(enabled: Boolean): BranchProtectionSettings = copy(applyToAdmins = Some(enabled))
+
+  /** Binds repository administrators to the protection rule. */
+  def appliedToAdmins: BranchProtectionSettings = applyingToAdmins(true)
+
+  /** Exempts repository administrators from the protection rule. */
+  def exemptingAdmins: BranchProtectionSettings = applyingToAdmins(false)
 
 object BranchProtectionSettings:
 

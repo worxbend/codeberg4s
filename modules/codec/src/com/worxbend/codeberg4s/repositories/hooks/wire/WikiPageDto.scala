@@ -98,7 +98,7 @@ final case class WikiPageDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, WikiPage] =
     for
-      pageTitle <- Wire.required(at, "title", title)
+      pageTitle <- Wire.required(at, WikiPageDto.TitleKey, title)
       revision  <- WikiPageDto.revision(at, lastCommit)
     yield WikiPage(
       title       = pageTitle,
@@ -119,6 +119,8 @@ object WikiPageDto:
   /** The wire key a page's most recent revision arrives under. */
   val LastCommitKey: String = "last_commit"
 
+  private[wire] val TitleKey: String = "title"
+
   /** Reads a `WikiPage` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
@@ -128,7 +130,7 @@ object WikiPageDto:
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): WikiPageDto =
     WikiPageDto(
-      title         = fields.text("title"),
+      title         = fields.text(TitleKey),
       contentBase64 = fields.rawText(ContentKey),
       sidebar       = fields.text("sidebar"),
       footer        = fields.text("footer"),
@@ -163,7 +165,7 @@ final case class WikiPageMetaDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, WikiPageMeta] =
     for
-      pageTitle <- Wire.required(at, "title", title)
+      pageTitle <- Wire.required(at, WikiPageDto.TitleKey, title)
       revision  <- WikiPageDto.revision(at, lastCommit)
     yield WikiPageMeta(title = pageTitle, htmlUrl = htmlUrl, subUrl = subUrl, lastCommit = revision)
 
@@ -178,7 +180,7 @@ object WikiPageMetaDto:
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): WikiPageMetaDto =
     WikiPageMetaDto(
-      title      = fields.text("title"),
+      title      = fields.text(WikiPageDto.TitleKey),
       htmlUrl    = fields.text("html_url"),
       subUrl     = fields.text("sub_url"),
       lastCommit = fields.nested(WikiPageDto.LastCommitKey).map(WikiCommitDto.fromFields),

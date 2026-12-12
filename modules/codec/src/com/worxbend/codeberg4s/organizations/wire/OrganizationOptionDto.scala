@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.organizations.wire
 
 import com.worxbend.codeberg4s.AvatarImage
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.organizations.{CreateOrganization, EditOrganization, OrgName}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.account.wire.AccountOptionDto
@@ -107,15 +107,13 @@ private[codeberg4s] object OrganizationOptionDto:
       builder: VectorBuilder[(String, JsonValue)],
       command: EditOrganization,
   ): Unit =
-    command.fullName.foreach(text    => builder.addOne(FullNameKey -> JsonValue.Str(text)).discard)
-    command.description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
-    command.email.foreach(address    => builder.addOne(EmailKey -> JsonValue.Str(address)).discard)
-    command.website.foreach(url      => builder.addOne(WebsiteKey -> JsonValue.Str(url)).discard)
-    command.location.foreach(place   => builder.addOne(LocationKey -> JsonValue.Str(place)).discard)
-    command.visibility.foreach(level => builder.addOne(VisibilityKey -> JsonValue.Str(level.wireName)).discard)
-    command.repoAdminChangeTeamAccess.foreach(flag =>
-      builder.addOne(RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)).discard
-    )
+    WireValues.appendStr(builder, FullNameKey, command.fullName)
+    WireValues.appendStr(builder, DescriptionKey, command.description)
+    WireValues.appendStr(builder, EmailKey, command.email)
+    WireValues.appendStr(builder, WebsiteKey, command.website)
+    WireValues.appendStr(builder, LocationKey, command.location)
+    WireValues.appendStrOf(builder, VisibilityKey, command.visibility)(_.wireName)
+    WireValues.appendBool(builder, RepoAdminChangeTeamAccessKey, command.repoAdminChangeTeamAccess)
 
   /** Renders `RenameOrgOption` — the body of `POST /orgs/{org}/rename`.
     *

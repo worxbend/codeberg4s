@@ -89,7 +89,7 @@ final class IssueMilestoneApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, Release, EditMilestone.Empty.close)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("a delete is retried, because it names one milestone row id"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -118,6 +118,18 @@ final class IssueMilestoneApiSuite extends FunSuite with IssueLaneHarness:
       api.attempt.create(Handle, Name, orFail(CreateMilestone.of("v1.0"))).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.state")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("milestones.attempt.delete forwards DELETE and matches Future rail failures"):
+    verifyAttemptParity(
+      IssueMilestoneApi.apply,
+      204,
+      "",
+      "DELETE",
+      "https://forge.example/api/v1/repos/Codeberg/Community/milestones/3109",
+      IssueMilestoneApi.DeleteOperation,
+      404,
+      IssueLaneHarness.NotFoundBody,
+    )(_.delete(Handle, Name, Release))(_.attempt.delete(Handle, Name, Release))(u => assertEquals(u, ()))
 
   private def onApi[A](backend: Backend[Future])(use: IssueMilestoneApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueMilestoneApi(pipeline)))

@@ -79,27 +79,31 @@ enum RepositoryOrder:
 
 object RepositoryOrder:
 
+  // Indexed by RepositoryOrder.ordinal; keep aligned with enum case order.
+  private[account] val WireValues: IArray[Option[String]] = IArray(
+    None,
+    Some("name"),
+    Some("id"),
+    Some("newest"),
+    Some("oldest"),
+    Some("recentupdate"),
+    Some("leastupdate"),
+    Some("alphabetically"),
+    Some("reversealphabetically"),
+    Some("size"),
+    Some("reversesize"),
+    Some("gitsize"),
+    Some("reversegitsize"),
+    Some("lfssize"),
+    Some("reverselfssize"),
+    Some("moststars"),
+    Some("feweststars"),
+    Some("mostforks"),
+    Some("fewestforks"),
+  )
+
   extension (order: RepositoryOrder)
 
     /** The `order_by` value to send, absent for [[RepositoryOrder.Default]] — which is how "send nothing" is said. */
     def wireValue: Option[String] =
-      order match
-        case Default               => None
-        case Name                  => Some("name")
-        case Id                    => Some("id")
-        case Newest                => Some("newest")
-        case Oldest                => Some("oldest")
-        case RecentUpdate          => Some("recentupdate")
-        case LeastUpdate           => Some("leastupdate")
-        case Alphabetically        => Some("alphabetically")
-        case ReverseAlphabetically => Some("reversealphabetically")
-        case Size                  => Some("size")
-        case ReverseSize           => Some("reversesize")
-        case GitSize               => Some("gitsize")
-        case ReverseGitSize        => Some("reversegitsize")
-        case LfsSize               => Some("lfssize")
-        case ReverseLfsSize        => Some("reverselfssize")
-        case MostStars             => Some("moststars")
-        case FewestStars           => Some("feweststars")
-        case MostForks             => Some("mostforks")
-        case FewestForks           => Some("fewestforks")
+      WireValues(order.ordinal)

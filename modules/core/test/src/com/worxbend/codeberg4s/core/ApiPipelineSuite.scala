@@ -116,7 +116,7 @@ final class ApiPipelineSuite extends FunSuite:
     assertEquals(shortPipe.call[String](shortReq, RetryEligibility.IdempotentOnly), Right("payload"))
     assertEquals(
       shortPort.uris,
-      Vector("https://codeberg.org/api/v1/repos/owner/name/issues?t%2A%2A%2Aen=%2A%2A%2A&other=%2A%2A%2A"),
+      Vector("https://codeberg.org/api/v1/repos/owner/name/issues?t%2A%2A%2Aen=***&other=%2A%2A%2A"),
     )
 
     val keyPort = FakeHttpPort.always(responseOf(200, "payload"))
@@ -130,6 +130,25 @@ final class ApiPipelineSuite extends FunSuite:
     val keyReq  = listing.copy(query = List(("mykey", "val")))
     assertEquals(keyPipe.call[String](keyReq, RetryEligibility.IdempotentOnly), Right("payload"))
     assertEquals(keyPort.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?%2A%2A%2A=val"))
+
+  test(
+    "a sensitive query parameter whose name matches a configured secret renders literal *** without percent-encoding"
+  ):
+    given Decode[String] = body => Right(body.text)
+    val tokenSecret      = ApiToken.from("token").getOrElse(fail("valid test token"))
+    val base             = BaseUri.from("https://codeberg.org/api/v1").getOrElse(fail("valid test base uri"))
+    val port             = FakeHttpPort.always(responseOf(200, "payload"))
+    val pipe             = ApiPipeline[Exec.Result](
+      port,
+      config.copy(auth = Auth.Token(tokenSecret), baseUri = base),
+      FakeTimer(0L),
+      silent,
+      stubErrorBody,
+    )(using Exec.eitherExec)(using JitterSource.Deterministic)
+    val req              = listing.copy(query = List(("token", "val")))
+
+    assertEquals(pipe.call[String](req, RetryEligibility.IdempotentOnly), Right("payload"))
+    assertEquals(port.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?%2A%2A%2A=***"))
 
   test("the URI is scrubbed per segment, per query parameter, and across boundaries when auth carries secrets"):
     given Decode[String] = body => Right(body.text)

@@ -4,7 +4,7 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.IssueQueries
-import com.worxbend.codeberg4s.issues.{Issue, TrackedTime, TrackedTimeQuery}
+import com.worxbend.codeberg4s.issues.{Issue, IssueRequests, TrackedTime, TrackedTimeQuery}
 import com.worxbend.codeberg4s.miscellaneous.SigningKey
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.admin.wire.AdminQueries
@@ -267,7 +267,7 @@ object RepositoryInsightApi:
     read(NewPinAllowedOperation, RepositoryRequests.repositoryPath(owner, name) :+ "new_pin_allowed", Nil)
 
   private def pinnedIssuesRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListPinnedIssuesOperation, RepositoryRequests.repositoryPath(owner, name) ++ List("issues", "pinned"), Nil)
+    read(ListPinnedIssuesOperation, IssueRequests.issuesPath(owner, name) :+ "pinned", Nil)
 
   private def signingKeyRequest(owner: Owner, name: RepoName): CodebergRequest =
     read(SigningKeyOperation, RepositoryRequests.repositoryPath(owner, name) :+ "signing-key.gpg", Nil)

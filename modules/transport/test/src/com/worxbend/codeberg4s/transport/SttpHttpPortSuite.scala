@@ -270,6 +270,24 @@ final class SttpHttpPortSuite extends FunSuite:
       assertEquals(headersOf(result).get("x-total-count"), Some(List("1590")))
       assertEquals(headersOf(result).get("link"), Some(List("<a>; rel=\"next\"", "<b>", "<c>")))
 
+  test("multi-value mixed-case response headers preserve exact wire order"):
+    val headers = List(
+      Header("Set-Cookie", "first=1"),
+      Header("set-cookie", "second=2"),
+      Header("SET-COOKIE", "third=3"),
+      Header("sEt-CoOkIe", "fourth=4"),
+      Header("X-Single", "only"),
+    )
+    val backend = recording(responding(200, headers, "[]"))
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+
+    send(port, awkwardRequest).map: result =>
+      assertEquals(
+        headersOf(result).get("set-cookie"),
+        Some(List("first=1", "second=2", "third=3", "fourth=4")),
+      )
+      assertEquals(headersOf(result).get("x-single"), Some(List("only")))
+
   test("response header normalization folds non-ASCII names and preserves wire order across mixed scripts"):
     val headers = List(
       Header("X-CafÉ", "first"),

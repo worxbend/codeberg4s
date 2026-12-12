@@ -102,7 +102,7 @@ final class OrganizationLabelApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.labels.attempt
         .create(Org, CreateLabel.of(orFail(LabelName.from("bug")), orFail(LabelColor.from("eb6420"))))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the label create was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the label create was repeated"))
 
   test("orgs.labels.edit is never retried, because a repeat would clobber somebody else's rename"):
     val backend = RecordingBackend(flakyThen(200, OrganizationLabelApiSuite.LabelBody))
@@ -110,7 +110,7 @@ final class OrganizationLabelApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.labels.attempt
         .edit(Org, Bug, EditLabel.Empty.archived(true))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the label edit was repeated"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the label edit was repeated"))
 
   test("orgs.labels.delete is retried, because a label id is a row id the instance never reuses"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -169,6 +169,18 @@ final class OrganizationLabelApiSuite extends FunSuite with OrganizationStubs:
       api.labels.attempt.list(Org, OrganizationLabelQuery.Empty, PageParams.First).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].name")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("orgs.labels.attempt.delete forwards DELETE and matches Future rail failures"):
+    verifyAttemptParity(
+      OrganizationApi.apply,
+      204,
+      "",
+      "DELETE",
+      "https://forge.example/api/v1/orgs/forgejo/labels/107",
+      OrganizationLabelApi.DeleteOperation,
+      404,
+      OrganizationStubs.NotFoundBody,
+    )(_.labels.delete(Org, Bug))(_.labels.attempt.delete(Org, Bug))(u => assertEquals(u, ()))
 
 /** The response bodies this suite stubs, shaped like the elements of `golden/organization/org-labels-list.json`. */
 object OrganizationLabelApiSuite:

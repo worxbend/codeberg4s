@@ -37,8 +37,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
       else
         val result                                           = JStringBuilder(limit)
         @tailrec def append(pos: Int, matchStart: Int): Unit =
-          if matchStart < 0 then
-            if pos < limit then result.append(value, pos, limit).discard
+          if matchStart < 0 then result.append(value, pos, limit).discard
           else
             if matchStart > pos then result.append(value, pos, matchStart).discard
             result.append(Redaction.Mask).discard

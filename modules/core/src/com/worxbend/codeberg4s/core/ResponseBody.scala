@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.core
 
-import com.worxbend.codeberg4s.DiagnosticText
+import com.worxbend.codeberg4s.{DiagnosticText, WireVocabulary}
 
 import scala.annotation.tailrec
 import scala.util.Try
@@ -224,28 +224,7 @@ object ResponseBody:
     else Try(Charset.forName(name)).toOption
 
   private def isUtf8Name(name: String): Boolean =
-    "utf-8".equals(name) || "UTF-8".equals(name) || isMixedUtf8(name)
-
-  private def isMixedUtf8(name: String): Boolean =
-    name.length match
-      case 5 =>
-        (name.charAt(0) match
-          case 'u' | 'U' => true
-          case _ => false
-        ) &&
-        (name.charAt(1) match
-          case 't' | 'T' => true
-          case _ => false) &&
-        (name.charAt(2) match
-          case 'f' | 'F' => true
-          case _ => false) &&
-        (name.charAt(3) match
-          case '-' => true
-          case _   => false) &&
-        (name.charAt(4) match
-          case '8' => true
-          case _   => false)
-      case _ => false
+    "utf-8".equals(name) || "UTF-8".equals(name) || WireVocabulary.asciiEqualsIgnoreCase("utf-8", name)
 
   /** ASCII whitespace only, so that [[ResponseBody.isBlank]] never decodes the body. */
   @tailrec

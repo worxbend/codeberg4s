@@ -17,14 +17,21 @@ import scala.concurrent.Future
   * fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
-  * ==One response in this whole library carries a credential you cannot ask for again==
+  * ==Credential-bearing responses: client secrets you cannot ask for again==
   *
   * [[create]] answers an [[OAuth2Application]] whose
-  * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]] is present. The only other call that can
-  * populate it is [[update]], which may return a re-issued secret the caller must persist: Forgejo stores the secret
-  * hashed, so [[get]] and [[list]] return the same application with no secret at all. '''A caller who does not persist
-  * the value returned by [[create]] cannot recover it.''' The only ways forward are to register another application, or
-  * to accept whatever [[update]] issues — which is precisely why [[update]] is never retried.
+  * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]] is present. The only other OAuth2 call that
+  * can populate it is [[update]], which may return a re-issued secret the caller must persist: Forgejo stores the
+  * secret hashed, so [[get]] and [[list]] return the same application with no secret at all. '''A caller who does not
+  * persist the value returned by [[create]] cannot recover it.''' The only ways forward are to register another
+  * application, or to accept whatever [[update]] issues — which is precisely why [[update]] is never retried. (The
+  * other two credential-bearing response families in the library are
+  * [[com.worxbend.codeberg4s.users.social.UserTokenApi.create]], returning a one-time
+  * [[com.worxbend.codeberg4s.auth.ApiToken]] in [[com.worxbend.codeberg4s.users.social.CreatedAccessToken]], and
+  * `registerRunner` on [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionConfigApi]],
+  * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi]], and [[UserActionApi]], returning a one-time
+  * [[com.worxbend.codeberg4s.repositories.actions.RunnerRegistrationToken]] in
+  * [[com.worxbend.codeberg4s.repositories.actions.RegisteredRunner]].)
   *
   * The value is a [[ClientSecret]], which masks itself in `toString`, in interpolation and in the generated `toString`
   * of the application holding it, so it cannot leak into a log or into a [[com.worxbend.codeberg4s.CodebergError]] on
@@ -32,7 +39,7 @@ import scala.concurrent.Future
   *
   * The mask only covers a secret this library managed to decode. The other way out is the raw body: a `2xx` that does
   * not match the model puts an excerpt of the payload into
-  * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed.snippet]], and on these two responses that payload is the
+  * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]].snippet, and on these two responses that payload is the
   * secret. So [[create]] and [[update]] read their response through a decoder marked
   * [[com.worxbend.codeberg4s.core.Decode.sensitive]], which makes the pipeline report
   * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] instead. [[get]] and [[list]] are also read through

@@ -127,8 +127,8 @@ final case class GpgKeyDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GpgKey] =
     for
       identifier <- Wire.validated(at, "id", id)(GpgKeyId.from)
-      addresses  <- WireModel.allField(at, "emails", emails)
-      children   <- WireModel.allField(at, "subkeys", subkeys)
+      addresses  <- WireModel.allField(at, GpgKeyDto.EmailsKey, emails)
+      children   <- WireModel.allField(at, GpgKeyDto.SubkeysKey, subkeys)
     yield GpgKey(
       id                = identifier,
       keyId             = keyId.flatMap(value => OpenPgpKeyId.from(value).toOption),
@@ -147,11 +147,14 @@ final case class GpgKeyDto(
 
 object GpgKeyDto:
 
+  private val EmailsKey: String  = "emails"
+  private val SubkeysKey: String = "subkeys"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     for
-      _ <- NestedMembers.objectArray(fields, at, "emails")
-      _ <- NestedMembers.objects(fields, at, "subkeys")(GpgKeyDto.validateMembers)
+      _ <- NestedMembers.objectArray(fields, at, EmailsKey)
+      _ <- NestedMembers.objects(fields, at, SubkeysKey)(GpgKeyDto.validateMembers)
     yield ()
 
   /** Reads a `GPGKey` object. Absent and `null` are the same thing for every field; see
@@ -170,8 +173,8 @@ object GpgKeyDto:
       primaryKeyId      = fields.text("primary_key_id"),
       keyId             = fields.text("key_id"),
       publicKey         = fields.text("public_key"),
-      emails            = fields.mapObjects("emails")(GpgKeyEmailDto.fromFields),
-      subkeys           = fields.mapObjects("subkeys")(fromFields),
+      emails            = fields.mapObjects(EmailsKey)(GpgKeyEmailDto.fromFields),
+      subkeys           = fields.mapObjects(SubkeysKey)(fromFields),
       canSign           = fields.boolean("can_sign"),
       canEncryptComms   = fields.boolean("can_encrypt_comms"),
       canEncryptStorage = fields.boolean("can_encrypt_storage"),

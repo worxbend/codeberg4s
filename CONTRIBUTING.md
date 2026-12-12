@@ -84,7 +84,7 @@ them:
 
 - **`--with-slow` gates duplication against a recorded baseline, not against
   zero.** PMD CPD finds duplication in this codebase — recorded at a baseline of
-  151 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
+  118 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
   down from earlier baselines after promoting `ArrayElements`, `PagingQuery`, and
   `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md)). The step
   **fails only when duplication rises**, tells you to bank the win when it

@@ -43,8 +43,20 @@ final case class EditLabel(
   /** Turns scope exclusivity on or off. */
   def exclusive(enabled: Boolean): EditLabel = copy(isExclusive = Some(enabled))
 
+  /** Makes the label exclusive within its `scope/` prefix. */
+  def asExclusive: EditLabel = exclusive(true)
+
+  /** Removes scope exclusivity from the label. */
+  def notExclusive: EditLabel = exclusive(false)
+
   /** Archives or unarchives the label. */
   def archived(enabled: Boolean): EditLabel = copy(isArchived = Some(enabled))
+
+  /** Archives the label so it is retained on existing issues but not offered for new ones. */
+  def asArchived: EditLabel = archived(true)
+
+  /** Unarchives the label so it is offered for new issues again. */
+  def unarchived: EditLabel = archived(false)
 
 object EditLabel:
 

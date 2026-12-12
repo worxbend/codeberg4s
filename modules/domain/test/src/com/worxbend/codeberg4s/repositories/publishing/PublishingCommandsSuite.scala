@@ -79,6 +79,28 @@ final class PublishingCommandsSuite extends FunSuite:
 
     assertEquals((command.target, command.body), (Some("v16.0/forgejo"), Some("rewritten")))
 
+  test("the zero-argument edit-release flag builders set their own flag and preserve siblings"):
+    val base = EditRelease(
+      tagName           = Some(Tag),
+      target            = Some("main"),
+      name              = Some("v16.0.2"),
+      body              = Some("notes"),
+      isDraft           = Some(false),
+      isPrerelease      = Some(false),
+      hidesArchiveLinks = Some(false),
+    )
+
+    assertEquals(base.asDraft, base.copy(isDraft = Some(true)))
+    assertEquals(base.asDraft.published, base.copy(isDraft = Some(false)))
+    assertEquals(base.asPrerelease, base.copy(isPrerelease = Some(true)))
+    assertEquals(base.asPrerelease.finalRelease, base.copy(isPrerelease = Some(false)))
+    assertEquals(base.hidingArchiveLinks, base.copy(hidesArchiveLinks = Some(true)))
+    assertEquals(base.hidingArchiveLinks.showingArchiveLinks, base.copy(hidesArchiveLinks = Some(false)))
+    assertEquals(EditRelease.Empty.asDraft.published.isDraft, Some(false))
+    assertEquals(EditRelease.Empty.published.asDraft.isDraft, Some(true))
+    assertEquals(EditRelease.Empty.asPrerelease.finalRelease.isPrerelease, Some(false))
+    assertEquals(EditRelease.Empty.hidingArchiveLinks.showingArchiveLinks.hidesArchiveLinks, Some(false))
+
   // --- CreateTag ------------------------------------------------------------
 
   test("a tag with no message is lightweight, which is what an absent message means"):

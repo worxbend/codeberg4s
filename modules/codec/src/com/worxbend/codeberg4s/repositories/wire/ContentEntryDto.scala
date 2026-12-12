@@ -108,13 +108,15 @@ final case class ContentEntryDto(
 
   private def kindAt(at: JsonPath): Either[DecodeFailure, ContentKind] =
     Wire
-      .required(at, "type", contentType)
+      .required(at, ContentEntryDto.TypeKey, contentType)
       .flatMap: declared =>
         ContentKind
           .parse(declared)
-          .toRight(DecodeFailure(at.field("type"), "unknown content type"))
+          .toRight(DecodeFailure(at.field(ContentEntryDto.TypeKey), "unknown content type"))
 
 object ContentEntryDto:
+
+  private val TypeKey: String = "type"
 
   /** Reads a `ContentsResponse` object. */
   given JsonDecoder[ContentEntryDto] =
@@ -128,7 +130,7 @@ object ContentEntryDto:
       sha             = fields.text("sha"),
       lastCommitSha   = fields.text("last_commit_sha"),
       lastCommitWhen  = fields.text("last_commit_when"),
-      contentType     = fields.text("type"),
+      contentType     = fields.text(TypeKey),
       size            = fields.number("size"),
       encoding        = fields.text("encoding"),
       content         = fields.rawText("content"),

@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.users.{UserRequests, Username}
 
 /** The path prefixes the API classes of this package and its subpackages share.
   *
@@ -32,4 +32,4 @@ private[organizations] object OrganizationRequests:
 
   /** The `/users/{username}` prefix, for the two operations that name a person rather than an organisation. */
   def userPath(username: Username): List[String] =
-    List("users", username.value)
+    UserRequests.userPath(username)

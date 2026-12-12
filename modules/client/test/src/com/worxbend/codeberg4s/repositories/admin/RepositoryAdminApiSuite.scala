@@ -89,7 +89,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, EditRepository.Empty.renamedTo(Name))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("repos.admin.delete is a DELETE that reads no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -105,7 +105,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .delete(Handle, Name)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the destructive DELETE was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the destructive DELETE was retried"))
 
   test("repos.admin.migrate posts to the instance-wide migrate endpoint"):
     val backend = RecordingBackend(responding(201, RepositoryAdminApiSuite.RepositoryBody))
@@ -391,7 +391,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .deleteBranch(Handle, Name, Branch)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the branch DELETE was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the branch DELETE was retried"))
 
   test("renaming a branch is a PATCH on the branch's own path, answering nothing"):
     val backend = RecordingBackend(responding(204, ""))
@@ -444,7 +444,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.contents.attempt
         .updateFile(Handle, Name, Path, UpdateFile.of(FileBytes.ofText("hi"), Sha))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the guarded PUT was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the guarded PUT was retried"))
 
   test("deleting a file is a DELETE that carries a body, which the spec requires"):
     val backend = RecordingBackend(responding(200, RepositoryAdminApiSuite.FileDeleteBody))
@@ -462,7 +462,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.contents.attempt
         .deleteFile(Handle, Name, Path, DeleteFile.of(Sha))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the file DELETE was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the file DELETE was retried"))
 
   test("a batch write posts to the contents collection and answers every entry it touched"):
     val backend = RecordingBackend(responding(201, RepositoryAdminApiSuite.FilesResponseBody))

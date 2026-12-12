@@ -101,6 +101,37 @@ enum ActivityOperation:
 
 object ActivityOperation:
 
+  // Indexed by ActivityOperation.ordinal; keep aligned with enum case order.
+  private[admin] val WireValues: IArray[String] = IArray(
+    "create_repo",
+    "rename_repo",
+    "star_repo",
+    "watch_repo",
+    "commit_repo",
+    "create_issue",
+    "create_pull_request",
+    "transfer_repo",
+    "push_tag",
+    "comment_issue",
+    "merge_pull_request",
+    "close_issue",
+    "reopen_issue",
+    "close_pull_request",
+    "reopen_pull_request",
+    "delete_tag",
+    "delete_branch",
+    "mirror_sync_push",
+    "mirror_sync_create",
+    "mirror_sync_delete",
+    "approve_pull_request",
+    "reject_pull_request",
+    "comment_pull",
+    "publish_release",
+    "pull_review_dismissed",
+    "pull_request_ready_for_review",
+    "auto_merge_pull_request",
+  )
+
   private val parseWire: String => Option[ActivityOperation] =
     WireVocabulary.closedParser(values)(_.wireValue)
 
@@ -118,34 +149,7 @@ object ActivityOperation:
 
     /** The `snake_case` spelling Forgejo uses on the wire. */
     def wireValue: String =
-      operation match
-        case CreateRepo                => "create_repo"
-        case RenameRepo                => "rename_repo"
-        case StarRepo                  => "star_repo"
-        case WatchRepo                 => "watch_repo"
-        case CommitRepo                => "commit_repo"
-        case CreateIssue               => "create_issue"
-        case CreatePullRequest         => "create_pull_request"
-        case TransferRepo              => "transfer_repo"
-        case PushTag                   => "push_tag"
-        case CommentIssue              => "comment_issue"
-        case MergePullRequest          => "merge_pull_request"
-        case CloseIssue                => "close_issue"
-        case ReopenIssue               => "reopen_issue"
-        case ClosePullRequest          => "close_pull_request"
-        case ReopenPullRequest         => "reopen_pull_request"
-        case DeleteTag                 => "delete_tag"
-        case DeleteBranch              => "delete_branch"
-        case MirrorSyncPush            => "mirror_sync_push"
-        case MirrorSyncCreate          => "mirror_sync_create"
-        case MirrorSyncDelete          => "mirror_sync_delete"
-        case ApprovePullRequest        => "approve_pull_request"
-        case RejectPullRequest         => "reject_pull_request"
-        case CommentPull               => "comment_pull"
-        case PublishRelease            => "publish_release"
-        case PullReviewDismissed       => "pull_review_dismissed"
-        case PullRequestReadyForReview => "pull_request_ready_for_review"
-        case AutoMergePullRequest      => "auto_merge_pull_request"
+      WireValues(operation.ordinal)
 
 /** One entry in a repository's activity feed — Forgejo's `Activity`.
   *

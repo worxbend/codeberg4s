@@ -145,7 +145,17 @@ final class ResponseBodySuite extends FunSuite:
     assertEquals(ResponseBody.charsetOf(Some("application/json;charset=UTF-8")), StandardCharsets.UTF_8)
     assertEquals(ResponseBody.charsetOf(Some("application/json;charset=Utf-8")), StandardCharsets.UTF_8)
     assertEquals(ResponseBody.charsetOf(Some("application/json;charset=uTf-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("application/json;charset=utF-8")), StandardCharsets.UTF_8)
     assertEquals(ResponseBody.charsetOf(Some("application/json;charset=utf8")), StandardCharsets.UTF_8)
+
+  test("charsetOf distinguishes 5-char non-UTF-8 charsets and single-character mismatches"):
+    val cp850 = Charset.forName("cp850")
+    assertNotEquals(cp850, StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset=cp850")), cp850)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset=uxf-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset=utx-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset=utf_8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset=utf-9")), StandardCharsets.UTF_8)
 
   // --- excerpt --------------------------------------------------------------
 

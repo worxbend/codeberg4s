@@ -161,6 +161,70 @@ final class IssueTimeApiSuite extends FunSuite with IssueLaneHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.time")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("times.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base = "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966"
+
+    for
+      _ <- verifyAttemptParity(
+             IssueTimeApi.apply,
+             201,
+             "",
+             "POST",
+             s"$base/stopwatch/stop",
+             IssueTimeApi.StopStopwatchOperation,
+             403,
+             IssueTimeApiSuite.ForbiddenBody,
+           )(_.stopStopwatch(Handle, Name, Number))(_.attempt.stopStopwatch(Handle, Name, Number))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             IssueTimeApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/stopwatch/delete",
+             IssueTimeApi.DeleteStopwatchOperation,
+             403,
+             IssueTimeApiSuite.ForbiddenBody,
+           )(_.deleteStopwatch(Handle, Name, Number))(_.attempt.deleteStopwatch(Handle, Name, Number))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             IssueTimeApi.apply,
+             200,
+             s"[$TrackedTimeBody]",
+             "GET",
+             s"$base/times",
+             IssueTimeApi.ListOperation,
+             403,
+             IssueTimeApiSuite.ForbiddenBody,
+           )(_.list(Handle, Name, Number, TrackedTimeQuery.Empty, window(1, 30)))(
+             _.attempt.list(Handle, Name, Number, TrackedTimeQuery.Empty, window(1, 30))
+           )(p => assertEquals(p.items.map(_.id), Vector(Entry)))
+      _ <- verifyAttemptParity(
+             IssueTimeApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/times/474",
+             IssueTimeApi.DeleteOperation,
+             403,
+             IssueTimeApiSuite.ForbiddenBody,
+           )(_.delete(Handle, Name, Number, Entry))(_.attempt.delete(Handle, Name, Number, Entry))(u =>
+             assertEquals(u, ())
+           )
+      _ <- verifyAttemptParity(
+             IssueTimeApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/times",
+             IssueTimeApi.ResetOperation,
+             403,
+             IssueTimeApiSuite.ForbiddenBody,
+           )(_.reset(Handle, Name, Number))(_.attempt.reset(Handle, Name, Number))(u => assertEquals(u, ()))
+    yield ()
+
   private def onApi[A](backend: Backend[Future])(use: IssueTimeApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueTimeApi(pipeline)))
 

@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.core
 
 import munit.FunSuite
 
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{ListMap, TreeMap}
 import scala.concurrent.duration.DurationInt
 
 final class CodebergResponseSuite extends FunSuite:
@@ -151,6 +151,29 @@ final class CodebergResponseSuite extends FunSuite:
       case _                => false)
     assertEquals(response.headers.get("x-aa").map(_.sorted), Some(List("1", "2")))
     assertEquals(response.headers.size, 5)
+
+  test("slow-path lowercasing preserves exact multi-value order across case variants and empty value lists"):
+    val raw      = ListMap(
+      "X-Link"   -> List("<a>", "<b>"),
+      "x-link"   -> List("<c>", "<d>"),
+      "X-Single" -> List("only"),
+      "X-Empty"  -> Nil,
+    )
+    val response = CodebergResponse(200, raw, ResponseBody.Empty)
+    assertEquals(response.headers.get("x-link"), Some(List("<a>", "<b>", "<c>", "<d>")))
+    assertEquals(response.headers.get("x-single"), Some(List("only")))
+    assertEquals(response.headers.get("x-empty"), Some(Nil))
+    assertEquals(
+      CodebergResponse.groupHeaders(Iterator.empty[(String, List[String])])(_._1, (_, existing) => existing),
+      TreeMap.empty[String, List[String]],
+    )
+
+  test("normalizeHeaderName reuses lowercase ASCII strings and folds ASCII and non-ASCII case"):
+    val lowerAscii = "x-request-id"
+    assert(CodebergResponse.normalizeHeaderName(lowerAscii).eq(lowerAscii))
+    assertEquals(CodebergResponse.normalizeHeaderName("X-Request-Id"), "x-request-id")
+    assertEquals(CodebergResponse.normalizeHeaderName("x-café"), "x-café")
+    assertEquals(CodebergResponse.normalizeHeaderName("X-CafÉ"), "x-café")
 
   test("links short-circuits on absent or empty Link header values and joins multiple Link values"):
     val absent = CodebergResponse(200, Map.empty, ResponseBody.Empty)

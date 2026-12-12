@@ -67,14 +67,7 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
   private[codec] def firstDuplicate: Int =
     index match
       case Some(built) => built.firstDuplicate
-      case None        => scanDuplicate(1, 0)
-
-  @tailrec
-  private def scanDuplicate(pos: Int, earlier: Int): Int =
-    if pos >= entries.size then -1
-    else if earlier >= pos then scanDuplicate(pos + 1, 0)
-    else if entries(earlier)._1.contentEquals(entries(pos)._1) then pos
-    else scanDuplicate(pos, earlier + 1)
+      case None        => JsonFields.firstDuplicatePrefix(entries)
 
   /** The raw value at `name`, absent when the key is missing or explicitly `null`. */
   def value(name: String): Option[JsonValue] =
@@ -248,6 +241,17 @@ object JsonFields:
   /** Returns the cached view for a parsed object without rebuilding its field index. */
   private[codeberg4s] def from(obj: JsonValue.Obj): JsonFields =
     obj.cachedFields
+
+  /** Returns the index of the first repeated key in `entries` by pairwise comparison, or `-1` if all keys are distinct. */
+  private[codec] def firstDuplicatePrefix(entries: Vector[(String, JsonValue)]): Int =
+    val size                                                = entries.size
+    @tailrec def scanDuplicate(pos: Int, earlier: Int): Int =
+      if pos >= size then -1
+      else if earlier >= pos then scanDuplicate(pos + 1, 0)
+      else if entries(earlier)._1.contentEquals(entries(pos)._1) then pos
+      else scanDuplicate(pos, earlier + 1)
+
+    scanDuplicate(1, 0)
 
   /** Narrow views keep the allocation-free scan; wider views share the parser's bounded collision fallback.
     *

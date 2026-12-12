@@ -29,6 +29,17 @@ final class AdminVocabularySuite extends FunSuite:
   test("all twenty-seven activity operations the spec enumerates are modelled"):
     assertEquals(ActivityOperation.values.length, 27)
 
+  test("activity operation WireValues aligns with enum ordinals and exact wire spellings"):
+    assertEquals(ActivityOperation.WireValues.length, ActivityOperation.values.length)
+    ActivityOperation.values.zipWithIndex.foreach: (op, index) =>
+      assertEquals(op.ordinal, index)
+    assertEquals(
+      ActivityOperation.values.toVector.map(op => (op, op.wireValue)),
+      AdminVocabularySuite.ActivityOperationWireTable,
+    )
+    AdminVocabularySuite.ActivityOperationWireTable.foreach: (op, wire) =>
+      assertEquals(ActivityOperation.parse(wire), Some(op))
+
   test("parsing is case-insensitive, because only the spec promises the casing"):
     assertEquals(ObjectFormat.parse("  SHA256 "), Some(ObjectFormat.Sha256))
     assertEquals(TrustModel.parse(" CollaboratorCommitter "), Some(TrustModel.CollaboratorCommitter))
@@ -55,3 +66,35 @@ final class AdminVocabularySuite extends FunSuite:
 
   test("a push spells itself commit_repo, which is the one name a reader would not guess"):
     assertEquals(ActivityOperation.CommitRepo.wireValue, "commit_repo")
+
+object AdminVocabularySuite:
+
+  private val ActivityOperationWireTable: Vector[(ActivityOperation, String)] = Vector(
+    ActivityOperation.CreateRepo                -> "create_repo",
+    ActivityOperation.RenameRepo                -> "rename_repo",
+    ActivityOperation.StarRepo                  -> "star_repo",
+    ActivityOperation.WatchRepo                 -> "watch_repo",
+    ActivityOperation.CommitRepo                -> "commit_repo",
+    ActivityOperation.CreateIssue               -> "create_issue",
+    ActivityOperation.CreatePullRequest         -> "create_pull_request",
+    ActivityOperation.TransferRepo              -> "transfer_repo",
+    ActivityOperation.PushTag                   -> "push_tag",
+    ActivityOperation.CommentIssue              -> "comment_issue",
+    ActivityOperation.MergePullRequest          -> "merge_pull_request",
+    ActivityOperation.CloseIssue                -> "close_issue",
+    ActivityOperation.ReopenIssue               -> "reopen_issue",
+    ActivityOperation.ClosePullRequest          -> "close_pull_request",
+    ActivityOperation.ReopenPullRequest         -> "reopen_pull_request",
+    ActivityOperation.DeleteTag                 -> "delete_tag",
+    ActivityOperation.DeleteBranch              -> "delete_branch",
+    ActivityOperation.MirrorSyncPush            -> "mirror_sync_push",
+    ActivityOperation.MirrorSyncCreate          -> "mirror_sync_create",
+    ActivityOperation.MirrorSyncDelete          -> "mirror_sync_delete",
+    ActivityOperation.ApprovePullRequest        -> "approve_pull_request",
+    ActivityOperation.RejectPullRequest         -> "reject_pull_request",
+    ActivityOperation.CommentPull               -> "comment_pull",
+    ActivityOperation.PublishRelease            -> "publish_release",
+    ActivityOperation.PullReviewDismissed       -> "pull_review_dismissed",
+    ActivityOperation.PullRequestReadyForReview -> "pull_request_ready_for_review",
+    ActivityOperation.AutoMergePullRequest      -> "auto_merge_pull_request",
+  )

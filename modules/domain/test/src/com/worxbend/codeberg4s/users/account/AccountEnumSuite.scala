@@ -20,6 +20,12 @@ final class AccountEnumSuite extends FunSuite:
   test("the orderings this library spells are exactly the eighteen the spec enumerates"):
     assertEquals(RepositoryOrder.values.toVector.flatMap(_.wireValue).sorted, AccountEnumSuite.SpecOrderings)
 
+  test("RepositoryOrder WireValues aligns with enum ordinals and every case's wireValue"):
+    assertEquals(RepositoryOrder.WireValues.length, RepositoryOrder.values.length)
+    RepositoryOrder.values.zipWithIndex.foreach: (order, index) =>
+      assertEquals(order.ordinal, index)
+    assertEquals(RepositoryOrder.values.toVector.map(_.wireValue), RepositoryOrder.WireValues.toVector)
+
 object AccountEnumSuite:
 
   /** Every case in declaration order with the `order_by` it must send, written out by hand rather than derived. */

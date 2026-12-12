@@ -196,6 +196,20 @@ final class RepositoryWikiApiSuite extends FunSuite with HookStubs:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.commits[1].sha")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("wiki.attempt.pages forwards GET and matches Future rail failures"):
+    verifyAttemptParity(
+      RepositoryWikiApi.apply,
+      200,
+      RepositoryWikiApiSuite.PageListBody,
+      "GET",
+      s"$Repository/wiki/pages",
+      RepositoryWikiApi.ListPagesOperation,
+      404,
+      HookStubs.NotFoundBody,
+    )(_.pages(Handle, Name, window(1, 30)))(_.attempt.pages(Handle, Name, window(1, 30)))(p =>
+      assertEquals(p.items.map(_.title), Vector("Home"))
+    )
+
   private def onApi[A](backend: Backend[Future])(use: RepositoryWikiApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(RepositoryWikiApi(pipeline)))
 

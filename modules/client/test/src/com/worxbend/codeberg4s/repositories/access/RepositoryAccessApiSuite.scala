@@ -144,7 +144,7 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.protections.attempt
         .editBranchProtection(Handle, Name, Rule, EditBranchProtection.Nothing)
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the PATCH was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("repos.branchProtections.delete is a DELETE that reads no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -459,6 +459,146 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(responding(403, RepositoryAccessApiSuite.ForbiddenBody)): api =>
       api.attempt.deleteDeployKey(Handle, Name, Key).map: outcome =>
         assertEquals(operationOf(outcome), RepositoryAccessApi.DeleteDeployKeyOperation)
+
+  test("access and protections attempt mirrors forward remaining operations and match Future rail failures"):
+    val createKey = orFail(CreateDeployKey.of("ci runner", "ssh-ed25519 AAAA deploy@ci"))
+    val createTag = CreateTagProtection.matching(orFail(TagNamePattern.from("v*")))
+    val editTag   = EditTagProtection.Nothing.exemptingTeams(Vector(Squad))
+
+    for
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/collaborators/alice",
+             RepositoryAccessApi.DeleteCollaboratorOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.deleteCollaborator(Handle, Name, Collaborator))(
+             _.attempt.deleteCollaborator(Handle, Name, Collaborator)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.PermissionBody,
+             "GET",
+             s"$Endpoint/collaborators/alice/permission",
+             RepositoryAccessApi.CollaboratorPermissionOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.collaboratorAccess(Handle, Name, Collaborator))(
+             _.attempt.collaboratorAccess(Handle, Name, Collaborator)
+           )(a => assertEquals(a.permission, Some(TeamPermission.Write)))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.DeployKeyListBody,
+             "GET",
+             s"$Endpoint/keys",
+             RepositoryAccessApi.ListDeployKeysOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.deployKeys(Handle, Name, DeployKeyQuery.Empty, PageParams.First))(
+             _.attempt.deployKeys(Handle, Name, DeployKeyQuery.Empty, PageParams.First)
+           )(p => assertEquals(p.items.map(_.id), Vector(Key)))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.DeployKeyBody,
+             "GET",
+             s"$Endpoint/keys/4",
+             RepositoryAccessApi.GetDeployKeyOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.deployKey(Handle, Name, Key))(_.attempt.deployKey(Handle, Name, Key))(k => assertEquals(k.id, Key))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             201,
+             RepositoryAccessApiSuite.DeployKeyBody,
+             "POST",
+             s"$Endpoint/keys",
+             RepositoryAccessApi.CreateDeployKeyOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.createDeployKey(Handle, Name, createKey))(_.attempt.createDeployKey(Handle, Name, createKey))(k =>
+             assertEquals(k.id, Key)
+           )
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.TeamBody,
+             "GET",
+             s"$Endpoint/teams/owners",
+             RepositoryAccessApi.CheckTeamOperation,
+             404,
+             RepositoryAccessApiSuite.NotFoundBody,
+           )(_.checkTeam(Handle, Name, Squad))(_.attempt.checkTeam(Handle, Name, Squad))(t =>
+             assertEquals(t.name, "owners")
+           )
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.TagListBody,
+             "GET",
+             s"$Endpoint/tag_protections",
+             RepositoryProtectionApi.ListTagProtectionsOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.protections.tagProtections(Handle, Name))(_.protections.attempt.tagProtections(Handle, Name))(r =>
+             assertEquals(r.map(_.id), Vector(TagRule))
+           )
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.TagBody,
+             "GET",
+             s"$Endpoint/tag_protections/17",
+             RepositoryProtectionApi.GetTagProtectionOperation,
+             404,
+             RepositoryAccessApiSuite.NotFoundBody,
+           )(_.protections.tagProtection(Handle, Name, TagRule))(_.protections.attempt.tagProtection(
+             Handle,
+             Name,
+             TagRule
+           ))(r => assertEquals(r.id, TagRule))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             201,
+             RepositoryAccessApiSuite.TagBody,
+             "POST",
+             s"$Endpoint/tag_protections",
+             RepositoryProtectionApi.CreateTagProtectionOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.protections.createTagProtection(Handle, Name, createTag))(
+             _.protections.attempt.createTagProtection(Handle, Name, createTag)
+           )(r => assertEquals(r.id, TagRule))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             200,
+             RepositoryAccessApiSuite.TagBody,
+             "PATCH",
+             s"$Endpoint/tag_protections/17",
+             RepositoryProtectionApi.EditTagProtectionOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.protections.editTagProtection(Handle, Name, TagRule, editTag))(
+             _.protections.attempt.editTagProtection(Handle, Name, TagRule, editTag)
+           )(r => assertEquals(r.id, TagRule))
+      _ <- verifyAttemptParity(
+             RepositoryAccessApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/tag_protections/17",
+             RepositoryProtectionApi.DeleteTagProtectionOperation,
+             403,
+             RepositoryAccessApiSuite.ForbiddenBody,
+           )(_.protections.deleteTagProtection(Handle, Name, TagRule))(
+             _.protections.attempt.deleteTagProtection(Handle, Name, TagRule)
+           )(u => assertEquals(u, ()))
+    yield ()
 
   // --- harness --------------------------------------------------------------
 

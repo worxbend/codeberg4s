@@ -8,9 +8,9 @@ import com.worxbend.codeberg4s.{Owner, RepoName, RepositoryRequests}
   * The request shapes these paths are handed to live in the companion of
   * [[com.worxbend.codeberg4s.core.CodebergRequest]], shared with the whole library.
   *
-  * Internal to this group.
+  * Internal to the library.
   */
-private[issues] object IssueRequests:
+private[codeberg4s] object IssueRequests:
 
   /** `/repos/{owner}/{repo}/issues`. */
   def issuesPath(owner: Owner, name: RepoName): List[String] =

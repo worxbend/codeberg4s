@@ -250,7 +250,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.attempt
         .submit(Handle, Name, Number, Reviewed, SubmitReview.saying(ReviewState.Approved))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the submission was sent twice"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the submission was sent twice"))
 
   test("pulls.reviews.delete removes the review and may be repeated, because ids are never reused"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -386,6 +386,60 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
       api.reviews.comments.attempt.comments(Handle, Name, Number, Reviewed).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].id")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("reviews and review comments attempt mirrors forward remaining operations and match Future rail failures"):
+    val request = ReviewRequest.Empty.requesting(Reviewer)
+
+    for
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             "",
+             "DELETE",
+             s"$Endpoint/13726/requested_reviewers",
+             PullRequestReviewApi.RemoveReviewRequestsOperation,
+             404,
+             PullRequestReviewApiSuite.NotFoundBody,
+           )(_.reviews.removeRequests(Handle, Name, Number, request))(
+             _.reviews.attempt.removeRequests(Handle, Name, Number, request)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/13726/reviews/1654076",
+             PullRequestReviewApi.DeleteReviewOperation,
+             404,
+             PullRequestReviewApiSuite.NotFoundBody,
+           )(_.reviews.delete(Handle, Name, Number, Reviewed))(
+             _.reviews.attempt.delete(Handle, Name, Number, Reviewed)
+           )(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             200,
+             PullRequestReviewApiSuite.CommentBody,
+             "GET",
+             s"$Endpoint/13726/reviews/1654076/comments/918273",
+             ReviewCommentApi.GetReviewCommentOperation,
+             404,
+             PullRequestReviewApiSuite.NotFoundBody,
+           )(_.reviews.comments.getComment(Handle, Name, Number, Reviewed, CommentId))(
+             _.reviews.comments.attempt.getComment(Handle, Name, Number, Reviewed, CommentId)
+           )(c => assertEquals(c.id, CommentId))
+      _ <- verifyAttemptParity(
+             PullRequestApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/13726/reviews/1654076/comments/918273",
+             ReviewCommentApi.DeleteReviewCommentOperation,
+             404,
+             PullRequestReviewApiSuite.NotFoundBody,
+           )(_.reviews.comments.deleteComment(Handle, Name, Number, Reviewed, CommentId))(
+             _.reviews.comments.attempt.deleteComment(Handle, Name, Number, Reviewed, CommentId)
+           )(u => assertEquals(u, ()))
+    yield ()
 
   // --- harness --------------------------------------------------------------
 

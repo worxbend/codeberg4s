@@ -55,11 +55,29 @@ final case class EditRelease(
   /** States the draft flag. `draft(false)` publishes a draft; leaving it unset says nothing about it. */
   def draft(flag: Boolean): EditRelease = copy(isDraft = Some(flag))
 
+  /** Marks the release as an unpublished draft. */
+  def asDraft: EditRelease = draft(true)
+
+  /** Publishes the release. */
+  def published: EditRelease = draft(false)
+
   /** States the prerelease flag. */
   def prerelease(flag: Boolean): EditRelease = copy(isPrerelease = Some(flag))
 
+  /** Marks the release as a prerelease (not production-ready). */
+  def asPrerelease: EditRelease = prerelease(true)
+
+  /** Marks the release as a final, production-ready release. */
+  def finalRelease: EditRelease = prerelease(false)
+
   /** States whether the generated source archives are hidden. */
   def archiveLinksHidden(flag: Boolean): EditRelease = copy(hidesArchiveLinks = Some(flag))
+
+  /** Hides the generated source archive links on the release page. */
+  def hidingArchiveLinks: EditRelease = archiveLinksHidden(true)
+
+  /** Shows the generated source archive links on the release page. */
+  def showingArchiveLinks: EditRelease = archiveLinksHidden(false)
 
   /** Whether this command would send an empty object, and therefore change nothing. */
   def isEmpty: Boolean = this.equals(EditRelease.Empty)

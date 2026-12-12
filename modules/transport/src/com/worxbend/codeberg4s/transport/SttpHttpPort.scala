@@ -15,7 +15,7 @@ import com.worxbend.codeberg4s.core.{
   TransportFailure
 }
 import com.worxbend.codeberg4s.syntax.discard
-import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, TransportCause, WireVocabulary}
+import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, TransportCause}
 
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.httpclient.HttpClientFutureBackend
@@ -33,7 +33,6 @@ import sttp.client4.{
 }
 import sttp.model.{Header, HeaderNames, Method, Uri}
 
-import scala.collection.immutable.TreeMap
 import scala.concurrent.duration.{FiniteDuration, MILLISECONDS}
 import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.jdk.DurationConverters.ScalaDurationOps
@@ -473,7 +472,7 @@ object SttpHttpPort:
       releaseIdleIo()
 
     private def releaseIdleIo(): Unit =
-      if closed.get() && pending.get().equals(0) then io.foreach(_.shutdown())
+      if closed.get() && pending.get() <= 0 then io.foreach(_.shutdown())
 
   /** Hands [[proxyCredentialsFor]]'s answer to the JDK.
     *
@@ -523,7 +522,7 @@ object SttpHttpPort:
         case Nil                   => Right(acc.reverse)
         case (name, value) :: rest =>
           if isInvalidHeader(name, value) then Left(TransportFailure(TransportCause.Unknown(UnsafeHeader)))
-          else if PortOwnedHeaders.contains(normalizeHeaderName(name)) then loop(rest, acc)
+          else if PortOwnedHeaders.contains(CodebergResponse.normalizeHeaderName(name)) then loop(rest, acc)
           else loop(rest, Header(name, value) :: acc)
     loop(headers, Nil)
 
@@ -601,31 +600,7 @@ object SttpHttpPort:
     * so `new CodebergResponse(...)` can skip [[com.worxbend.codeberg4s.core.CodebergResponse.apply]]'s rescan.
     */
   private def grouped(headers: Seq[Header]): Map[String, List[String]] =
-    if headers.isEmpty then TreeMap.empty[String, List[String]]
-    else
-      @scala.annotation.tailrec
-      def loop(remaining: Iterator[Header], acc: TreeMap[String, List[String]]): TreeMap[String, List[String]] =
-        if !remaining.hasNext then acc
-        else
-          val header  = remaining.next()
-          val key     = normalizeHeaderName(header.name)
-          val updated = acc.get(key) match
-            case Some(existing) => existing :+ header.value
-            case None           => header.value :: Nil
-          loop(remaining, acc.updated(key, updated))
-      loop(headers.iterator, TreeMap.empty)
-
-  private def normalizeHeaderName(name: String): String =
-    @scala.annotation.tailrec
-    def loop(index: Int, hasAsciiUpper: Boolean): String =
-      if index >= name.length then
-        if hasAsciiUpper then WireVocabulary.asciiLowerCase(name)
-        else name
-      else
-        val char = name.charAt(index)
-        if char > 0x7F then name.toLowerCase(Locale.ROOT)
-        else loop(index + 1, hasAsciiUpper || (char >= 'A' && char <= 'Z'))
-    loop(0, false)
+    CodebergResponse.groupHeaders(headers.iterator)(_.name, (header, existing) => header.value :: existing)
 
   /** Obtaining a Future can itself fail at a foreign API boundary. Direct fatal throws remain fatal; already boxed
     * fatal failures are preserved by [[adapt]]. A caught interrupt restores the caller thread's interrupt status.

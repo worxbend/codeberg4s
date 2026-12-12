@@ -32,17 +32,20 @@ final case class CompareDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CommitComparison] =
     for
-      history <- WireModel.allField(at, "commits", commits)
-      changed <- WireModel.allField(at, "files", files)
+      history <- WireModel.allField(at, CompareDto.CommitsKey, commits)
+      changed <- WireModel.allField(at, CompareDto.FilesKey, files)
     yield CommitComparison(totalCommits = totalCommits.getOrElse(0L), commits = history, files = changed)
 
 object CompareDto:
 
+  private val CommitsKey: String = "commits"
+  private val FilesKey: String   = "files"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     for
-      _ <- NestedMembers.objects(fields, at, "commits")(CommitDto.validateMembers)
-      _ <- NestedMembers.objectArray(fields, at, "files")
+      _ <- NestedMembers.objects(fields, at, CommitsKey)(CommitDto.validateMembers)
+      _ <- NestedMembers.objectArray(fields, at, FilesKey)
     yield ()
 
   /** Reads a `Compare` object. */
@@ -53,6 +56,6 @@ object CompareDto:
   def fromFields(fields: JsonFields): CompareDto =
     CompareDto(
       totalCommits = fields.number("total_commits"),
-      commits      = fields.mapObjects("commits")(CommitDto.fromFields),
-      files        = fields.mapObjects("files")(CommitAffectedFileDto.fromFields),
+      commits      = fields.mapObjects(CommitsKey)(CommitDto.fromFields),
+      files        = fields.mapObjects(FilesKey)(CommitAffectedFileDto.fromFields),
     )

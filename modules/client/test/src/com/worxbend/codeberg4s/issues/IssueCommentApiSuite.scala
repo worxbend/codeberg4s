@@ -129,5 +129,33 @@ final class IssueCommentApiSuite extends FunSuite with IssueLaneHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.id")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("comments.attempt mirrors forward remaining operations and match Future rail failures"):
+    val base = "https://forge.example/api/v1/repos/Codeberg/Community/issues/comments"
+
+    for
+      _ <- verifyAttemptParity(
+             IssueCommentApi.apply,
+             200,
+             s"[$CommentBody]",
+             "GET",
+             base,
+             IssueCommentApi.ListForRepositoryOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.listForRepository(Handle, Name, CommentQuery.Empty, window(1, 30)))(
+             _.attempt.listForRepository(Handle, Name, CommentQuery.Empty, window(1, 30))
+           )(p => assertEquals(p.items.map(_.id), Vector(CommentRef)))
+      _ <- verifyAttemptParity(
+             IssueCommentApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$base/20366420",
+             IssueCommentApi.DeleteOperation,
+             404,
+             IssueLaneHarness.NotFoundBody,
+           )(_.delete(Handle, Name, CommentRef))(_.attempt.delete(Handle, Name, CommentRef))(u => assertEquals(u, ()))
+    yield ()
+
   private def onApi[A](backend: sttp.client4.Backend[Future])(use: IssueCommentApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueCommentApi(pipeline)))

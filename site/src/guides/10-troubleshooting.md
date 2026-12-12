@@ -209,11 +209,13 @@ stops it. The guard is `case Some(following) if page.items.nonEmpty` — see
 `Future` needs to complete on is a deadlock. `Await.result` belongs in a `main`
 method and nowhere else.
 
-**The client was closed while a retry was waiting.** `close()` abandons work the
-scheduler had already accepted, so a `Future` that was sleeping between attempts
-never completes at all — it neither succeeds nor fails. That is the intended
-reading of "the client is closed": a retry that was waiting is not resumed. See
-[Using a closed client](#using-a-closed-client) for the shape that causes it.
+**The client was closed while an exchange or retry was waiting.** `close()` shuts
+down the shared timer and fails every pending exchange deadline and sleeping
+retry wait with a `CancellationException` inside a failed `Future` — not with a
+`CodebergError`, so the retry engine will not treat shutdown as retryable. Ending
+the logical wrapper does not cancel an already-admitted HTTP exchange or undo a
+remote mutation. See [Using a closed client](#using-a-closed-client) for the
+shape that causes it.
 
 To find out whether requests are leaving at all, attach a telemetry
 implementation: `onRequest` firing with no matching `onResponse` says the
@@ -236,8 +238,10 @@ failure would invite a retry of a client that cannot retry. And if the client
 owned its HTTP backend, that is shut down too, so calls fail at the transport
 instead.
 
-The third outcome is the one that looks like a hang: a call that was *already*
-sleeping between attempts when `close()` ran never completes at all.
+The third outcome is an in-flight call: any pending exchange deadline or call
+that was *already* sleeping between attempts when `close()` ran fails with a
+`CancellationException` inside a failed `Future` — on both rails — rather than
+hanging or being retried.
 
 `close()` itself is idempotent and safe from any thread; the second and later
 calls do nothing. The usual cause of all three symptoms is a

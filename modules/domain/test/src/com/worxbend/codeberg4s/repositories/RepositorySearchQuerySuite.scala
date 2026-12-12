@@ -57,9 +57,17 @@ final class RepositorySearchQuerySuite extends FunSuite:
     assertEquals(base.ownedExclusively, base.copy(exclusive = true))
     assertEquals(base.withPrivate(true), base.copy(includePrivate = Some(true)))
     assertEquals(base.withPrivate(false), base.copy(includePrivate = Some(false)))
+    assertEquals(base.includingPrivate, base.copy(includePrivate = Some(true)))
+    assertEquals(base.excludingPrivate, base.copy(includePrivate = Some(false)))
     assertEquals(base.restrictedToPrivate(true), base.copy(onlyPrivate = Some(true)))
+    assertEquals(base.privateOnly, base.copy(onlyPrivate = Some(true)))
+    assertEquals(base.publicOnly, base.copy(onlyPrivate = Some(false)))
     assertEquals(base.restrictedToTemplates(true), base.copy(onlyTemplate = Some(true)))
+    assertEquals(base.templatesOnly, base.copy(onlyTemplate = Some(true)))
+    assertEquals(base.nonTemplatesOnly, base.copy(onlyTemplate = Some(false)))
     assertEquals(base.restrictedToArchived(true), base.copy(onlyArchived = Some(true)))
+    assertEquals(base.archivedOnly, base.copy(onlyArchived = Some(true)))
+    assertEquals(base.liveOnly, base.copy(onlyArchived = Some(false)))
 
   test("the three-valued filters can be set to false, which is a request of its own"):
     val query = RepositorySearchQuery.Empty.restrictedToArchived(false)

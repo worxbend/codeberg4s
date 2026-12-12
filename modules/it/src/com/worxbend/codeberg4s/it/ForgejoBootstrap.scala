@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.it
 
-import com.worxbend.codeberg4s.BaseUri
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.{BaseUri, DiagnosticText}
 
 import sttp.client4.{DefaultSyncBackend, Request, Response, asStringAlways, basicRequest}
 import sttp.model.{HeaderNames, MediaType, Uri}
@@ -182,7 +182,7 @@ object ForgejoBootstrap:
   /** Accepts any 2xx and turns anything else into a reason carrying a bounded snippet of the body. */
   private def expectSuccess(response: Response[String], what: String): Either[String, Unit] =
     if response.code.isSuccess then Right(())
-    else Left(s"$what answered ${response.code.code}: ${response.body.take(SnippetLength)}")
+    else Left(s"$what answered ${response.code.code}: ${DiagnosticText.prefix(response.body, SnippetLength)}")
 
   /** Reads one string field out of a JSON object body, failing rather than guessing when it is absent. */
   private def stringField(body: String, name: String): Either[String, String] =

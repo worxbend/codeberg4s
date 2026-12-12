@@ -190,6 +190,8 @@ object CommitStatusApi:
     ): Future[Either[CodebergError, PullRequest]] =
       exec.attempt(rail.getCommitPullRequest(owner, name, sha))
 
+  // Commit statuses hang off `/repos/{owner}/{repo}/commits`, not `/git/commits` (which `RepositoryGitApi.getCommit`
+  // addresses).
   private def combinedStatusRequest(
       owner: Owner,
       name: RepoName,
@@ -198,7 +200,7 @@ object CommitStatusApi:
   ): CodebergRequest =
     read(
       GetCombinedStatusOperation,
-      commitsPath(owner, name) ++ ref.segments :+ "status",
+      RepositoryRequests.commitsPath(owner, name) ++ ref.segments :+ "status",
       PagingQuery.window(params),
     )
 
@@ -211,18 +213,9 @@ object CommitStatusApi:
   ): CodebergRequest =
     read(
       ListStatusesOperation,
-      commitsPath(owner, name) ++ ref.segments :+ "statuses",
+      RepositoryRequests.commitsPath(owner, name) ++ ref.segments :+ "statuses",
       GitDataQueries.commitStatuses(query) ++ PagingQuery.window(params),
     )
 
   private def commitPullRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
-    read(GetCommitPullRequestOperation, commitsPath(owner, name) :+ sha.value :+ "pull", Nil)
-
-  /** The `/repos/{owner}/{repo}/commits` prefix every path in this group builds on.
-    *
-    * Note the missing `/git`: the commit statuses hang off the repository directly, where
-    * [[RepositoryGitApi.getCommit]] reads the commit object itself under `/git/commits`. The two are different
-    * endpoints answering about the same commit.
-    */
-  private def commitsPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "commits"
+    read(GetCommitPullRequestOperation, RepositoryRequests.commitsPath(owner, name) :+ sha.value :+ "pull", Nil)

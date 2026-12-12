@@ -82,8 +82,8 @@ final case class IssueDto(
       headline   <- Wire.required(at, "title", title)
       lifecycle  <- MilestoneDto.lifecycleState(at, state, closedAt)
       author     <- Wire.nestedModel(at, "user", user)
-      assigned   <- WireModel.allField(at, "assignees", assignees)
-      attached   <- WireModel.allField(at, "labels", labels)
+      assigned   <- WireModel.allField(at, IssueDto.AssigneesKey, assignees)
+      attached   <- WireModel.allField(at, IssueDto.LabelsKey, labels)
       target     <- Wire.nestedModel(at, "milestone", milestone)
     yield Issue(
       id             = identifier,
@@ -110,9 +110,12 @@ final case class IssueDto(
 
 object IssueDto:
 
+  private[codeberg4s] val AssigneesKey: String = "assignees"
+  private[codeberg4s] val LabelsKey: String    = "labels"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArrays(fields, at, "assignees", "labels")
+    NestedMembers.objectArrays(fields, at, AssigneesKey, LabelsKey)
 
   /** The key whose mere presence marks an issue as a pull request; see the class note. */
   private val PullRequestKey: String = "pull_request"
@@ -180,7 +183,7 @@ object IssueDto:
       fields.text("state"),
       fields.nested("user").map(UserDto.fromFields),
       fields.nested("assignee").map(UserDto.fromFields),
-      fields.mapObjects("assignees")(UserDto.fromFields),
-      fields.mapObjects("labels")(LabelDto.fromFields),
+      fields.mapObjects(AssigneesKey)(UserDto.fromFields),
+      fields.mapObjects(LabelsKey)(LabelDto.fromFields),
       fields.nested("milestone").map(MilestoneDto.fromFields),
     )

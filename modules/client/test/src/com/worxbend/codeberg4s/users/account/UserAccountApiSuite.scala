@@ -80,7 +80,7 @@ final class UserAccountApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(204, ""))
 
     onApi(backend): api =>
-      api.attempt.updateAvatar(image).map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+      api.attempt.updateAvatar(image).map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("the avatar delete is a DELETE with no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -122,7 +122,7 @@ final class UserAccountApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(201, UserAccountApiSuite.EmailListBody))
 
     onApi(backend): api =>
-      api.attempt.addEmails(Address).map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+      api.attempt.addEmails(Address).map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("removing addresses is a DELETE that carries a body, which is the only one in the library"):
     val backend = RecordingBackend(responding(204, ""))
@@ -181,7 +181,7 @@ final class UserAccountApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .createRepository(CreateRepository.named(orFail(RepoName.from("codeberg4s"))))
-        .map(_ => assertEquals(attemptsOn(backend), 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   // --- teams ----------------------------------------------------------------
 
@@ -235,6 +235,32 @@ final class UserAccountApiSuite extends AccountApiSuite:
       api.attempt
         .teams(PageParams.First)
         .map(outcome => assertEquals(operationOf(outcome), UserAccountApi.TeamsOperation))
+
+  test("users.account.attempt mirrors forward remaining operations and match Future rail failures"):
+    for
+      _ <- verifyAttemptParity(
+             UserAccountApi.apply,
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/emails",
+             UserAccountApi.DeleteEmailsOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.deleteEmails(Address))(_.attempt.deleteEmails(Address))(u => assertEquals(u, ()))
+      _ <- verifyAttemptParity(
+             UserAccountApi.apply,
+             200,
+             UserAccountApiSuite.RepoListBody,
+             "GET",
+             s"$Endpoint/repos",
+             UserAccountApi.RepositoriesOperation,
+             403,
+             AccountApiSuite.ForbiddenBody,
+           )(_.repositories(RepositoryOrder.Default, PageParams.First))(
+             _.attempt.repositories(RepositoryOrder.Default, PageParams.First)
+           )(p => assertEquals(p.items.map(_.slug.value), Vector("maintainer/codeberg4s")))
+    yield ()
 
   private def unwrap(failure: Throwable): CodebergError =
     failure match

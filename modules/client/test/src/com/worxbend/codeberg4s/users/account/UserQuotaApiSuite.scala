@@ -120,6 +120,20 @@ final class UserQuotaApiSuite extends AccountApiSuite:
         .attachments(PageParams.First)
         .map(outcome => assertEquals(operationOf(outcome), UserQuotaApi.AttachmentsOperation))
 
+  test("users.account.quota.attempt.artifacts forwards GET and matches Future rail failures"):
+    verifyAttemptParity(
+      UserQuotaApi.apply,
+      200,
+      UserQuotaApiSuite.ArtifactListBody,
+      "GET",
+      s"$Endpoint/quota/artifacts",
+      UserQuotaApi.ArtifactsOperation,
+      403,
+      AccountApiSuite.ForbiddenBody,
+    )(_.artifacts(PageParams.First))(_.attempt.artifacts(PageParams.First))(p =>
+      assertEquals(p.items.flatMap(_.name), Vector("coverage"))
+    )
+
   private def unwrap(failure: Throwable): CodebergError =
     failure match
       case CodebergException(error) => error

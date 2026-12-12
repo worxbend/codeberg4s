@@ -68,8 +68,22 @@ final case class EditTeam(
   /** Turns "members may create repositories" on or off. */
   def creatingRepositories(allowed: Boolean): EditTeam = copy(canCreateOrgRepo = Some(allowed))
 
+  /** Allows members of the team to create repositories in the organisation. */
+  def allowingRepositoryCreation: EditTeam = creatingRepositories(true)
+
+  /** Forbids members of the team from creating repositories in the organisation. */
+  def forbiddingRepositoryCreation: EditTeam = creatingRepositories(false)
+
   /** Turns "the team reaches every repository" on or off; see [[includesAllRepositories]]. */
   def includingAllRepositories(included: Boolean): EditTeam = copy(includesAllRepositories = Some(included))
+
+  /** Grants the team access to every repository of the organisation, present and future; see
+    * [[includesAllRepositories]].
+    */
+  def includingEveryRepository: EditTeam = includingAllRepositories(true)
+
+  /** Restricts the team to repositories assigned to it explicitly rather than every repository in the organisation. */
+  def restrictingToExplicitRepositories: EditTeam = includingAllRepositories(false)
 
 object EditTeam:
 

@@ -50,16 +50,24 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(edit.colouredAs(Blue), edit.copy(color = Some(Blue)))
     assertEquals(edit.describedAs("replaced"), edit.copy(description = Some("replaced")))
     assertEquals(edit.exclusive(false), edit.copy(isExclusive = Some(false)))
+    assertEquals(edit.notExclusive, edit.copy(isExclusive = Some(false)))
     assertEquals(edit.archived(false), edit.copy(isArchived = Some(false)))
+    assertEquals(edit.unarchived, edit.copy(isArchived = Some(false)))
 
     val off = edit.copy(isExclusive = Some(false), isArchived = Some(false))
     assertEquals(off.exclusive(true), off.copy(isExclusive = Some(true)))
+    assertEquals(off.asExclusive, off.copy(isExclusive = Some(true)))
     assertEquals(off.archived(true), off.copy(isArchived = Some(true)))
+    assertEquals(off.asArchived, off.copy(isArchived = Some(true)))
 
   test("a label edit can turn a flag off, which an absent flag cannot say and a create cannot express"):
     assertEquals(EditLabel.Empty.isExclusive, None)
     assertEquals(EditLabel.Empty.exclusive(false).isExclusive, Some(false))
+    assertEquals(EditLabel.Empty.notExclusive.isExclusive, Some(false))
+    assertEquals(EditLabel.Empty.asExclusive.isExclusive, Some(true))
     assertEquals(EditLabel.Empty.archived(false).isArchived, Some(false))
+    assertEquals(EditLabel.Empty.unarchived.isArchived, Some(false))
+    assertEquals(EditLabel.Empty.asArchived.isArchived, Some(true))
 
   test("recolouring a label sends no name, so a rename cannot happen by accident"):
     assertEquals(EditLabel.Empty.colouredAs(Blue).name, None)

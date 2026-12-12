@@ -262,15 +262,17 @@ object JsonValue:
     */
   private[codec] def wholePartAsLong(value: BigDecimal): Option[Long] =
     val intDigits = value.precision.toLong - value.scale.toLong
-    if value.signum.equals(0) || intDigits <= 0L then Some(0L)
-    else if intDigits > MaxLongDigits then None
-    else if value.scale <= 0 then Option.when(value.isValidLong)(value.toLong)
-    else if value.scale <= MaxFastLongScale then
-      val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
-      Option.when(whole.isValidLong)(whole.toLong)
-    else
-      val digits = value.bigDecimal.unscaledValue.abs.toString.substring(0, intDigits.toInt)
-      if value.signum < 0 then s"-$digits".toLongOption else digits.toLongOption
+    value.signum match
+      case 0                                    => Some(0L)
+      case _ if intDigits <= 0L                 => Some(0L)
+      case _ if intDigits > MaxLongDigits       => None
+      case _ if value.scale <= 0                => Option.when(value.isValidLong)(value.toLong)
+      case _ if value.scale <= MaxFastLongScale =>
+        val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
+        Option.when(whole.isValidLong)(whole.toLong)
+      case sign                                 =>
+        val digits = value.bigDecimal.unscaledValue.abs.toString.substring(0, intDigits.toInt)
+        if sign < 0 then s"-$digits".toLongOption else digits.toLongOption
 
   /** How many slots the hash index over an object of `fields` fields gets, for `fields` of at least one.
     *
@@ -399,7 +401,8 @@ object JsonValue:
       loop()
       val entries = fields.result()
       if entries.size <= MaxComparedFields then
-        compareFields(in, entries, entries.size)
+        val duplicate = JsonFields.firstDuplicatePrefix(entries)
+        if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
         Obj(entries)
       else
         // Build cachedFields once so duplicate detection and downstream DTO projection share one FieldIndex.
@@ -407,16 +410,6 @@ object JsonValue:
         val duplicate = obj.cachedFields.firstDuplicate
         if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
         obj
-
-  /** The pairwise check: every field against the ones before it, `size * (size - 1) / 2` comparisons and no allocation. */
-  private def compareFields(in: JsonReader, entries: Vector[(String, JsonValue)], size: Int): Unit =
-    @tailrec def compare(index: Int, earlier: Int): Unit =
-      if index >= size then ()
-      else if earlier >= index then compare(index + 1, 0)
-      else if entries(earlier)._1.contentEquals(entries(index)._1) then repeatedKeyError(in, entries(index)._1)
-      else compare(index, earlier + 1)
-
-    compare(1, 0)
 
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *
@@ -457,52 +450,71 @@ object JsonValue:
     case ArrayRest(values: Vector[JsonValue], index: Int)
     case ObjectRest(fields: Vector[(String, JsonValue)], index: Int)
 
-  private def pushValue(value: JsonValue, stack: List[WriteFrame], out: JsonWriter): List[WriteFrame] =
+  private def writeAtom(value: JsonValue, out: JsonWriter): Unit =
     value match
-      case Null            =>
-        out.writeNull()
-        stack
-      case Bool(flag)      =>
-        out.writeVal(flag)
-        stack
-      case Int64(whole)    =>
-        out.writeVal(whole)
-        stack
-      case Decimal(number) =>
-        out.writeVal(number)
-        stack
-      case Str(text)       =>
-        out.writeVal(wellFormed(text))
-        stack
-      case Arr(values)     =>
+      case Null            => out.writeNull()
+      case Bool(flag)      => out.writeVal(flag)
+      case Int64(whole)    => out.writeVal(whole)
+      case Decimal(number) => out.writeVal(number)
+      case Str(text)       => out.writeVal(wellFormed(text))
+      case Arr(_)          =>
         out.writeArrayStart()
-        if values.isEmpty then
-          out.writeArrayEnd()
-          stack
-        else WriteFrame.ArrayRest(values, 0) :: stack
-      case Obj(fields)     =>
+        out.writeArrayEnd()
+      case Obj(_)          =>
         out.writeObjectStart()
-        if fields.isEmpty then
-          out.writeObjectEnd()
-          stack
-        else WriteFrame.ObjectRest(fields, 0) :: stack
+        out.writeObjectEnd()
 
   private def write(value: JsonValue, out: JsonWriter): Unit =
+    @tailrec def writeArray(values: Vector[JsonValue], index: Int, tail: List[WriteFrame]): List[WriteFrame] =
+      if index >= values.size then
+        out.writeArrayEnd()
+        tail
+      else
+        values(index) match
+          case Arr(nested) if nested.nonEmpty =>
+            out.writeArrayStart()
+            WriteFrame.ArrayRest(nested, 0) :: WriteFrame.ArrayRest(values, index + 1) :: tail
+          case Obj(nested) if nested.nonEmpty =>
+            out.writeObjectStart()
+            WriteFrame.ObjectRest(nested, 0) :: WriteFrame.ArrayRest(values, index + 1) :: tail
+          case atom                           =>
+            writeAtom(atom, out)
+            writeArray(values, index + 1, tail)
+
+    @tailrec def writeObject(
+        fields: Vector[(String, JsonValue)],
+        index: Int,
+        tail: List[WriteFrame],
+    ): List[WriteFrame] =
+      if index >= fields.size then
+        out.writeObjectEnd()
+        tail
+      else
+        val (name, field) = fields(index)
+        out.writeKey(wellFormed(name))
+        field match
+          case Arr(nested) if nested.nonEmpty =>
+            out.writeArrayStart()
+            WriteFrame.ArrayRest(nested, 0) :: WriteFrame.ObjectRest(fields, index + 1) :: tail
+          case Obj(nested) if nested.nonEmpty =>
+            out.writeObjectStart()
+            WriteFrame.ObjectRest(nested, 0) :: WriteFrame.ObjectRest(fields, index + 1) :: tail
+          case atom                           =>
+            writeAtom(atom, out)
+            writeObject(fields, index + 1, tail)
+
     @tailrec def loop(stack: List[WriteFrame]): Unit =
       stack match
         case Nil                                          => ()
-        case WriteFrame.ArrayRest(values, index) :: tail  =>
-          if index < values.size then loop(pushValue(values(index), WriteFrame.ArrayRest(values, index + 1) :: tail, out))
-          else
-            out.writeArrayEnd()
-            loop(tail)
-        case WriteFrame.ObjectRest(fields, index) :: tail =>
-          if index < fields.size then
-            val (name, field) = fields(index)
-            out.writeKey(wellFormed(name))
-            loop(pushValue(field, WriteFrame.ObjectRest(fields, index + 1) :: tail, out))
-          else
-            out.writeObjectEnd()
-            loop(tail)
+        case WriteFrame.ArrayRest(values, index) :: tail  => loop(writeArray(values, index, tail))
+        case WriteFrame.ObjectRest(fields, index) :: tail => loop(writeObject(fields, index, tail))
 
-    loop(pushValue(value, Nil, out))
+    value match
+      case Arr(nested) if nested.nonEmpty =>
+        out.writeArrayStart()
+        loop(writeArray(nested, 0, Nil))
+      case Obj(nested) if nested.nonEmpty =>
+        out.writeObjectStart()
+        loop(writeObject(nested, 0, Nil))
+      case atom                           =>
+        writeAtom(atom, out)

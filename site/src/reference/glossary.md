@@ -280,8 +280,9 @@ invalid literal fails the build.
 ### ADT
 
 *Algebraic data type* — a type defined as a closed set of alternatives, each with
-its own fields. Scala 3 spells it `enum`. `CodebergError` is one, with five
-cases; so are `Auth`, `TransportCause`, `ContentEntry` and `FileOperation`.
+its own fields. Scala 3 spells it `enum`. `CodebergError` is one, with six
+cases (`Transport`, `Api`, `DecodingFailed`, `Validation`, `RetriesExhausted`,
+`WalkTruncated`); so are `Auth`, `TransportCause`, `ContentEntry` and `FileOperation`.
 
 The value of a closed set is that the compiler can tell you when a `match` has
 forgotten a case.

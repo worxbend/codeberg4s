@@ -257,7 +257,7 @@ application.
 
 - [Authentication](./02-authentication.md) — tokens, scopes, and why
   `ApiToken.from` returns an `Either`.
-- [Errors](./03-errors.md) — the five failures, and how a `404` actually
+- [Errors](./03-errors.md) — the six failures, and how a `404` actually
   arrives.
 - [Pagination](./04-pagination.md) — the most important guide here. Read it
   before you write a loop over a listing.

@@ -22,6 +22,8 @@ object CommitSha:
   /** The length of a full SHA-256 object id, and therefore the longest value accepted here. */
   val MaxLength: Int = 64
 
+  private val CommitShaField: String = "commitSha"
+
   /** Parses an object id.
     *
     * Trims surrounding whitespace and normalises to lowercase, so two spellings of the same commit compare equal.
@@ -34,13 +36,13 @@ object CommitSha:
     */
   def from(value: String): Either[ValidationError, CommitSha] =
     TrimmedText
-      .rejectHardControl("commitSha", value)
+      .rejectHardControl(CommitShaField, value)
       .flatMap: raw =>
         val trimmed = raw.trim
         if trimmed.length < MinLength || trimmed.length > MaxLength then
-          Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
+          Left(ValidationError(CommitShaField, s"must be between $MinLength and $MaxLength characters"))
         else if !trimmed.forall(WireVocabulary.isAsciiHexDigit) then
-          Left(ValidationError("commitSha", "must be hexadecimal"))
+          Left(ValidationError(CommitShaField, "must be hexadecimal"))
         else Right(WireVocabulary.asciiLowerCase(trimmed))
 
   extension (sha: CommitSha)

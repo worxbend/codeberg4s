@@ -68,7 +68,7 @@ private[codeberg4s] object EditIssueOptionDto:
     appendEditHeaderFields(builder, command.title, command.body, command.assignees)
     appendEditTrackingFields(builder, command.milestone, command.state)
     command.dueDate.foreach(change => builder.addOne(dueDateField(change)).discard)
-    command.ref.foreach(reference  => builder.addOne(RefKey -> JsonValue.Str(reference)).discard)
+    WireValues.appendStr(builder, RefKey, command.ref)
     Json.render(JsonValue.Obj(builder.result()))
 
   /** Appends the optional fields shared by `CreateIssueOption` and `CreatePullRequestOption` in wire order. */
@@ -80,11 +80,11 @@ private[codeberg4s] object EditIssueOptionDto:
       milestone: Option[MilestoneId],
       dueDate: Option[Instant],
   ): Unit =
-    body.foreach(text      => builder.addOne(BodyKey -> JsonValue.Str(text)).discard)
-    if assignees.nonEmpty then builder.addOne(AssigneesKey -> WireValues.strings(assignees)).discard
-    if labels.nonEmpty then builder.addOne(LabelsKey -> WireValues.identifiers(labels.map(_.value))).discard
-    milestone.foreach(id   => builder.addOne(MilestoneKey -> WireValues.identifier(id.value)).discard)
-    dueDate.foreach(moment => builder.addOne(DueDateKey -> JsonValue.Str(Timestamps.render(moment))).discard)
+    WireValues.appendStr(builder, BodyKey, body)
+    WireValues.appendNonEmptyStrings(builder, AssigneesKey, assignees)
+    if labels.nonEmpty then builder.addOne(LabelsKey -> WireValues.identifiersOf(labels)(_.value)).discard
+    WireValues.appendValue(builder, MilestoneKey, milestone)(id => WireValues.identifier(id.value))
+    WireValues.appendStrOf(builder, DueDateKey, dueDate)(Timestamps.render)
 
   /** Appends the text and assignee replacement fields shared by `EditIssueOption` and `EditPullRequestOption`. */
   private[codeberg4s] def appendEditHeaderFields(
@@ -93,9 +93,9 @@ private[codeberg4s] object EditIssueOptionDto:
       body: Option[String],
       assignees: Option[Vector[String]],
   ): Unit =
-    title.foreach(text       => builder.addOne(TitleKey -> JsonValue.Str(text)).discard)
-    body.foreach(text        => builder.addOne(BodyKey -> JsonValue.Str(text)).discard)
-    assignees.foreach(logins => builder.addOne(AssigneesKey -> WireValues.strings(logins)).discard)
+    WireValues.appendStr(builder, TitleKey, title)
+    WireValues.appendStr(builder, BodyKey, body)
+    WireValues.appendStrings(builder, AssigneesKey, assignees)
 
   /** Appends the milestone and state transition fields shared by `EditIssueOption` and `EditPullRequestOption`. */
   private[codeberg4s] def appendEditTrackingFields(
@@ -104,7 +104,7 @@ private[codeberg4s] object EditIssueOptionDto:
       state: Option[IssueStateChange],
   ): Unit =
     milestone.foreach(change => builder.addOne(milestoneField(change)).discard)
-    state.foreach(change     => builder.addOne(StateKey -> JsonValue.Str(change.wireValue)).discard)
+    WireValues.appendStrOf(builder, StateKey, state)(_.wireValue)
 
   /** The one key a milestone change becomes: the id to move into, or [[NoMilestone]] to move out.
     *

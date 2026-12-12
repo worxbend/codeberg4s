@@ -22,6 +22,8 @@ opaque type BranchName = String
 
 object BranchName:
 
+  private inline val BranchField = "branch"
+
   /** Parses a branch name.
     *
     * Trims surrounding whitespace. Rejects a blank name, a control character, a `:`, a leading or trailing `/`, an
@@ -33,8 +35,8 @@ object BranchName:
     *   the trimmed name, or a [[ValidationError]] on the `"branch"` field
     */
   def from(value: String): Either[ValidationError, BranchName] =
-    PathSegment.segmented("branch", value).flatMap: parsed =>
-      if parsed.contains(':') then Left(ValidationError("branch", "must not contain a colon"))
+    PathSegment.segmented(BranchField, value).flatMap: parsed =>
+      if parsed.contains(':') then Left(ValidationError(BranchField, "must not contain a colon"))
       else Right(parsed)
 
   /** Builds a branch name from a string literal, checked while the code compiles.
@@ -48,8 +50,8 @@ object BranchName:
     inline constValueOpt[V] match
       case Some(_) =>
         inline if constValue[Matches[V, "(?s).*:.*"]] then error("not a valid branch: " + codeOf(value))
-        else SegmentLiteral.segmented("branch", value)
-      case None    => SegmentLiteral.segmented("branch", value)
+        else SegmentLiteral.segmented(BranchField, value)
+      case None    => SegmentLiteral.segmented(BranchField, value)
 
   extension (branch: BranchName)
 

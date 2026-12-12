@@ -202,14 +202,38 @@ final case class EditRepository(
   /** Turns the issue tracker on or off. */
   def withIssues(enabled: Boolean): EditRepository = copy(hasIssues = Some(enabled))
 
+  /** Enables the issue tracker. */
+  def withIssuesEnabled: EditRepository = withIssues(true)
+
+  /** Disables the issue tracker. */
+  def withIssuesDisabled: EditRepository = withIssues(false)
+
   /** Turns the wiki on or off. */
   def withWiki(enabled: Boolean): EditRepository = copy(hasWiki = Some(enabled))
+
+  /** Enables the wiki. */
+  def withWikiEnabled: EditRepository = withWiki(true)
+
+  /** Disables the wiki. */
+  def withWikiDisabled: EditRepository = withWiki(false)
 
   /** Turns pull requests on or off. */
   def withPullRequests(enabled: Boolean): EditRepository = copy(hasPullRequests = Some(enabled))
 
+  /** Enables pull requests. */
+  def withPullRequestsEnabled: EditRepository = withPullRequests(true)
+
+  /** Disables pull requests. */
+  def withPullRequestsDisabled: EditRepository = withPullRequests(false)
+
   /** Turns Actions on or off. See the field note for what turning it off does to `RepositoryActionApi`. */
   def withActions(enabled: Boolean): EditRepository = copy(hasActions = Some(enabled))
+
+  /** Enables Actions. */
+  def withActionsEnabled: EditRepository = withActions(true)
+
+  /** Disables Actions. See the field note for what turning it off does to `RepositoryActionApi`. */
+  def withActionsDisabled: EditRepository = withActions(false)
 
   /** Sets the merge style used when a caller names none. */
   def mergingBy(style: MergeStyle): EditRepository = copy(defaultMergeStyle = Some(style))

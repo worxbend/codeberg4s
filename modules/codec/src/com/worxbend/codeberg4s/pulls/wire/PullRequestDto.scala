@@ -111,9 +111,9 @@ final case class PullRequestDto(
                         closedAt    = Timestamps.parseOptional(closedAt),
                       )
                     )
-      assigned   <- WireModel.allField(at, "assignees", assignees)
-      reviewers  <- WireModel.allField(at, "requested_reviewers", requestedReviewers)
-      attached   <- WireModel.allField(at, "labels", labels)
+      assigned   <- WireModel.allField(at, IssueDto.AssigneesKey, assignees)
+      reviewers  <- WireModel.allField(at, PullRequestDto.RequestedReviewersKey, requestedReviewers)
+      attached   <- WireModel.allField(at, IssueDto.LabelsKey, labels)
       target     <- Wire.nestedModel(at, "milestone", milestone)
       into       <- Wire.nestedModel(at, "base", base)
       from       <- Wire.nestedModel(at, "head", head)
@@ -151,9 +151,11 @@ final case class PullRequestDto(
 
 object PullRequestDto:
 
+  private val RequestedReviewersKey: String = "requested_reviewers"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArrays(fields, at, "assignees", "requested_reviewers", "labels")
+    NestedMembers.objectArrays(fields, at, IssueDto.AssigneesKey, RequestedReviewersKey, IssueDto.LabelsKey)
 
   /** Reads a `PullRequest` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
@@ -177,7 +179,7 @@ object PullRequestDto:
           user                = user,
           assignee            = assignee,
           assignees           = assignees,
-          requestedReviewers  = fields.mapObjects("requested_reviewers")(UserDto.fromFields),
+          requestedReviewers  = fields.mapObjects(RequestedReviewersKey)(UserDto.fromFields),
           labels              = labels,
           milestone           = milestone,
           base                = fields.nested("base").map(PullRequestBranchDto.fromFields),

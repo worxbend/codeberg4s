@@ -40,17 +40,20 @@ final case class FilesResponseDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, FileChangeSet] =
     for
-      written <- Wire.nestedModel(at, "commit", commit)
-      entries <- WireModel.allField(at, "files", files)
+      written <- Wire.nestedModel(at, FilesResponseDto.CommitKey, commit)
+      entries <- WireModel.allField(at, FilesResponseDto.FilesKey, files)
     yield FileChangeSet(commit = written, files = entries, verification = verification.map(_.toDomain))
 
 object FilesResponseDto:
 
+  private val CommitKey: String = "commit"
+  private val FilesKey: String  = "files"
+
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     for
-      _ <- NestedMembers.nested(fields, at, "commit")(FileCommitDto.validateMembers)
-      _ <- NestedMembers.nullableObjectArray(fields, at, "files")
+      _ <- NestedMembers.nested(fields, at, CommitKey)(FileCommitDto.validateMembers)
+      _ <- NestedMembers.nullableObjectArray(fields, at, FilesKey)
     yield ()
 
   /** Reads a `FilesResponse` object. */
@@ -60,7 +63,7 @@ object FilesResponseDto:
   /** Projects an already-decoded object, so the field spellings exist in exactly one place. */
   def fromFields(fields: JsonFields): FilesResponseDto =
     FilesResponseDto(
-      commit       = fields.nested("commit").map(FileCommitDto.fromFields),
-      files        = fields.mapObjects("files")(ContentEntryDto.fromFields),
+      commit       = fields.nested(CommitKey).map(FileCommitDto.fromFields),
+      files        = fields.mapObjects(FilesKey)(ContentEntryDto.fromFields),
       verification = fields.nested("verification").map(VerificationDto.fromFields),
     )

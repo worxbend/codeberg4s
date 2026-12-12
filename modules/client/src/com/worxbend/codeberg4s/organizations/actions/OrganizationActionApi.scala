@@ -89,8 +89,8 @@ import scala.concurrent.Future
   * that can be handed to a different object between the attempts.
   *
   * That rule puts [[deleteSecret]] and [[deleteVariable]] on [[com.worxbend.codeberg4s.core.RetryEligibility.Never]].
-  * The repository, organisation and user scopes share that decision through
-  * [[com.worxbend.codeberg4s.repositories.actions.ActionRetries.deleteByName]], so it cannot drift one copy at a time.
+  * The repository, organisation and user scopes share that decision through `ActionRetries.deleteByName`, so it cannot
+  * drift one copy at a time.
   *
   * ==Secrets==
   *

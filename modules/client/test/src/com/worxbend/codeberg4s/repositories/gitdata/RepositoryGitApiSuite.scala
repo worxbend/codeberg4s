@@ -314,7 +314,7 @@ final class RepositoryGitApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .applyDiffPatch(Handle, Name, ApplyDiffPatch.of("--- a"))
-        .map(_ => assertEquals(backend.allInteractions.size, 1, "the POST was retried"))
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
     val backend = RecordingBackend(flakyThen(200, RepositoryGitApiSuite.BlobBody))

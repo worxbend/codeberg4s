@@ -59,8 +59,8 @@ final case class CommitDto(
       details       <- Wire.nestedModel(at, "commit", commit)
       authorUser    <- Wire.nestedModel(at, "author", author)
       committerUser <- Wire.nestedModel(at, "committer", committer)
-      parentRefs    <- WireModel.allField(at, "parents", parents)
-      changed       <- WireModel.allField(at, "files", files)
+      parentRefs    <- WireModel.allField(at, CommitDto.ParentsKey, parents)
+      changed       <- WireModel.allField(at, CommitDto.FilesKey, files)
     yield Commit(
       sha       = identifier,
       url       = url,
@@ -76,9 +76,12 @@ final case class CommitDto(
 
 object CommitDto:
 
+  private val ParentsKey: String = "parents"
+  private val FilesKey: String   = "files"
+
   /** Validates consumed members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArrays(fields, at, "parents", "files")
+    NestedMembers.objectArrays(fields, at, ParentsKey, FilesKey)
 
   /** Reads a `Commit` object. */
   given JsonDecoder[CommitDto] =
@@ -94,7 +97,7 @@ object CommitDto:
       commit    = fields.nested("commit").map(RepoCommitDto.fromFields),
       author    = fields.nested("author").map(UserDto.fromFields),
       committer = fields.nested("committer").map(UserDto.fromFields),
-      parents   = fields.mapObjects("parents")(CommitMetaDto.fromFields),
-      files     = fields.mapObjects("files")(CommitAffectedFileDto.fromFields),
+      parents   = fields.mapObjects(ParentsKey)(CommitMetaDto.fromFields),
+      files     = fields.mapObjects(FilesKey)(CommitAffectedFileDto.fromFields),
       stats     = fields.nested("stats").map(CommitStatsDto.fromFields),
     )

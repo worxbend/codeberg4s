@@ -226,10 +226,16 @@ later be logged.
 and the last eight characters. **There is no field that could hold the
 material.** Forgejo does not send it, and the model has nowhere to put it.
 
-The single operation in this library whose success carries a working credential
-is `client.users.tokens.create(username, command)`, which returns a
-`CreatedAccessToken(token: ApiToken, details: AccessToken)`. That value is
-returned once. If you do not store it, revoke the token and mint another.
+`client.users.tokens.create(username, command)` is the single operation whose
+success carries a working personal access token, returning a
+`CreatedAccessToken(token: ApiToken, details: AccessToken)`. (The other two
+credential-bearing response families in the library are
+`UserApplicationApi.create` and `.update` on `client.users.applications`, which
+return an `OAuth2Application` carrying an optional one-time `ClientSecret`, and
+`registerRunner` on `RepositoryActionConfigApi`, `OrganizationActionApi`, and
+`UserActionApi`, which returns a `RegisteredRunner` carrying a one-time
+`RunnerRegistrationToken`.) That value is returned once. If you do not store
+it, revoke the token and mint another.
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient
