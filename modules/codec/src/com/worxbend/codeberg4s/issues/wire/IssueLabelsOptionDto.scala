@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
 import com.worxbend.codeberg4s.issues.{LabelRef, LabelRemoval, LabelUpdate}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `IssueLabelsOption` and `DeleteLabelsOption` request models — the bodies of the four per-issue label
   * calls.
@@ -29,19 +32,16 @@ private[codeberg4s] object IssueLabelsOptionDto:
 
   /** Renders `command` as the JSON body of the label add or replace. */
   def renderUpdate(command: LabelUpdate): String =
-    val labels = JsonValue.Arr.from(command.labels.map(reference))
-    val fields = List(
-      Some("labels" -> (labels: JsonValue)),
-      command.updatedAt.map(moment => "updated_at" -> JsonValue.Str(Timestamps.render(moment))),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("labels" -> JsonValue.Arr(command.labels.map(reference))).discard
+    WireValues.appendStrOf(builder, "updated_at", command.updatedAt)(Timestamps.render)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body of the label clear or single removal; `{}` when it says nothing. */
   def renderRemoval(command: LabelRemoval): String =
-    val fields = command.updatedAt.map(moment => "updated_at" -> JsonValue.Str(Timestamps.render(moment))).toList
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, "updated_at", command.updatedAt)(Timestamps.render)
+    Json.render(JsonValue.Obj(builder.result()))
 
   private def reference(label: LabelRef): JsonValue =
     label match

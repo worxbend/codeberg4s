@@ -11,6 +11,10 @@ import com.worxbend.codeberg4s.TransportCause
 import com.worxbend.codeberg4s.TrimmedText
 import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId, RunnerRegistrationToken, SecretValue}
+import com.worxbend.codeberg4s.repositories.admin.{RemoteAuth, RemoteCredential}
+import com.worxbend.codeberg4s.repositories.hooks.HookSecret
+import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, OAuth2ApplicationId}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -49,6 +53,41 @@ final class SecretProps extends PropertyBase:
     Password.from(secret) match
       case Right(password) => password
       case Left(error)     => fail(s"the generator produced an unusable password: ${error.message}")
+
+  private def secretValueOf(secret: String): SecretValue =
+    SecretValue.from(secret) match
+      case Right(value) => value
+      case Left(error)  => fail(s"the generator produced an unusable secret value: ${error.message}")
+
+  private def runnerTokenOf(secret: String): RunnerRegistrationToken =
+    RunnerRegistrationToken.from(secret) match
+      case Right(token) => token
+      case Left(error)  => fail(s"the generator produced an unusable runner token: ${error.message}")
+
+  private def remoteCredentialOf(secret: String): RemoteCredential =
+    RemoteCredential.from(secret) match
+      case Right(credential) => credential
+      case Left(error)       => fail(s"the generator produced an unusable remote credential: ${error.message}")
+
+  private def hookSecretOf(secret: String): HookSecret =
+    HookSecret.from(secret) match
+      case Right(value) => value
+      case Left(error)  => fail(s"the generator produced an unusable hook secret: ${error.message}")
+
+  private def clientSecretOf(secret: String): ClientSecret =
+    ClientSecret.from(secret) match
+      case Right(value) => value
+      case Left(error)  => fail(s"the generator produced an unusable client secret: ${error.message}")
+
+  private def isPaddingControl(char: Char): Boolean =
+    char match
+      case '\t' | '\n' | '\u000b' | '\f' | '\r' => true
+      case _ => false
+
+  private def hasEdgeHardControl(value: String): Boolean =
+    val leadingHard  = value.takeWhile(_ <= ' ').exists(c => c.isControl && !isPaddingControl(c))
+    val trailingHard = value.reverseIterator.takeWhile(_ <= ' ').exists(c => c.isControl && !isPaddingControl(c))
+    leadingHard || trailingHard
 
   /** A call context with the token interpolated into every field that carries free text.
     *
@@ -97,22 +136,67 @@ final class SecretProps extends PropertyBase:
 
   /** Every way this library can turn a credential into text, named so a failure says which path leaked. */
   private def renderings(secret: String): Vector[(String, String)] =
-    val token    = tokenOf(secret)
-    val password = passwordOf(secret)
+    val token            = tokenOf(secret)
+    val password         = passwordOf(secret)
+    val secretValue      = secretValueOf(secret)
+    val runnerToken      = runnerTokenOf(secret)
+    val remoteCredential = remoteCredentialOf(secret)
+    val hookSecret       = hookSecretOf(secret)
+    val clientSecret     = clientSecretOf(secret)
+    val runner           = RegisteredRunner(Some(RunnerId("1")), Some("uuid-1"), runnerToken)
+    val oauthAppId       = OAuth2ApplicationId.from(1L) match
+      case Right(value) => value
+      case Left(error)  => fail(s"unexpected OAuth2ApplicationId error: ${error.message}")
+    val oauthApp         = OAuth2Application(
+      id                   = oauthAppId,
+      name                 = Some("app"),
+      clientId             = Some("cid"),
+      clientSecret         = Some(clientSecret),
+      redirectUris         = Vector.empty,
+      isConfidentialClient = true,
+      createdAt            = None,
+    )
     Vector(
-      "ApiToken.toString"     -> token.toString,
-      "ApiToken interpolated" -> s"$token",
-      "ApiToken.redacted"     -> token.redacted,
-      "Option[ApiToken]"      -> Option(token).toString,
-      "List[ApiToken]"        -> List(token).toString,
-      "Auth.Token"            -> Auth.Token(token).toString,
-      "CodebergConfig(token)" -> CodebergConfig(Auth.Token(token)).toString,
-      "Password.toString"     -> password.toString,
-      "Password interpolated" -> s"$password",
-      "Password.redacted"     -> password.redacted,
-      "Auth.Basic"            -> Auth.Basic("someone", password).toString,
-      "CodebergConfig(basic)" -> CodebergConfig(Auth.Basic("someone", password)).toString,
-      "Map[String, Password]" -> Map("password" -> password).toString,
+      "ApiToken.toString"                -> token.toString,
+      "ApiToken interpolated"            -> s"$token",
+      "ApiToken.redacted"                -> token.redacted,
+      "Option[ApiToken]"                 -> Option(token).toString,
+      "List[ApiToken]"                   -> List(token).toString,
+      "Auth.Token"                       -> Auth.Token(token).toString,
+      "CodebergConfig(token)"            -> CodebergConfig(Auth.Token(token)).toString,
+      "Password.toString"                -> password.toString,
+      "Password interpolated"            -> s"$password",
+      "Password.redacted"                -> password.redacted,
+      "Auth.Basic"                       -> Auth.Basic("someone", password).toString,
+      "CodebergConfig(basic)"            -> CodebergConfig(Auth.Basic("someone", password)).toString,
+      "Map[String, Password]"            -> Map("password" -> password).toString,
+      "SecretValue.toString"             -> secretValue.toString,
+      "SecretValue interpolated"         -> s"$secretValue",
+      "SecretValue.redacted"             -> secretValue.redacted,
+      "Option[SecretValue]"              -> Option(secretValue).toString,
+      "List[SecretValue]"                -> List(secretValue).toString,
+      "Map[String, SecretValue]"         -> Map("secret" -> secretValue).toString,
+      "RunnerRegistrationToken.toString" -> runnerToken.toString,
+      "RunnerRegistrationToken interp"   -> s"$runnerToken",
+      "RunnerRegistrationToken.redacted" -> runnerToken.redacted,
+      "Option[RunnerRegistrationToken]"  -> Option(runnerToken).toString,
+      "RegisteredRunner"                 -> runner.toString,
+      "RemoteCredential.toString"        -> remoteCredential.toString,
+      "RemoteCredential interpolated"    -> s"$remoteCredential",
+      "RemoteCredential.redacted"        -> remoteCredential.redacted,
+      "Option[RemoteCredential]"         -> Option(remoteCredential).toString,
+      "RemoteAuth.Token"                 -> RemoteAuth.Token(remoteCredential).toString,
+      "RemoteAuth.Password"              -> RemoteAuth.Password("someone", remoteCredential).toString,
+      "HookSecret.toString"              -> hookSecret.toString,
+      "HookSecret interpolated"          -> s"$hookSecret",
+      "HookSecret.redacted"              -> hookSecret.redacted,
+      "Option[HookSecret]"               -> Option(hookSecret).toString,
+      "Map[String, HookSecret]"          -> Map("hook" -> hookSecret).toString,
+      "ClientSecret.toString"            -> clientSecret.toString,
+      "ClientSecret interpolated"        -> s"$clientSecret",
+      "ClientSecret.redacted"            -> clientSecret.redacted,
+      "Option[ClientSecret]"             -> Option(clientSecret).toString,
+      "OAuth2Application"                -> oauthApp.toString,
     ) ++ errorsAround(token).map((name, error) => s"CodebergError.$name.describe" -> error.describe)
 
   property("no rendering path this library has can emit the secret it was given".tag(Property)):
@@ -128,11 +212,29 @@ final class SecretProps extends PropertyBase:
       (tokenOf(secret).toString ?= ApiToken.Redacted) &&
       (s"${tokenOf(secret)}" ?= ApiToken.Redacted) &&
       (passwordOf(secret).toString ?= Password.Redacted) &&
-      (s"${passwordOf(secret)}" ?= Password.Redacted)
+      (s"${passwordOf(secret)}" ?= Password.Redacted) &&
+      (secretValueOf(secret).toString ?= SecretValue.Redacted) &&
+      (s"${secretValueOf(secret)}" ?= SecretValue.Redacted) &&
+      (runnerTokenOf(secret).toString ?= RunnerRegistrationToken.Redacted) &&
+      (s"${runnerTokenOf(secret)}" ?= RunnerRegistrationToken.Redacted) &&
+      (remoteCredentialOf(secret).toString ?= RemoteCredential.Redacted) &&
+      (s"${remoteCredentialOf(secret)}" ?= RemoteCredential.Redacted) &&
+      (hookSecretOf(secret).toString ?= HookSecret.Redacted) &&
+      (s"${hookSecretOf(secret)}" ?= HookSecret.Redacted) &&
+      (clientSecretOf(secret).toString ?= ClientSecret.Redacted) &&
+      (s"${clientSecretOf(secret)}" ?= ClientSecret.Redacted)
     }
 
   property("reveal is the only way to see the material".tag(Property)):
-    forAll(secrets)(secret => (tokenOf(secret).reveal ?= secret) && (passwordOf(secret).reveal ?= secret))
+    forAll(secrets) { secret =>
+      (tokenOf(secret).reveal ?= secret) &&
+      (passwordOf(secret).reveal ?= secret) &&
+      (secretValueOf(secret).reveal ?= secret) &&
+      (runnerTokenOf(secret).reveal ?= secret) &&
+      (remoteCredentialOf(secret).reveal ?= secret) &&
+      (hookSecretOf(secret).reveal ?= secret) &&
+      (clientSecretOf(secret).reveal ?= secret)
+    }
 
   property("a token is accepted exactly when trimming leaves something free of control characters".tag(Property)):
     forAll(PropertyBase.hostileText) { raw =>
@@ -176,23 +278,81 @@ final class SecretProps extends PropertyBase:
       (ApiToken.from(padded).map(_.reveal) ?= Right(secret))
     }
 
+  property("permissive secrets accept any non-empty input verbatim including controls and whitespace".tag(Property)):
+    forAll(PropertyBase.hostileText) { raw =>
+      val sv = SecretValue.from(raw)
+      val rc = RemoteCredential.from(raw)
+      val hs = HookSecret.from(raw)
+      (sv.isRight ?= raw.nonEmpty) &&
+      (rc.isRight ?= raw.nonEmpty) &&
+      (hs.isRight ?= raw.nonEmpty) &&
+      sv.fold(_ => Prop.passed, _.reveal ?= raw) &&
+      rc.fold(_ => Prop.passed, _.reveal ?= raw) &&
+      hs.fold(_ => Prop.passed, _.reveal ?= raw)
+    }
+
+  property("runner registration token accepts trimmed non-blank input without hard controls".tag(Property)):
+    forAll(PropertyBase.hostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty
+      val parsed   = RunnerRegistrationToken.from(raw)
+      (parsed.isRight ?= accepted).label(s"from '$raw'") &&
+      parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
+    }
+
+  property("client secret accepts trimmed non-blank input without edge hard controls".tag(Property)):
+    forAll(PropertyBase.hostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted = !hasEdgeHardControl(raw) && trimmed.nonEmpty
+      val parsed   = ClientSecret.from(raw)
+      (parsed.isRight ?= accepted).label(s"from '$raw'") &&
+      parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
+    }
+
   property("a rejected secret is never echoed in the message that rejected it".tag(Property)):
-    forAll(secrets, PropertyBase.controlCharacter) { (secret, control) =>
-      val hostile  = s"$secret${control}trailing"
+    forAll(secrets, PropertyBase.hardControl) { (secret, control) =>
+      val hostile  = s"$control$secret"
       val messages = Vector(
         ApiToken.from(hostile).swap.toOption.map("apiToken" -> _),
         Password.from(hostile).swap.toOption.map("password" -> _),
+        RunnerRegistrationToken.from(hostile).swap.toOption.map("runnerRegistrationToken" -> _),
+        ClientSecret.from(hostile).swap.toOption.map("clientSecret" -> _),
       ).flatten
-      (messages.size ?= 2).label("a control character in the middle must be rejected by both types") &&
+      (messages.size ?= 4).label("a leading hard control must be rejected by all four trimmed/control-checked types") &&
       Prop
         .propBoolean(messages.forall((_, error) => !error.message.contains(secret)))
         .label(s"messages were: ${messages.map((_, error) => error.message).mkString("; ")}")
     }
 
-  property("credentials compare on their material and never across the two types".tag(Property)):
+  property("credentials compare on their material and never across different credential types".tag(Property)):
     forAll(secrets, secrets, Gen.oneOf(true, false)) { (first, other, same) =>
-      val second = if same then first else other
-      (tokenOf(first).equals(tokenOf(second)) ?= first.equals(second)) &&
-      (passwordOf(first).equals(passwordOf(second)) ?= first.equals(second)) &&
-      Prop.propBoolean(!tokenOf(first).equals(passwordOf(first))).label("a token must never equal a password")
+      val second            = if same then first else other
+      val firsts            = Vector[Any](
+        tokenOf(first),
+        passwordOf(first),
+        secretValueOf(first),
+        runnerTokenOf(first),
+        remoteCredentialOf(first),
+        hookSecretOf(first),
+        clientSecretOf(first),
+      )
+      val seconds           = Vector[Any](
+        tokenOf(second),
+        passwordOf(second),
+        secretValueOf(second),
+        runnerTokenOf(second),
+        remoteCredentialOf(second),
+        hookSecretOf(second),
+        clientSecretOf(second),
+      )
+      val sameTypeMatches   = firsts.zip(seconds).forall((a, b) => a.equals(b) == first.equals(second))
+      val crossTypeDistinct =
+        firsts.zipWithIndex.forall((a, i) => seconds.zipWithIndex.forall((b, j) => (i == j) || !a.equals(b)))
+      val hashConsistent    =
+        if first.equals(second) then firsts.zip(seconds).forall((a, b) => a.hashCode() == b.hashCode())
+        else true
+
+      Prop.propBoolean(sameTypeMatches).label("same-type equality did not match material equality") &&
+      Prop.propBoolean(crossTypeDistinct).label("two distinct credential types compared equal") &&
+      Prop.propBoolean(hashConsistent).label("equal credentials had different hashCodes")
     }

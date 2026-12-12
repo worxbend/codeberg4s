@@ -27,13 +27,16 @@ enum RunnerStatus:
 
 object RunnerStatus:
 
+  private val parseWire: String => Option[RunnerStatus] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for an unrecognised value rather than failing: a status a later release adds must not cost the
     * caller the whole runner. Matching is case-insensitive and trims.
     */
   def parse(value: String): Option[RunnerStatus] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (status: RunnerStatus)
 

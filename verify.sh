@@ -85,7 +85,11 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-12 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.26.0 at 40
-# tokens — 121 groups, after Loop 2/20 (FIX-09) deduplicated Attachment/ReleaseAsset
+# tokens — 118 groups, after Loop 4 (L4-08) extracted shared HookOptionDto
+# field appending and Comment/TimelineComment, PayloadCommit/RepoCommit, and
+# Issue/PullRequest projection helpers and migrated remaining codec request
+# builders to VectorBuilder + WireValues. Previously on 2026-12-12 it read
+# 121 groups, after Loop 2/20 (FIX-09) deduplicated Attachment/ReleaseAsset
 # projections, CreateRepoOption bridges, shared client *Decoders, and aligned
 # PlainText/QuotaQueries/GitDataQueries.blobs. Previously on 2026-12-12 it read
 # 128 groups, after Loop 2/20 deduplicated codec request DTO field
@@ -151,7 +155,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=121
+readonly CPD_BASELINE_GROUPS=118
 
 with_slow=false
 nightly=false
@@ -356,7 +360,7 @@ echo "  every modules/*/src is reached by modules.__.compile"
 
 # ---------------------------------------------------------------------------
 announce "Compile — warnings are errors"
-"$MILL" modules.__.compile || fail "compilation"
+"$MILL" modules.__.compile + modules.it.test.compile || fail "compilation"
 
 # ---------------------------------------------------------------------------
 announce "Unit tests (excluding the Property tag and modules/it)"

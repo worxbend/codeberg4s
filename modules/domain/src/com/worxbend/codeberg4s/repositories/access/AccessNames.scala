@@ -22,8 +22,8 @@ import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, TrimmedText, Valida
   * be sent as several segments the way a [[com.worxbend.codeberg4s.repositories.BranchName]] is: the router would see
   * `release` and stop matching. It '''can''' be sent as one segment with the slash encoded as `%2F`, because Forgejo
   * reads a `{param}` route value through `PathParam`, which path-unescapes it, and Gitea's own SDK escapes exactly this
-  * way. That is what the client does with [[value]]: the transport places the whole name in one segment and
-  * percent-encodes the slash.
+  * way. That is what the client does with [[BranchRuleName.value]]: the transport places the whole name in one segment
+  * and percent-encodes the slash.
   *
   * Validation is therefore the '''segmented''' rule rather than the single-segment one: a blank name, a control
   * character, a leading or trailing `/`, an empty segment such as the middle of `a//b`, and a `.` or `..` segment are
@@ -122,7 +122,7 @@ object TagNamePattern:
   * [[com.worxbend.codeberg4s.organizations.TeamId]] already records that two organisations may each own a team called
   * `owners`. The route resolves the slug against the repository's own organisation, so the value is unambiguous for one
   * request — but it is not an instance-wide identifier the server never reuses, which is why neither of the two
-  * mutating team endpoints is retried. See [[RepositoryAccessApi.addTeam]].
+  * mutating team endpoints is retried. See `RepositoryAccessApi.addTeam`.
   *
   * A whitelist entry '''read back''' is a plain `String` on [[BranchProtection]] and [[TagProtection]], for the reason
   * [[BranchRuleName]] gives: a team the instance really lists must not vanish because this library disliked its

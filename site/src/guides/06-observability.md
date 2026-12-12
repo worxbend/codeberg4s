@@ -94,7 +94,7 @@ contains path parameters and will explode your metric cardinality.
 administrators. It is the instance's own correlation id, so it is the only thing
 that lets them find your request in their logs.
 
-`durationMs` is measured by the transport on both sides of the send, so it is the
+`durationMs` is measured by `ApiPipeline` (`core`) on both sides of the send, so it is the
 time that one attempt took and not the time the whole retried call took.
 
 ## The URI you are handed is already redacted

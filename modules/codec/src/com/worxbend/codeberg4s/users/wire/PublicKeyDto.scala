@@ -46,7 +46,7 @@ final case class PublicKeyDto(
     for
       identifier <- Wire.required(at, "id", id)
       material   <- Wire.required(at, "key", key)
-      ownerModel <- Wire.nested(at, "user", user)(_.toDomainAt(_))
+      ownerModel <- Wire.nestedModel(at, "user", user)
     yield PublicKey(
       id          = identifier,
       key         = material,

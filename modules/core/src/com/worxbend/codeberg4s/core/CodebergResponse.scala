@@ -40,7 +40,7 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     rawHeader(name).map(_.trim).filter(_.nonEmpty)
 
   private def rawHeader(name: String): Option[String] =
-    headers.get(name.toLowerCase(Locale.ROOT)).flatMap(_.headOption)
+    headers.get(CodebergResponse.normalizeKey(name)).flatMap(_.headOption)
 
   /** How many items the whole collection holds, from `x-total-count`.
     *
@@ -106,6 +106,13 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     */
   def lastPage: Option[PageNumber] =
     pageOfRel(LinkHeader.Last)
+
+  /** Masks sensitive header values so credentials such as `Set-Cookie` never reach diagnostic strings through
+    * `toString`.
+    */
+  override def toString: String =
+    val safeHeaders = Redaction.headerMap(headers)
+    s"CodebergResponse($status,$safeHeaders,$body)"
 
   private def pageOfRel(rel: String): Option[PageNumber] =
     links.get(rel).flatMap(CodebergResponse.pageIn)
@@ -175,11 +182,14 @@ object CodebergResponse:
     else
       entries.next() match
         case (name, values) =>
-          val key     = name.toLowerCase(Locale.ROOT)
+          val key     = normalizeKey(name)
           val updated = acc.get(key) match
             case Some(existing) => existing ++ values
             case None           => values
           buildLowercased(entries, acc.updated(key, updated))
+
+  private def normalizeKey(name: String): String =
+    if isAlreadyLowercase(name, 0) then name else name.toLowerCase(Locale.ROOT)
 
   @tailrec
   private def isAlreadyLowercase(name: String, index: Int): Boolean =

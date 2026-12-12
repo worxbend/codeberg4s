@@ -6,8 +6,8 @@ import com.worxbend.codeberg4s.users.Username
 /** Who to ask for a review, or whose request to withdraw — Forgejo's `PullReviewRequestOptions`.
   *
   * One type for two operations, because Forgejo sends the same body to both:
-  * [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.request]] adds the named reviewers and
-  * [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.removeRequests]] removes them. Nothing about the value says
+  * `com.worxbend.codeberg4s.pulls.PullRequestReviewApi.request` adds the named reviewers and
+  * `com.worxbend.codeberg4s.pulls.PullRequestReviewApi.removeRequests` removes them. Nothing about the value says
   * which; the endpoint does.
   *
   * ==Accounts and teams are different keys, not one list==

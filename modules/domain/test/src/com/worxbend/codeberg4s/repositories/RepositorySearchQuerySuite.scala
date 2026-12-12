@@ -91,5 +91,12 @@ final class RepositorySearchQuerySuite extends FunSuite:
       List("fork", "source", "mirror", "collaborative"),
     )
 
+  test("onlyOf sets mode alone for every RepositorySearchMode"):
+    val base = RepositorySearchQuery.Empty
+    RepositorySearchMode.values.foreach: mode =>
+      val query = base.onlyOf(mode)
+      assertEquals(query.mode, Some(mode))
+      assertEquals(query, base.copy(mode = Some(mode)))
+
   test("a direction is asc or desc and nothing else"):
     assertEquals(SortDirection.values.map(_.wireValue).toList, List("asc", "desc"))

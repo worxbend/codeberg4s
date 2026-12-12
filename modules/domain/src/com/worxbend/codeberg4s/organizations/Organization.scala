@@ -9,7 +9,7 @@ import java.time.Instant
   * Curated, not generated (ADR-0001), and owned by this group per `docs/LEDGER.md`. Forgejo's `Organization` has twelve
   * keys and eleven of them survive here; the twelfth, `username`, the spec itself marks `deprecated` and it duplicates
   * `name` on every organisation in `golden/organization/org-single.json` and `org-list.json`. It is kept on
-  * [[com.worxbend.codeberg4s.organizations.wire.OrganizationDto]] so a captured payload can still be diffed against the
+  * `com.worxbend.codeberg4s.organizations.wire.OrganizationDto` so a captured payload can still be diffed against the
   * DTO field for field.
   *
   * ==An organisation is also a user, on some endpoints==

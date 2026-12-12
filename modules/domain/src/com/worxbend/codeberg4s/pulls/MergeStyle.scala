@@ -22,7 +22,7 @@ import com.worxbend.codeberg4s.WireVocabulary
   *
   * A repository can forbid any of the others — `allow_merge_commits`, `allow_rebase`, `allow_rebase_explicit`,
   * `allow_squash_merge` and `allow_fast_forward_only_merge` are all fields of
-  * [[com.worxbend.codeberg4s.repositories.wire.RepositoryDto]], and `golden/pull/single-open.json` shows one repository
+  * `com.worxbend.codeberg4s.repositories.wire.RepositoryDto`, and `golden/pull/single-open.json` shows one repository
   * with `allow_fast_forward_only_merge: false` and its fork with `true`. Asking for a style the repository forbids is a
   * `405` on a merge and a `422` on an edit, not a validation error this library can catch in advance.
   */
@@ -39,7 +39,7 @@ enum MergeStyle:
 
   /** Replay the branch's commits onto the base, then record an explicit merge commit. Forgejo's `rebase-merge`.
     *
-    * Rewrites the branch's commits, as [[Rebase]] does.
+    * Rewrites the branch's commits, as [[MergeStyle.Rebase]] does.
     */
   case RebaseMerge
 
@@ -79,6 +79,9 @@ enum MergeStyle:
 
 object MergeStyle:
 
+  private val parseWire: String => Option[MergeStyle] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[MergeStyle] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)

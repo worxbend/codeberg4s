@@ -13,10 +13,10 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * [[auth]] holds a [[RemoteCredential]] and it is the reason this type exists rather than a bag of strings: the value
   * is a GitHub token or a GitLab password, it travels in a request body, and it must never appear in a log line, a
   * [[com.worxbend.codeberg4s.CallContext]] or a [[com.worxbend.codeberg4s.CodebergError]]. `RemoteCredential`'s own
-  * `toString` is the mask, so the `toString` this case class generates — through [[RemoteAuth]]'s — masks the [[auth]]
-  * field. That covers [[auth]] only: an address carrying user information (`https://user:token@host/...`) in
-  * [[cloneAddress]] or [[lfsEndpoint]] is a plain string and `toString` prints it verbatim. Authenticate with the
-  * `authenticatedAs` and `authenticatedWith` builders instead of embedding a credential in a URL.
+  * `toString` is the mask, so [[RemoteAuth]] masks [[auth]], and this type's `toString` also masks any
+  * credential-bearing URL in [[cloneAddress]] or [[lfsEndpoint]]. Still, authenticate with the `authenticatedAs` and
+  * `authenticatedWith` builders instead of embedding a credential in a URL, because the raw field values stay intact
+  * for wire rendering.
   *
   * The credential is one field of one [[RemoteAuth]], not a password field beside a token field. Two fields let
   * `authenticatedAs(user, password).authenticatedWith(token)` send `auth_password` and `auth_token` in the same body
@@ -36,8 +36,8 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * a bare Git remote — there is nothing but commits to fetch, and the flags are ignored.
   *
   * @param cloneAddress
-  *   the URL to fetch from. Required by Forgejo. Printed verbatim by `toString`, so do not embed a credential
-  *   (`https://user:token@host/...`); use `authenticatedAs` or `authenticatedWith`
+  *   the URL to fetch from. Required by Forgejo. Any embedded credential (`https://user:token@host/...`) is masked by
+  *   `toString`, though callers should prefer `authenticatedAs` or `authenticatedWith`
   * @param repoName
   *   what the new repository will be called. Required by Forgejo
   * @param repoOwner
@@ -58,7 +58,8 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * @param lfs
   *   fetch Git LFS objects as well
   * @param lfsEndpoint
-  *   where to fetch LFS objects from, when it is not the default for [[cloneAddress]]
+  *   where to fetch LFS objects from, when it is not the default for [[cloneAddress]]. Any embedded credential is
+  *   masked by `toString`
   * @param includesIssues
   *   copy issues. See the note above
   * @param includesLabels
@@ -156,6 +157,16 @@ final case class MigrateRepository(
       includesReleases     = true,
       includesWiki         = true,
     )
+
+  /** Renders the fields with any credential-bearing `cloneAddress` or `lfsEndpoint` masked, so logging a migration
+    * command cannot leak embedded URL credentials.
+    */
+  override def toString: String =
+    val safeCloneAddress = PushMirror.redactRemoteAddress(cloneAddress)
+    val safeLfsEndpoint  = PushMirror.redactRemoteAddress(lfsEndpoint)
+    s"MigrateRepository($safeCloneAddress,$repoName,$repoOwner,$description,$service,$auth,$isPrivate,$isMirror," +
+      s"$mirrorInterval,$lfs,$safeLfsEndpoint,$includesIssues,$includesLabels,$includesMilestones," +
+      s"$includesPullRequests,$includesReleases,$includesWiki)"
 
 object MigrateRepository:
 

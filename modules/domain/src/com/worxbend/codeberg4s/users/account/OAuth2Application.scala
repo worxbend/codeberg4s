@@ -14,7 +14,7 @@ import java.time.Instant
   *
   * [[clientSecret]] is present on the creation response, the `201` of `POST /user/applications/oauth2`, and on an
   * update response if the instance re-issues one. A plain read of the same application — through
-  * [[com.worxbend.codeberg4s.users.account.UserApplicationApi.get]] or the listing — carries no secret at all, because
+  * `com.worxbend.codeberg4s.users.account.UserApplicationApi.get` or the listing — carries no secret at all, because
   * Forgejo stores it hashed. The `Option` is that fact and not a gap in the payload; see [[ClientSecret]] for what a
   * caller has to do about it, and note that its `toString` is a mask, so the generated `toString` of this case class
   * cannot print the credential either.
@@ -53,10 +53,10 @@ final case class OAuth2Application private[codeberg4s] (
     *
     * `true` when the response carried a usable secret: a creation, or an update that re-issued one. `false` on every
     * read, and also on a creation or update whose `client_secret` was missing, blank or refused. Check it after
-    * [[com.worxbend.codeberg4s.users.account.UserApplicationApi.create]] and after
-    * [[com.worxbend.codeberg4s.users.account.UserApplicationApi.update]], and persist the secret whenever it is `true`.
-    * A caller that persists credentials can branch on this rather than on an `Option` match, which makes "we only get
-    * one chance at this" readable at the call site.
+    * `com.worxbend.codeberg4s.users.account.UserApplicationApi.create` and after
+    * `com.worxbend.codeberg4s.users.account.UserApplicationApi.update`, and persist the secret whenever it is `true`. A
+    * caller that persists credentials can branch on this rather than on an `Option` match, which makes "we only get one
+    * chance at this" readable at the call site.
     */
   def carriesSecret: Boolean =
     clientSecret.isDefined

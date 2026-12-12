@@ -4,8 +4,8 @@ import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.GoldenFixtures
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.codec.WireModel
-import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.repositories.RepositoryPermissions
+import com.worxbend.codeberg4s.repositories.admin.RemoteCredential
+import com.worxbend.codeberg4s.repositories.{Repository, RepositoryPermissions}
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 import munit.FunSuite
@@ -363,3 +363,107 @@ final class RepositoryDtoSuite extends FunSuite with GoldenFixtures:
     assert(Json.decode[RepositoryDto]("""{"id":1,"name":"for""").isLeft)
     assert(Json.decode[RepositoryDto]("<html>502 Bad Gateway</html>").isLeft)
     assert(Json.decode[RepositoryDto]("").isLeft)
+
+  test("RepositoryDto.toString and Repository.toString mask credential-bearing URLs while preserving decoded fields"):
+    val childClone     = "https://bot:CHILDSECRET@codeberg.org/o/r.git"
+    val childOriginal  = "https://CHILDTOKEN@github.com/o/r.git"
+    val childWiki      = "https://wikibot:WIKISECRET@codeberg.org/o/r.wiki.git"
+    val childSsh       = "git@codeberg.org:o/r.git"
+    val parentClone    = "ssh://git:PARENTSECRET@upstream.test/o/parent.git"
+    val parentOriginal = "//mirror:PARENTTOKEN@upstream.test/o/parent-origin.git"
+    val parentWiki     = "git:PARENTWIKI@upstream.test:o/parent.wiki.git"
+    val parentSsh      = "ssh://git@upstream.test/o/parent.git"
+
+    val payload =
+      s"""{
+         |  "id": 10,
+         |  "name": "r",
+         |  "owner": {"id": 2, "login": "o"},
+         |  "ssh_url": "$childSsh",
+         |  "clone_url": "$childClone",
+         |  "original_url": "$childOriginal",
+         |  "wiki_clone_url": "$childWiki",
+         |  "parent": {
+         |    "id": 9,
+         |    "name": "parent",
+         |    "owner": {"id": 2, "login": "o"},
+         |    "ssh_url": "$parentSsh",
+         |    "clone_url": "$parentClone",
+         |    "original_url": "$parentOriginal",
+         |    "wiki_clone_url": "$parentWiki"
+         |  }
+         |}""".stripMargin
+
+    val dto = Json.decode[RepositoryDto](payload) match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected repository payload to decode: ${failure.message}")
+
+    assertEquals(dto.cloneUrl, Some(childClone))
+    assertEquals(dto.originalUrl, Some(childOriginal))
+    assertEquals(dto.wikiCloneUrl, Some(childWiki))
+    assertEquals(dto.parent.flatMap(_.cloneUrl), Some(parentClone))
+    assertEquals(dto.parent.flatMap(_.originalUrl), Some(parentOriginal))
+    assertEquals(dto.parent.flatMap(_.wikiCloneUrl), Some(parentWiki))
+
+    val dtoRendered = dto.toString
+    assert(dtoRendered.contains(RemoteCredential.Redacted), dtoRendered)
+    assert(dtoRendered.contains(childSsh), dtoRendered)
+    assert(dtoRendered.contains(parentSsh), dtoRendered)
+    Vector(
+      "bot:",
+      "CHILDSECRET",
+      "CHILDTOKEN@",
+      "wikibot:",
+      "WIKISECRET",
+      "PARENTSECRET",
+      "PARENTTOKEN",
+      "PARENTWIKI",
+    ).foreach: marker =>
+      assert(!dtoRendered.contains(marker), s"credential marker '$marker' leaked in DTO toString: $dtoRendered")
+
+    val repository = dto.toDomain match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected repository to convert: ${failure.path.render} ${failure.message}")
+
+    assertEquals(repository.cloneUrl, Some(childClone))
+    assertEquals(repository.originalUrl, Some(childOriginal))
+    assertEquals(repository.parent.flatMap(_.cloneUrl), Some(parentClone))
+    assertEquals(repository.parent.flatMap(_.originalUrl), Some(parentOriginal))
+
+    val repoRendered = repository.toString
+    assert(repoRendered.contains(RemoteCredential.Redacted), repoRendered)
+    assert(repoRendered.contains(childSsh), repoRendered)
+    assert(repoRendered.contains(parentSsh), repoRendered)
+    Vector("bot:", "CHILDSECRET", "CHILDTOKEN@", "PARENTSECRET", "PARENTTOKEN").foreach: marker =>
+      assert(!repoRendered.contains(marker), s"credential marker '$marker' leaked in domain toString: $repoRendered")
+
+  test("RepositoryDto.toString and Repository.toString leave credential-free SSH URLs readable"):
+    val cloneSsh    = "ssh://git@codeberg.org/o/r.git"
+    val originalSsh = "git@github.com:o/r.git"
+    val wikiSsh     = "ssh://git@codeberg.org/o/r.wiki.git"
+    val payload     =
+      s"""{
+         |  "id": 11,
+         |  "name": "r",
+         |  "owner": {"id": 2, "login": "o"},
+         |  "clone_url": "$cloneSsh",
+         |  "original_url": "$originalSsh",
+         |  "wiki_clone_url": "$wikiSsh"
+         |}""".stripMargin
+
+    val dto = Json.decode[RepositoryDto](payload) match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected repository payload to decode: ${failure.message}")
+
+    val dtoRendered = dto.toString
+    assert(dtoRendered.contains(cloneSsh), dtoRendered)
+    assert(dtoRendered.contains(originalSsh), dtoRendered)
+    assert(dtoRendered.contains(wikiSsh), dtoRendered)
+
+    val repository = dto.toDomain match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected repository to convert: ${failure.path.render} ${failure.message}")
+
+    val repoRendered = repository.toString
+    assert(repoRendered.contains(cloneSsh), repoRendered)
+    assert(repoRendered.contains(originalSsh), repoRendered)

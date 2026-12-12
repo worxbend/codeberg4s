@@ -143,3 +143,12 @@ final class LinkHeaderSuite extends FunSuite:
     assertEquals(LinkHeader.queryParameter("https://x/api?a=1#frag?page=2", "page"), None)
     assertEquals(LinkHeader.queryParameter("https://x/api?flag&other=1", "flag"), None)
     assertEquals(LinkHeader.queryParameter("https://x/api? page = 7 ", "page"), Some("7"))
+
+  test("an empty angle-bracketed target contributes nothing while its neighbour survives"):
+    assertEquals(LinkHeader.parse("<>; rel=\"next\""), Map.empty[String, String])
+    assertEquals(LinkHeader.parse("<>; rel=\"next\",<https://x?page=2>; rel=\"last\""), Map("last" -> "https://x?page=2"))
+
+  test("queryParameter terminates cleanly on a trailing ampersand"):
+    assertEquals(LinkHeader.queryParameter("https://x/api?a=1&", "page"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?a=1&#frag", "page"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?&page=2", "page"), Some("2"))

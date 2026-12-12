@@ -17,7 +17,7 @@ package com.worxbend.codeberg4s.organizations
   * `Empty` — a command that changes nothing cannot be expressed, and pretending otherwise would produce a request
   * Forgejo rejects.
   *
-  * It is also why [[OrganizationTeamApi.edit]] is never retried; the reasoning is stated there.
+  * It is also why `OrganizationTeamApi.edit` is never retried; the reasoning is stated there.
   *
   * ==Everything else is "leave it alone"==
   *
@@ -76,7 +76,7 @@ object EditTeam:
   /** Starts an edit from the name the team will have afterwards.
     *
     * There is deliberately no `Empty`: the model requires `name`, so the smallest legal edit is one that restates it. A
-    * caller who wants to change only the description reads the team with [[OrganizationApi.getTeam]], converts
+    * caller who wants to change only the description reads the team with `OrganizationApi.getTeam`, converts
     * [[Team.name]] through [[TeamName.from]], and passes it here — which is verbose exactly because it is a rename
     * every time, and hiding that would be worse.
     */

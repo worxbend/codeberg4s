@@ -39,7 +39,7 @@ final case class RepoCommitDto(
     * is reported at `$.commit.tree.sha`.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CommitDetails] =
-    Wire.nested(at, "tree", tree)(_.toDomainAt(_)).map: treeRef =>
+    Wire.nestedModel(at, "tree", tree).map: treeRef =>
       CommitDetails(
         message      = message,
         url          = url,
@@ -57,11 +57,30 @@ object RepoCommitDto:
 
   /** Projects an already-decoded object, for the commit DTO that embeds this one. */
   def fromFields(fields: JsonFields): RepoCommitDto =
-    RepoCommitDto(
-      url          = fields.text("url"),
-      author       = fields.nested("author").map(GitIdentityDto.fromFields),
-      committer    = fields.nested("committer").map(GitIdentityDto.fromFields),
-      message      = fields.text("message"),
-      tree         = fields.nested("tree").map(CommitMetaDto.fromFields),
-      verification = fields.nested("verification").map(VerificationDto.fromFields),
+    projectCommonFields(fields): (url, author, committer, message, verification) =>
+      RepoCommitDto(
+        url          = url,
+        author       = author,
+        committer    = committer,
+        message      = message,
+        tree         = fields.nested("tree").map(CommitMetaDto.fromFields),
+        verification = verification,
+      )
+
+  /** Shared wire-fields projection for commit metadata shared with [[PayloadCommitDto]]. */
+  private[wire] def projectCommonFields[D](fields: JsonFields)(
+      build: (
+          Option[String],
+          Option[GitIdentityDto],
+          Option[GitIdentityDto],
+          Option[String],
+          Option[VerificationDto],
+      ) => D
+  ): D =
+    build(
+      fields.text("url"),
+      fields.nested("author").map(GitIdentityDto.fromFields),
+      fields.nested("committer").map(GitIdentityDto.fromFields),
+      fields.text("message"),
+      fields.nested("verification").map(VerificationDto.fromFields),
     )

@@ -63,3 +63,17 @@ final class AvatarImageSuite extends FunSuite:
     assertEquals(AvatarImage.ofBase64("QUFB\nQUF"), notBase64)
     assertEquals(AvatarImage.ofBase64("aG=k"), notBase64)
     assertEquals(AvatarImage.ofBase64(s"${"QUFB" * 19}\nQUF"), notBase64)
+
+  test("padding placement and canonical zero trailing bits are enforced"):
+    val notBase64 = Left(ValidationError("avatarImage", "must be standard base64 with padding"))
+
+    assertEquals(AvatarImage.ofBase64("YQ==").toOption.map(_.base64), Some("YQ=="))
+    assertEquals(AvatarImage.ofBase64("YR=="), notBase64)
+    assertEquals(AvatarImage.ofBase64("aGl="), notBase64)
+    assertEquals(AvatarImage.ofBase64("=AAA"), notBase64)
+    assertEquals(AvatarImage.ofBase64("A==="), notBase64)
+    assertEquals(AvatarImage.ofBase64("===="), notBase64)
+    assertEquals(AvatarImage.ofBase64("AA=A"), notBase64)
+    assertEquals(AvatarImage.ofBase64("AA==AAAA"), notBase64)
+    assertEquals(AvatarImage.ofBase64("AAA=AAAA"), notBase64)
+    assertEquals(AvatarImage.ofBase64("QUFB\r\nQUFB"), notBase64)

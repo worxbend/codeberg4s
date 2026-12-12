@@ -117,7 +117,9 @@ a smuggled query parameter, a CRLF injected into a header — is in scope.
   decoding, or an exception that escapes the `CodebergError` channel. Note the
   documented guard: every response is read under a byte bound —
   `CodebergConfig.maxResponseBodyBytes`, 16 MiB by default, and
-  `maxDownloadBodyBytes`, 50 MiB, for the two archive downloads — and a body
+  `maxDownloadBodyBytes`, 50 MiB, for the five binary download operations
+  (`client.repos.actions.downloadArtifact`/`downloadRunLogs` and
+  `client.repos.git.files.getRawFileBytes`/`getMediaFile`/`getArchive`) — and a body
   that passes it is rejected as `TransportCause.ResponseTooLarge` rather than
   materialized to the end. Limits count decompressed bytes for every HTTP
   status; the bounded stream reader closes on exit. Logical Future timeout is
@@ -148,13 +150,17 @@ none at all.
 - **Rate limiting and denial of service against a remote instance** caused by
   your own call volume. The retry policy is bounded and honours `Retry-After`;
   driving a walk over ten thousand pages is a decision the caller makes.
-- **Known limitations already documented.** Two operations —
-  `DownloadActionArtifact` and `repoGetActionRunLogs`, reachable as
-  `client.repos.actions.downloadArtifact` and `downloadRunLogs` — hold the whole archive in memory; the library does not
-  stream, and attachment streaming above 50 MB is explicitly out of scope for
-  v1. Those two are bounded by `CodebergConfig.maxDownloadBodyBytes`, which
-  defaults to 50 MiB for exactly that reason; raising the setting yourself and
-  then running out of heap is your configuration, not a vulnerability.
+- **Known limitations already documented.** Five operations —
+  `client.repos.actions.downloadArtifact`,
+  `client.repos.actions.downloadRunLogs`,
+  `client.repos.git.files.getRawFileBytes`,
+  `client.repos.git.files.getMediaFile`, and
+  `client.repos.git.files.getArchive` — hold the whole body in memory; the
+  library does not stream, and binary/attachment streaming above 50 MB is
+  explicitly out of scope for v1. Those five are bounded by
+  `CodebergConfig.maxDownloadBodyBytes`, which defaults to 50 MiB for exactly
+  that reason; raising the setting yourself and then running out of heap is
+  your configuration, not a vulnerability.
 - **Missing hardening with no exploit path**, such as the absence of
   certificate pinning.
 

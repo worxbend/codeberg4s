@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
 import com.worxbend.codeberg4s.issues.AddTrackedTime
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `AddTimeOption` request model — the body of `POST /repos/{owner}/{repo}/issues/{index}/times`.
   *
@@ -17,11 +20,8 @@ private[codeberg4s] object AddTimeOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: AddTrackedTime): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: AddTrackedTime): List[(String, JsonValue)] =
-    List(
-      Some("time" -> WireValues.whole(command.spent.toSeconds)),
-      command.userName.map(login   => "user_name" -> JsonValue.Str(login)),
-      command.createdAt.map(moment => "created" -> JsonValue.Str(Timestamps.render(moment))),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("time" -> WireValues.whole(command.spent.toSeconds)).discard
+    WireValues.appendStr(builder, "user_name", command.userName)
+    WireValues.appendStrOf(builder, "created", command.createdAt)(Timestamps.render)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
+import com.worxbend.codeberg4s.codec.QueryValues
 import com.worxbend.codeberg4s.repositories.actions.{
   ActionRunQuery,
   ActionTaskQuery,
@@ -9,11 +10,6 @@ import com.worxbend.codeberg4s.repositories.actions.{
   RunnerVisibility
 }
 import com.worxbend.codeberg4s.syntax.discard
-
-import scala.annotation.tailrec
-import scala.collection.mutable.Builder
-
-import java.lang.StringBuilder as JStringBuilder
 
 /** The query strings this group's endpoints send.
   *
@@ -41,8 +37,8 @@ private[codeberg4s] object ActionQueries:
   /** The filters of the run listing, in the order the spec declares them. */
   def runs(query: ActionRunQuery): List[(String, String)] =
     val builder    = List.newBuilder[(String, String)]
-    appendRepeated(builder, "event", query.events)(identity)
-    appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
+    QueryValues.appendRepeated(builder, "event", query.events)(identity)
+    QueryValues.appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
     query.runNumber.foreach(number    => builder.addOne("run_number" -> number.toString).discard)
     query.headSha.foreach(sha         => builder.addOne("head_sha" -> sha.value).discard)
     query.ref.foreach(reference       => builder.addOne("ref" -> reference).discard)
@@ -52,7 +48,7 @@ private[codeberg4s] object ActionQueries:
   /** The filter of the task listing. */
   def tasks(query: ActionTaskQuery): List[(String, String)] =
     val builder = List.newBuilder[(String, String)]
-    appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
+    QueryValues.appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
     builder.result()
 
   /** The filter both artifact listings take. */
@@ -70,18 +66,7 @@ private[codeberg4s] object ActionQueries:
     * Empty when the caller named no labels, which asks for every job rather than for none.
     */
   def runnerJobs(labels: Vector[RunnerLabel]): List[(String, String)] =
-    labels.size match
-      case 0 => Nil
-      case 1 => List("labels" -> labels(0).value)
-      case _ =>
-        val joined                          = JStringBuilder()
-        joined.append(labels(0).value).discard
-        @tailrec def loop(index: Int): Unit =
-          if index < labels.size then
-            joined.append(',').append(labels(index).value).discard
-            loop(index + 1)
-        loop(1)
-        List("labels" -> joined.toString)
+    if labels.isEmpty then Nil else List("labels" -> QueryValues.commaJoined(labels)(_.value))
 
   /** The `attempt` parameter of the job-logs endpoint.
     *
@@ -92,14 +77,3 @@ private[codeberg4s] object ActionQueries:
     attempt match
       case Some(value) => List("attempt" -> value.value.toString)
       case None        => Nil
-
-  private def appendRepeated[A](
-      builder: Builder[(String, String), List[(String, String)]],
-      key: String,
-      values: Vector[A],
-  )(render: A => String): Unit =
-    @tailrec def loop(index: Int): Unit =
-      if index < values.size then
-        builder.addOne(key -> render(values(index))).discard
-        loop(index + 1)
-    loop(0)

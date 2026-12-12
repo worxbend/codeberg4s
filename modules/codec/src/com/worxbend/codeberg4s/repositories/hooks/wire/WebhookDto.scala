@@ -22,11 +22,12 @@ import com.worxbend.codeberg4s.{BaseUri, JsonPath}
   * deliberately has no field for it: a field that existed would be a value that could reach a log, a
   * [[com.worxbend.codeberg4s.CodebergError]] or a generated `toString`. Adding one "for completeness" is a
   * review-blocking defect. The same goes for anything an instance sends under `secret`, which
-  * [[com.worxbend.codeberg4s.repositories.hooks.HookConfig.from]] drops before a config value exists. [[fromFields]]
-  * filters both the `config` map and top-level `url` through that same rule at read time, [[toDomainAt]] enforces it on
-  * conversion, and `toString` masks any credentials or user-information-bearing `url` if a DTO is constructed directly,
-  * so a `secret`, an `authorization_header` or a `url` carrying user information never reaches [[config]], [[url]] or a
-  * log line. See [[com.worxbend.codeberg4s.repositories.hooks.HookSecret]] for the discipline both follow.
+  * [[com.worxbend.codeberg4s.repositories.hooks.HookConfig.from]] drops before a config value exists.
+  * [[WebhookDto.fromFields]] filters both the `config` map and top-level `url` through that same rule at read time,
+  * [[toDomainAt]] enforces it on conversion, and `toString` masks any credentials or user-information-bearing `url` if
+  * a DTO is constructed directly, so a `secret`, an `authorization_header` or a `url` carrying user information never
+  * reaches [[config]], [[url]] or a log line. See [[com.worxbend.codeberg4s.repositories.hooks.HookSecret]] for the
+  * discipline both follow.
   *
   * `metadata` is not read either, for a different reason: the spec declares the property with no type whatsoever, so
   * there is nothing to decode into. See [[com.worxbend.codeberg4s.repositories.hooks.Webhook]].
@@ -90,7 +91,9 @@ object WebhookDto:
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     NestedMembers.strings(fields, at, HookOptionDto.EventsKey)
 
-  /** Reads a `Hook` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads a `Hook` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[WebhookDto] =
     JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 

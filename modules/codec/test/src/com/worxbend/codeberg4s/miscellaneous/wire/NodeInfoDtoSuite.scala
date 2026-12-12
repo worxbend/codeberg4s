@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.{Json, JsonFields}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.miscellaneous.{NodeInfo, NodeInfoServices, NodeInfoSoftware, NodeInfoUsage, NodeInfoUsers}
 
@@ -165,6 +165,57 @@ final class NodeInfoDtoSuite extends FunSuite:
     assertEquals(
       Json.decode[NodeInfoUsersDto]("""{"total":10,"activeHalfyear":5,"activeMonth":2}""").map(_.toDomainValue),
       Right(NodeInfoUsers(Some(10L), Some(5L), Some(2L))),
+    )
+
+  test("NodeInfoDto.validateMembers and NodeInfoServicesDto.validateMembers reject non-string array members"):
+    val at = JsonPath.Root.field("nodeinfo")
+
+    def fieldsOf(body: String): JsonFields =
+      Json.parse(body).toOption.flatMap(_.objOpt).map(JsonFields(_)).getOrElse(fail(s"expected object: $body"))
+
+    assertEquals(
+      NodeInfoDto.validateMembers(
+        fieldsOf("""{"protocols":["activitypub",true]}"""),
+        at
+      ).swap.toOption.map(_.path.render),
+      Some("$.nodeinfo.protocols[1]"),
+    )
+    assertEquals(
+      NodeInfoDto
+        .validateMembers(fieldsOf("""{"protocols":["activitypub"],"services":{"inbound":[1]}}"""), at)
+        .swap
+        .toOption
+        .map(_.path.render),
+      Some("$.nodeinfo.services.inbound[0]"),
+    )
+    assertEquals(
+      NodeInfoDto
+        .validateMembers(fieldsOf("""{"protocols":["activitypub"],"services":{"outbound":["rss",null]}}"""), at)
+        .swap
+        .toOption
+        .map(_.path.render),
+      Some("$.nodeinfo.services.outbound[1]"),
+    )
+    assertEquals(
+      NodeInfoServicesDto.validateMembers(
+        fieldsOf("""{"inbound":["atom",false]}"""),
+        JsonPath.Root
+      ).swap.toOption.map(_.path.render),
+      Some("$.inbound[1]"),
+    )
+    assertEquals(
+      NodeInfoServicesDto.validateMembers(
+        fieldsOf("""{"outbound":["rss",{}]}"""),
+        JsonPath.Root
+      ).swap.toOption.map(_.path.render),
+      Some("$.outbound[1]"),
+    )
+    assertEquals(
+      NodeInfoDto.validateMembers(
+        fieldsOf("""{"protocols":["activitypub"],"services":{"inbound":["atom"],"outbound":["rss"]}}"""),
+        at
+      ),
+      Right(()),
     )
 
   private def domain(body: String): Either[DecodeFailure, NodeInfo] =

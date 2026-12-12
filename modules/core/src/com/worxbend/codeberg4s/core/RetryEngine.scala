@@ -65,6 +65,15 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
   def runWith[A](operation: String, method: HttpMethod, eligibility: RetryEligibility)(
       attempt: Int => F[AttemptOutcome[A]]
   ): F[A] =
+    runWithOperation(() => operation, method, eligibility)(attempt)
+
+  private[core] def runWithOperation[A](
+      operation: () => String,
+      method: HttpMethod,
+      eligibility: RetryEligibility,
+  )(
+      attempt: Int => F[AttemptOutcome[A]]
+  ): F[A] =
     def loop(number: Int): F[A] =
       exec.suspend(() => attempt(number)).flatMap: outcome =>
         outcome.result match
@@ -90,7 +99,7 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
       */
     def giveUp(attempts: Int, error: CodebergError): CodebergError =
       if attempts > 1 && repeatable(error) then
-        CodebergError.RetriesExhausted(RetryEngine.contextOf(operation, method, error), attempts, error)
+        CodebergError.RetriesExhausted(RetryEngine.contextOf(operation(), method, error), attempts, error)
       else error
 
     loop(1)

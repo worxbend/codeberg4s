@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.users.social.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.social.{CreateGpgKey, CreateSshKey, VerifyGpgKey}
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateKeyOption` request model — the body of `POST /user/keys`.
   *
@@ -63,13 +66,10 @@ private[codeberg4s] object CreateGpgKeyOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateGpgKey): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateGpgKey): List[(String, JsonValue)] =
-    List(
-      Some(ArmoredPublicKeyKey -> JsonValue.Str(command.armoredPublicKey)),
-      command.armoredSignature.map(signature => ArmoredSignatureKey -> JsonValue.Str(signature.value)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(ArmoredPublicKeyKey -> JsonValue.Str(command.armoredPublicKey)).discard
+    WireValues.appendStrOf(builder, ArmoredSignatureKey, command.armoredSignature)(_.value)
+    Json.render(JsonValue.Obj(builder.result()))
 
 /** Forgejo's `VerifyGPGKeyOption` request model — the body of `POST /user/gpg_key_verify`.
   *

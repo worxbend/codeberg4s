@@ -2,7 +2,10 @@ package com.worxbend.codeberg4s.users.social.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.RepoSlug
-import com.worxbend.codeberg4s.users.social.{CreateAccessToken, RemoteFollowTarget, TokenScope}
+import com.worxbend.codeberg4s.syntax.discard
+import com.worxbend.codeberg4s.users.social.{CreateAccessToken, RemoteFollowTarget}
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateAccessTokenOption` request model — the body of `POST /users/{username}/tokens`.
   *
@@ -45,21 +48,15 @@ private[codeberg4s] object CreateAccessTokenOptionDto:
     * granted them, so a rendered body is reproducible and a test can assert on it.
     */
   def render(command: CreateAccessToken): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateAccessToken): List[(String, JsonValue)] =
-    List(
-      Some(NameKey                                               -> JsonValue.Str(command.name.value)),
-      Option.when(command.scopes.nonEmpty)(ScopesKey             -> scopes(command.scopes)),
-      Option.when(command.repositories.nonEmpty)(RepositoriesKey -> targets(command.repositories)),
-    ).flatten
-
-  private def scopes(granted: Vector[TokenScope]): JsonValue =
-    WireValues.strings(granted.map(_.wireValue))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NameKey -> JsonValue.Str(command.name.value)).discard
+    WireValues.appendNonEmptyStringsOf(builder, ScopesKey, command.scopes)(_.wireValue)
+    if command.repositories.nonEmpty then builder.addOne(RepositoriesKey -> targets(command.repositories)).discard
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Each restriction as Forgejo's `RepoTargetOption` — an `{owner, name}` object, not a `full_name` string. */
   private def targets(confined: Vector[RepoSlug]): JsonValue =
-    JsonValue.Arr.from(
+    JsonValue.Arr(
       confined.map(slug =>
         JsonValue.Obj(
           OwnerKey    -> JsonValue.Str(slug.owner.value),

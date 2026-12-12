@@ -11,7 +11,7 @@ import java.time.Instant
   *
   * '''This replaces the whole body.''' There is no partial edit of a comment: whatever is sent becomes the comment. A
   * caller appending to an existing comment must read it first, and must accept that somebody else may have edited it in
-  * between — which is exactly why the call is never retried, see [[com.worxbend.codeberg4s.issues.IssueCommentApi]].
+  * between — which is exactly why the call is never retried, see `com.worxbend.codeberg4s.issues.IssueCommentApi`.
   *
   * @param body
   *   the replacement text as Markdown source; the one thing Forgejo requires, validated by [[EditComment.of]]

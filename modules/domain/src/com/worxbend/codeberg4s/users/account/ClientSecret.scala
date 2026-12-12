@@ -7,10 +7,10 @@ import com.worxbend.codeberg4s.{SecretHash, TrimmedText, ValidationError}
   * ==This is the first credential in this library that travels '''out''' of the instance and cannot be re-read==
   *
   * `POST /user/applications/oauth2` answers an `OAuth2Application` whose `client_secret` is the only copy Forgejo will
-  * ever show: the value is stored hashed, so [[com.worxbend.codeberg4s.users.account.UserApplicationApi.get]] and the
+  * ever show: the value is stored hashed, so `com.worxbend.codeberg4s.users.account.UserApplicationApi.get` and the
   * listing return the same application with no secret in it at all. A caller who does not persist the value at creation
   * time cannot obtain it again — the only recovery is to create another application, or to accept whatever a `PATCH`
-  * re-issues, which is why [[com.worxbend.codeberg4s.users.account.UserApplicationApi.update]] is never retried.
+  * re-issues, which is why `com.worxbend.codeberg4s.users.account.UserApplicationApi.update` is never retried.
   *
   * That is why [[OAuth2Application.clientSecret]] is an `Option` rather than a field that is always present: absence
   * there means "this response carried no usable secret". That is always so on a read, and possibly so on a creation or

@@ -1,9 +1,12 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.wire.FileOptionsDto
 import com.worxbend.codeberg4s.repositories.admin.{CommitDates, CommitIdentity}
 import com.worxbend.codeberg4s.repositories.gitdata.{ApplyDiffPatch, GitAuthor}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `UpdateFileOptions` request model, as `POST /repos/{owner}/{repo}/diffpatch` consumes it.
   *
@@ -28,24 +31,24 @@ private[codeberg4s] object DiffPatchOptionsDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: ApplyDiffPatch): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: ApplyDiffPatch): List[(String, JsonValue)] =
-    List(
-      Some(FileOptionsDto.ContentKey -> JsonValue.Str(command.content)),
-      command.sha.map(value      => FileOptionsDto.ShaKey -> JsonValue.Str(value)),
-      command.branch.map(target  => FileOptionsDto.BranchKey -> JsonValue.Str(target.value)),
-      command.newBranch.map(name => FileOptionsDto.NewBranchKey -> JsonValue.Str(name.value)),
-      command.message.map(text   => FileOptionsDto.MessageKey -> JsonValue.Str(text)),
-      command.author.map(who     => FileOptionsDto.AuthorKey -> person(who)),
-      command.committer.map(who  => FileOptionsDto.CommitterKey -> person(who)),
-      command.authorDate
-        .zip(command.committerDate)
-        .flatMap((author, committer) => FileOptionsDto.dates(CommitDates(Some(author), Some(committer))))
-        .map(FileOptionsDto.DatesKey -> _),
-      Option.when(command.signoff)(FileOptionsDto.SignoffKey -> JsonValue.Bool(true)),
-      Option.when(command.forceOverwriteNewBranch)(FileOptionsDto.ForceOverwriteNewBranchKey -> JsonValue.Bool(true)),
-    ).flatten
+    val builder   = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(FileOptionsDto.ContentKey -> JsonValue.Str(command.content)).discard
+    WireValues.appendStr(builder, FileOptionsDto.ShaKey, command.sha)
+    WireValues.appendStrOf(builder, FileOptionsDto.BranchKey, command.branch)(_.value)
+    WireValues.appendStrOf(builder, FileOptionsDto.NewBranchKey, command.newBranch)(_.value)
+    WireValues.appendStr(builder, FileOptionsDto.MessageKey, command.message)
+    WireValues.appendValue(builder, FileOptionsDto.AuthorKey, command.author)(person)
+    WireValues.appendValue(builder, FileOptionsDto.CommitterKey, command.committer)(person)
+    val bothDates =
+      for
+        author    <- command.authorDate
+        committer <- command.committerDate
+        rendered  <- FileOptionsDto.dates(CommitDates(Some(author), Some(committer)))
+      yield rendered
+    WireValues.appendValue(builder, FileOptionsDto.DatesKey, bothDates)(identity)
+    WireValues.appendTrue(builder, FileOptionsDto.SignoffKey, command.signoff)
+    WireValues.appendTrue(builder, FileOptionsDto.ForceOverwriteNewBranchKey, command.forceOverwriteNewBranch)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Adapts the diffpatch route's required-both identity to the shared renderer. */
   private def person(who: GitAuthor): JsonValue =

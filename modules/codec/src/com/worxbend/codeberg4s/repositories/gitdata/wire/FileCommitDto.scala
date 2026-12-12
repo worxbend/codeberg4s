@@ -52,8 +52,8 @@ final case class FileCommitDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, FileCommit] =
     for
       identifier <- Wire.validated(at, "sha", sha)(CommitSha.from)
-      root       <- Wire.nested(at, "tree", tree)(_.toDomainAt(_))
-      ancestors  <- WireModel.all(at.field("parents"), parents)
+      root       <- Wire.nestedModel(at, "tree", tree)
+      ancestors  <- WireModel.allField(at, "parents", parents)
     yield FileCommit(
       sha       = identifier,
       message   = message,

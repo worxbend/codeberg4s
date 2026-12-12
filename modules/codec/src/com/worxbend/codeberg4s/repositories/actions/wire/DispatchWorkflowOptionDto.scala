@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.actions.DispatchWorkflow
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `DispatchWorkflowOption` request model — the body of
   * `POST /repos/{owner}/{repo}/actions/workflows/{workflowfilename}/dispatches`.
@@ -23,14 +26,11 @@ private[codeberg4s] object DispatchWorkflowOptionDto:
     * see [[com.worxbend.codeberg4s.repositories.actions.DispatchWorkflow]].
     */
   def render(command: DispatchWorkflow): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: DispatchWorkflow): List[(String, JsonValue)] =
-    List(
-      Some("ref"                                           -> JsonValue.Str(command.ref)),
-      Option.when(command.inputs.nonEmpty)("inputs"        -> inputs(command)),
-      Option.when(command.returnRunInfo)("return_run_info" -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("ref" -> JsonValue.Str(command.ref)).discard
+    if command.inputs.nonEmpty then builder.addOne("inputs" -> inputs(command)).discard
+    WireValues.appendTrue(builder, "return_run_info", command.returnRunInfo)
+    Json.render(JsonValue.Obj(builder.result()))
 
   private def inputs(command: DispatchWorkflow): JsonValue =
     JsonValue.Obj.from(command.inputs.map((name, value) => name -> JsonValue.Str(value)))

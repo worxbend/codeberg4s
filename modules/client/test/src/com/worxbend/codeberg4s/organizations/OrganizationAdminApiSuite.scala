@@ -16,6 +16,8 @@ import sttp.model.StatusCode
 
 import munit.FunSuite
 
+import scala.concurrent.Future
+
 import java.time.LocalDate
 
 /** The organisation resource itself: creating, editing, renaming and deleting it, its avatar, its members, its blocks,
@@ -428,6 +430,120 @@ final class OrganizationAdminApiSuite extends FunSuite with OrganizationStubs:
       api.members.attempt.blockedUsers(Org, PageParams.First).map:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].block_id")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("orgs.members.attempt mirrors forward every remaining operation and match Future rail failures"):
+    for
+      _ <- checkMemberAttemptSuccess(
+             200,
+             """[{"id": 73579, "login": "earl-warren"}]""",
+             "GET",
+             "https://forge.example/api/v1/orgs/forgejo/public_members",
+           )(_.publicMembers(Org, PageParams.First))(page =>
+             assertEquals(page.items.map(_.login.value), Vector(Account.value))
+           )
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.PublicMembersOperation)(
+             _.publicMembers(Org, PageParams.First),
+             _.publicMembers(Org, PageParams.First),
+           )
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.IsMemberOperation)(
+             _.isMember(Org, Account),
+             _.isMember(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "GET",
+             "https://forge.example/api/v1/orgs/forgejo/public_members/earl-warren",
+           )(_.isPublicMember(Org, Account))(isPublic => assertEquals(isPublic, true))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.IsPublicMemberOperation)(
+             _.isPublicMember(Org, Account),
+             _.isPublicMember(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "DELETE",
+             "https://forge.example/api/v1/orgs/forgejo/members/earl-warren",
+           )(_.removeMember(Org, Account))(unit => assertEquals(unit, ()))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.RemoveMemberOperation)(
+             _.removeMember(Org, Account),
+             _.removeMember(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "PUT",
+             "https://forge.example/api/v1/orgs/forgejo/public_members/earl-warren",
+           )(_.publicizeMember(Org, Account))(unit => assertEquals(unit, ()))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.PublicizeMemberOperation)(
+             _.publicizeMember(Org, Account),
+             _.publicizeMember(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "DELETE",
+             "https://forge.example/api/v1/orgs/forgejo/public_members/earl-warren",
+           )(_.concealMember(Org, Account))(unit => assertEquals(unit, ()))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.ConcealMemberOperation)(
+             _.concealMember(Org, Account),
+             _.concealMember(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "PUT",
+             "https://forge.example/api/v1/orgs/forgejo/block/earl-warren",
+           )(_.blockUser(Org, Account))(unit => assertEquals(unit, ()))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.BlockUserOperation)(
+             _.blockUser(Org, Account),
+             _.blockUser(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             204,
+             "",
+             "PUT",
+             "https://forge.example/api/v1/orgs/forgejo/unblock/earl-warren",
+           )(_.unblockUser(Org, Account))(unit => assertEquals(unit, ()))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.UnblockUserOperation)(
+             _.unblockUser(Org, Account),
+             _.unblockUser(Org, Account),
+           )
+      _ <- checkMemberAttemptSuccess(
+             200,
+             """{"is_owner":false,"can_read":true}""",
+             "GET",
+             "https://forge.example/api/v1/users/earl-warren/orgs/forgejo/permissions",
+           )(_.userPermissions(Account, Org))(perms => assertEquals(perms.canRead, true))
+      _ <- checkMemberAttemptFailure(OrganizationMemberApi.UserPermissionsOperation)(
+             _.userPermissions(Account, Org),
+             _.userPermissions(Account, Org),
+           )
+    yield ()
+
+  private def checkMemberAttemptSuccess[A](status: Int, body: String, expectedMethod: String, expectedPath: String)(
+      call: OrganizationMemberApi.Attempt => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val backend = RecordingBackend(responding(status, body))
+    onApi(backend): api =>
+      call(api.members.attempt).map:
+        case Right(value) =>
+          check(value)
+          assertEquals(methodOf(backend), expectedMethod)
+          assertEquals(pathOf(backend), expectedPath)
+        case Left(error)  => fail(s"expected Right, got Left($error)")
+
+  private def checkMemberAttemptFailure[A](expectedOperation: String)(
+      futureCall: OrganizationMemberApi => Future[A],
+      attemptCall: OrganizationMemberApi.Attempt => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(403, OrganizationStubs.UnauthorizedBody)): api =>
+      for
+        raised <- futureCall(api.members).failed
+        typed  <- attemptCall(api.members.attempt)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour. */
 object OrganizationAdminApiSuite:

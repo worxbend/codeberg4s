@@ -48,7 +48,7 @@ final case class TrackedTimeDto(
     for
       identifier <- Wire.validated(at, "id", id)(TrackedTimeId.from)
       spent      <- Wire.required(at, "time", time).flatMap(Wire.seconds(at, "time", _))
-      target     <- Wire.nested(at, "issue", issue)(_.toDomainAt(_))
+      target     <- Wire.nestedModel(at, "issue", issue)
     yield TrackedTime(
       id        = identifier,
       issue     = target,

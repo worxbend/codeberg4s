@@ -6,9 +6,9 @@ import com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest
 /** Forgejo's `MarkupOption` model — the '''request''' body of `POST /markup`.
   *
   * Written rather than read, so the same two conventions read backwards here as in [[MarkdownOptionDto]]: no `Reader`,
-  * no `toDomain`, and instead a [[fromDomain]] that narrows a domain request into the wire shape and a [[toJson]] that
-  * renders it. Rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] still holds — each wire name is spelled
-  * exactly once: the four shared keys in [[MarkdownOptionDto.fields]], the two paths in [[toJson]].
+  * no `toDomain`, and instead a [[MarkupOptionDto.fromDomain]] that narrows a domain request into the wire shape and a
+  * [[toJson]] that renders it. Rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] still holds — each wire name
+  * is spelled exactly once: the four shared keys in [[MarkdownOptionDto.fields]], the two paths in [[toJson]].
   *
   * '''The field names are capitalised, and that is not a typo''' — `MarkupOption` carries no JSON tags either, so Go's
   * marshaller uses the field names verbatim. See [[MarkdownOptionDto]] for the full argument; this model adds

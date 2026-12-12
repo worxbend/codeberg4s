@@ -8,7 +8,7 @@ import com.worxbend.codeberg4s.WireVocabulary
   * entry of a tree listing. The set is closed by Git's own object model rather than by Forgejo, which is why the cases
   * are named rather than free text.
   *
-  * [[parse]] is nevertheless lenient — see its own note. That is the opposite of
+  * [[GitObjectKind.parse]] is nevertheless lenient — see its own note. That is the opposite of
   * [[com.worxbend.codeberg4s.repositories.ContentKind]], and deliberately so: a content entry's `type` decides which
   * other fields of the payload mean anything, while an object's kind is purely descriptive and never changes how the
   * rest of the object is read.
@@ -29,10 +29,13 @@ enum GitObjectKind(val wireName: String) extends WireVocabulary:
 
 object GitObjectKind:
 
+  private val parseWire: String => Option[GitObjectKind] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's spelling of an object `type`.
     *
     * Answers `None` for anything unrecognised rather than failing the decode. A kind this library does not know costs
     * the caller one descriptive field; failing would cost them the whole tree page it arrived in.
     */
   def parse(value: String): Option[GitObjectKind] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

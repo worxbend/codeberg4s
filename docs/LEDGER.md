@@ -11,8 +11,9 @@ A duplicated model is a review-blocking defect — and it is what PMD CPD catche
 The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.26.0's Scala
 tokenizer over the production sources at the 40-token threshold. `./verify.sh
 --with-slow` compares the live count against `CPD_BASELINE_GROUPS` in
-`verify.sh` (recorded at **151 duplication groups** on 2026-09-30, down from an
-earlier 378 before `groupedImports = Merge` and helper promotion) and fails on
+`verify.sh` (recorded at **118 duplication groups** on 2026-12-12, down from
+151 on 2026-09-30 and an earlier 378 before `groupedImports = Merge` and helper
+promotion) and fails on
 any increase. Bringing the count down is what closes these entries; the baseline
 is then lowered in the same commit so the ground gained is held.
 

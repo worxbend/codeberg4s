@@ -8,7 +8,7 @@ import com.worxbend.codeberg4s.{PositiveId, ValidationError}
   * `/repos/{owner}/{repo}/issues/comments/{id}`, with no issue number in the path at all. The value is therefore
   * meaningless relative to an [[IssueNumber]] and must never be confused with one, which is what this type prevents.
   *
-  * The endpoints that take a comment id live on [[com.worxbend.codeberg4s.issues.IssueCommentApi]] (`get`, `edit`,
+  * The endpoints that take a comment id live on `com.worxbend.codeberg4s.issues.IssueCommentApi` (`get`, `edit`,
   * `delete`); carrying the id as its own type keeps every comment operation on one spelling.
   */
 opaque type CommentId = Long

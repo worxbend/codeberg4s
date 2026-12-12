@@ -93,7 +93,43 @@ final class ApiPipelineSuite extends FunSuite:
       .call[String](credentialled, RetryEligibility.IdempotentOnly)
 
     assertEquals(result, Right("payload"))
-    assertEquals(http.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***"))
+    assertEquals(
+      http.uris,
+      Vector("https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***"),
+    )
+
+  test("query parameters whose names are altered by secret scrubbing still mask sensitive values"):
+    given Decode[String] = body => Right(body.text)
+    val shortSecret      = ApiToken.from("ok").getOrElse(fail("valid test token"))
+    val keySecret        = ApiToken.from("mykey").getOrElse(fail("valid test token"))
+    val base             = BaseUri.from("https://codeberg.org/api/v1").getOrElse(fail("valid test base uri"))
+
+    val shortPort = FakeHttpPort.always(responseOf(200, "payload"))
+    val shortPipe = ApiPipeline[Exec.Result](
+      shortPort,
+      config.copy(auth = Auth.Token(shortSecret), baseUri = base),
+      FakeTimer(0L),
+      silent,
+      stubErrorBody,
+    )(using Exec.eitherExec)(using JitterSource.Deterministic)
+    val shortReq  = listing.copy(query = List(("token", "raw-token"), ("other", "ok")))
+    assertEquals(shortPipe.call[String](shortReq, RetryEligibility.IdempotentOnly), Right("payload"))
+    assertEquals(
+      shortPort.uris,
+      Vector("https://codeberg.org/api/v1/repos/owner/name/issues?t%2A%2A%2Aen=%2A%2A%2A&other=%2A%2A%2A"),
+    )
+
+    val keyPort = FakeHttpPort.always(responseOf(200, "payload"))
+    val keyPipe = ApiPipeline[Exec.Result](
+      keyPort,
+      config.copy(auth = Auth.Token(keySecret), baseUri = base),
+      FakeTimer(0L),
+      silent,
+      stubErrorBody,
+    )(using Exec.eitherExec)(using JitterSource.Deterministic)
+    val keyReq  = listing.copy(query = List(("mykey", "val")))
+    assertEquals(keyPipe.call[String](keyReq, RetryEligibility.IdempotentOnly), Right("payload"))
+    assertEquals(keyPort.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?%2A%2A%2A=val"))
 
   test("the URI is scrubbed per segment, per query parameter, and across boundaries when auth carries secrets"):
     given Decode[String] = body => Right(body.text)
@@ -764,6 +800,74 @@ final class ApiPipelineSuite extends FunSuite:
     assertEquals(ApiPipeline.elapsedMillis(100L, 125L), 25L)
     assertEquals(ApiPipeline.elapsedMillis(-10L, Long.MaxValue), Long.MaxValue)
     assertEquals(ApiPipeline.elapsedMillis(Long.MinValue, 0L), Long.MaxValue)
+
+  test("IgnoresRedactedUri receives empty URI with Telemetry.noOp while failures and telemetry still get redacted URI"):
+    given Decode[String] = body =>
+      if body.text == "bad" then Left(DecodeFailure(JsonPath.Root, "bad")) else Right(body.text)
+
+    val okPort   = SilentUriFakeHttpPort(Vector(Right(responseOf(200, "ok"))))
+    val okResult = pipelineOf(okPort, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](credentialled, RetryEligibility.IdempotentOnly)
+    assertEquals(okResult, Right("ok"))
+    assertEquals(okPort.uris, Vector(""))
+
+    val apiErrPort   = SilentUriFakeHttpPort(Vector(Right(responseOf(404, forgejoErrorBody))))
+    val apiErrResult = pipelineOf(apiErrPort, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](credentialled, RetryEligibility.Never)
+    assertEquals(apiErrPort.uris, Vector(""))
+    apiErrResult match
+      case Left(CodebergError.Api(ctx, 404, _, _)) =>
+        assertEquals(ctx.uri, "https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***")
+      case other                                   => fail(s"expected 404 Api failure, got $other")
+
+    val decodeErrPort   = SilentUriFakeHttpPort(Vector(Right(responseOf(200, "bad"))))
+    val decodeErrResult = pipelineOf(decodeErrPort, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](credentialled, RetryEligibility.Never)
+    assertEquals(decodeErrPort.uris, Vector(""))
+    decodeErrResult match
+      case Left(CodebergError.DecodingFailed(ctx, _, _, _)) =>
+        assertEquals(ctx.uri, "https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***")
+      case other                                            => fail(s"expected DecodingFailed, got $other")
+
+    val cause              = TransportCause.Timeout("timed out")
+    val transportErrPort   = SilentUriFakeHttpPort(Vector(Left(TransportFailure(cause))))
+    val transportErrResult = pipelineOf(transportErrPort, FakeTimer(0L), silent, stubErrorBody)
+      .call[String](credentialled, RetryEligibility.IdempotentOnly)
+    assertEquals(transportErrPort.uris, Vector("", "", ""))
+    val expectedRedacted   = CallContext(
+      "issues.list",
+      HttpMethod.Get,
+      "https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***",
+      None,
+      0L,
+    )
+    assertEquals(
+      transportErrResult,
+      Left(CodebergError.RetriesExhausted(expectedRedacted, 3, CodebergError.Transport(expectedRedacted, cause))),
+    )
+
+    val telemetryPort = SilentUriFakeHttpPort(Vector(Right(responseOf(200, "ok"))))
+    val telemetry     = RecordingTelemetry(failing = false)
+    val telResult     = pipelineOf(telemetryPort, FakeTimer(0L), telemetry, stubErrorBody)
+      .call[String](credentialled, RetryEligibility.Never)
+    assertEquals(telResult, Right("ok"))
+    assertEquals(telemetryPort.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***"))
+    assertEquals(telemetry.events, Vector("request issues.list", "response 200"))
+
+private final class SilentUriFakeHttpPort(outcomes: Vector[Either[TransportFailure, CodebergResponse]])
+    extends HttpPort[Exec.Result],
+      IgnoresRedactedUri:
+
+  private val delegate = FakeHttpPort(outcomes)
+
+  override def send(
+      request: CodebergRequest,
+      redactedUri: String,
+      maxBodyBytes: Long,
+  ): Exec.Result[Either[TransportFailure, CodebergResponse]] =
+    delegate.send(request, redactedUri, maxBodyBytes)
+
+  def uris: Vector[String] = delegate.uris
 
 /** A [[Timer]] whose clock advances by a fixed step on every reading.
   *

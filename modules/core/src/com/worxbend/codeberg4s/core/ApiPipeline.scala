@@ -68,10 +68,14 @@ final class ApiPipeline[F[_]](
     errorBody: String => ApiErrorBody,
 )(using exec: Exec[F])(using JitterSource):
 
-  private val engine: RetryEngine[F]   = RetryEngine[F](config.retry, timer)
-  private val hasTelemetry: Boolean    = !Telemetry.isNoOp(telemetry)
-  private val diagnostics              = DiagnosticRedaction(config.auth)
-  private val sanitizedBaseUri: String =
+  private val engine: RetryEngine[F]      = RetryEngine[F](config.retry, timer)
+  private val hasTelemetry: Boolean       = !Telemetry.isNoOp(telemetry)
+  private val ignoresRedactedUri: Boolean =
+    http match
+      case _: IgnoresRedactedUri => true
+      case _                     => false
+  private val diagnostics                 = DiagnosticRedaction(config.auth)
+  private val sanitizedBaseUri: String    =
     val base    = if diagnostics.hasSecrets then diagnostics.text(config.baseUri.value) else config.baseUri.value
     val builder = JStringBuilder(base.length)
     Redaction.appendSafeBase(builder, base)
@@ -237,21 +241,23 @@ final class ApiPipeline[F[_]](
   )(
       onSuccess: CodebergResponse => Either[CallContext => CodebergError, A]
   ): F[A] =
-    val plan     = ApiPipeline.Plan(
+    val plan     = new ApiPipeline.Plan(
       request,
-      diagnostics.text(request.operation),
-      redactedUri(request),
       maxBodyBytes,
       disclosure,
       answered,
       onSuccess,
+      this,
     )
-    val attempts = engine.runWith(plan.operation, request.method, eligibility)(_ => attemptOnce(plan))
+    val attempts = engine.runWithOperation(() => plan.operation, request.method, eligibility)(_ => attemptOnce(plan))
     if hasTelemetry then
       exec.attempt(attempts).flatMap:
         case Right(value) => exec.pure(value)
         case Left(error)  => reportFinal(plan, error).flatMap(_ => exec.raise(error))
     else attempts
+
+  private def scrubbedOperation(operation: String): String =
+    if diagnostics.hasSecrets then diagnostics.text(operation) else operation
 
   /** Renders the URI every attempt of this call reports.
     *
@@ -308,7 +314,8 @@ final class ApiPipeline[F[_]](
       else sendAndSettle(plan, started)
 
   private def sendAndSettle[A](plan: ApiPipeline.Plan[A], started: Long): F[AttemptOutcome[A]] =
-    http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
+    val uri = if !hasTelemetry && ignoresRedactedUri then "" else plan.uri
+    http.send(plan.request, uri, plan.maxBodyBytes).flatMap: sent =>
       timer.nowMillis.flatMap: finished =>
         settle(plan, ApiPipeline.elapsedMillis(started, finished), sent)
 
@@ -465,18 +472,20 @@ object ApiPipeline:
 
   /** Everything one call's attempts share, built once per call by `perform`.
     *
-    * `operation` and `uri` are already rendered through the diagnostic redaction, so every attempt, `CallContext` and
-    * the final telemetry event report the same strings without re-rendering them.
+    * `operation` and `uri` are lazily rendered through diagnostic redaction on first demand, so every attempt,
+    * `CallContext` and final telemetry event report the same strings without paying URI or operation rendering on
+    * silent successes whose port ignores `redactedUri`.
     */
-  private final case class Plan[A](
-      request: CodebergRequest,
-      operation: String,
-      uri: String,
-      maxBodyBytes: Long,
-      disclosure: Disclosure,
-      answered: Int => Option[A],
-      onSuccess: CodebergResponse => Either[CallContext => CodebergError, A],
-  )
+  private final class Plan[A](
+      val request: CodebergRequest,
+      val maxBodyBytes: Long,
+      val disclosure: Disclosure,
+      val answered: Int => Option[A],
+      val onSuccess: CodebergResponse => Either[CallContext => CodebergError, A],
+      pipeline: ApiPipeline[?],
+  ):
+    lazy val operation: String = pipeline.scrubbedOperation(request.operation)
+    lazy val uri: String       = pipeline.redactedUri(request)
 
   /** Whether a call's payload-derived diagnostics may be reported or must be withheld. */
   private[core] enum Disclosure:

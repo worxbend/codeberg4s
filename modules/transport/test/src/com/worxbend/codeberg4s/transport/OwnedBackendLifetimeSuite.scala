@@ -19,6 +19,7 @@ import scala.annotation.tailrec
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.concurrent.{Await, ExecutionContext, ExecutionContextExecutorService, Future, Promise}
 import scala.jdk.CollectionConverters.*
+import scala.jdk.OptionConverters.RichOptional
 import scala.util.{Failure, Success}
 
 import java.io.IOException
@@ -300,6 +301,86 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     assert(secondClose.isCompleted, "released was left incomplete after fatal shutdown failure")
     assert(Await.ready(secondClose, 3.seconds).value.exists(_.isFailure))
 
+  test("owned close still closes delegate cleanly when client.shutdown throws fatal error and delegate succeeds"):
+    val primary            = LinkageError("shutdown fatal")
+    val (delegate, closes) = spyCloseDelegate(Future.unit)
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val thrown             =
+      try Right(backend.close())
+      catch case error: Throwable => Left(error)
+
+    assertEquals(closes.get(), 1)
+    thrown match
+      case Left(error) =>
+        assert(error.eq(primary), s"expected primary fatal error, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other       => fail(s"expected fatal error to propagate, got $other")
+
+    val secondClose = backend.close()
+    assert(secondClose.isCompleted, "released was left incomplete after fatal shutdown failure")
+    Await.ready(secondClose, 3.seconds).value match
+      case Some(Failure(error: RejectedExecutionException)) =>
+        assertEquals(error.getMessage, "HTTP backend close aborted")
+      case other => fail(s"expected fallback RejectedExecutionException, got $other")
+
+  test("OwnedClientBackend.send synchronous fatal throw resets pending count before propagating"):
+    val primary  = LinkageError("sync fatal send")
+    val delegate = new DelegateBackend[Future, Any](BackendStub.asynchronousFuture(using ExecutionContext.parasitic))
+      with Backend[Future]:
+      override def send[T](call: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        throw primary
+    val backend  = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => ()))
+    val thrown   =
+      try Right(backend.send(basicRequest.get(Uri.unsafeApply("https", "codeberg.org"))))
+      catch case error: Throwable => Left(error)
+
+    thrown match
+      case Left(error) => assert(error.eq(primary), s"expected primary fatal error, got $error")
+      case other       => fail(s"expected fatal error to propagate, got $other")
+    assertEquals(ownedPending(backend).get(), 0)
+    assertEquals(Await.result(backend.close(), 3.seconds), ())
+
+  test("concurrent close calls invoke delegate.close exactly once and share one released Future"):
+    val delegateSettled    = Promise[Unit]()
+    val (delegate, closes) = spyCloseDelegate(delegateSettled.future)
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => ()))
+    val threads            = 8
+    val ready              = CountDownLatch(threads)
+    val start              = CountDownLatch(1)
+    val results            = ConcurrentLinkedQueue[Future[Unit]]()
+    val pool               = Executors.newFixedThreadPool(threads)
+    try
+      val tasks = List.fill(threads):
+        pool.submit(new Runnable:
+          override def run(): Unit =
+            ready.countDown()
+            if start.await(5L, TimeUnit.SECONDS) then results.add(backend.close()).discard)
+      assert(ready.await(5L, TimeUnit.SECONDS), "worker threads did not reach barrier")
+      start.countDown()
+      tasks.foreach(_.get(5L, TimeUnit.SECONDS).discard)
+
+      val futures = results.asScala.toList
+      assertEquals(futures.size, threads)
+      assertEquals(closes.get(), 1)
+      futures.foreach(future => assert(future eq futures.head, "concurrent close returned a different Future"))
+      assert(!futures.head.isCompleted)
+
+      delegateSettled.success(()).discard
+      futures.foreach(future => assertEquals(Await.result(future, 3.seconds), ()))
+    finally
+      pool.shutdownNow().discard
+      assert(pool.awaitTermination(5L, TimeUnit.SECONDS), "concurrent close pool did not terminate")
+
+  test("httpClient omits custom executor when ExecutionContext is not an Executor"):
+    val nonExecutorEc = new ExecutionContext:
+      override def execute(runnable: Runnable): Unit     = runnable.run()
+      override def reportFailure(cause: Throwable): Unit = ()
+    val client        = SttpHttpPort.httpClient(3.seconds, nonExecutorEc, None)
+    try
+      assertEquals(client.executor().toScala, None)
+      assertEquals(client.followRedirects(), HttpClient.Redirect.NEVER)
+    finally client.shutdown()
+
   private def spyCloseDelegate(onClose: => Future[Unit]): (Backend[Future], AtomicInteger) =
     val closes   = AtomicInteger(0)
     val delegate = BackendStub.asynchronousFuture(using ExecutionContext.parasitic)
@@ -367,6 +448,14 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     field.setAccessible(true)
     field.get(backend).asInstanceOf[Option[ExecutionContextExecutorService]]
       .getOrElse(fail("default backend has no owned body-I/O executor"))
+
+  private def ownedPending(backend: Backend[Future]): AtomicInteger =
+    val field = backend.getClass.getDeclaredFields.find(_.getName == "pending")
+      .getOrElse(fail("production OwnedClientBackend no longer exposes its private pending field to this assertion"))
+    field.setAccessible(true)
+    field.get(backend) match
+      case counter: AtomicInteger => counter
+      case other                  => fail(s"unexpected pending field type: $other")
 
   private def awaitNativeRead(): Boolean =
     // This observation accompanies the per-test held peer and captured pending

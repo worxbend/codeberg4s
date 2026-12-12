@@ -12,6 +12,8 @@ import com.worxbend.codeberg4s.auth.Password
 import com.worxbend.codeberg4s.core.CancelableTimer
 import com.worxbend.codeberg4s.core.CodebergRequest
 import com.worxbend.codeberg4s.core.CodebergResponse
+import com.worxbend.codeberg4s.core.HttpPort
+import com.worxbend.codeberg4s.core.IgnoresRedactedUri
 import com.worxbend.codeberg4s.core.RequestBody
 import com.worxbend.codeberg4s.core.ResponseBody
 import com.worxbend.codeberg4s.core.Timer
@@ -267,6 +269,19 @@ final class SttpHttpPortSuite extends FunSuite:
     send(port, awkwardRequest).map: result =>
       assertEquals(headersOf(result).get("x-total-count"), Some(List("1590")))
       assertEquals(headersOf(result).get("link"), Some(List("<a>; rel=\"next\"", "<b>", "<c>")))
+
+  test("response header normalization folds non-ASCII names and preserves wire order across mixed scripts"):
+    val headers = List(
+      Header("X-CafÉ", "first"),
+      Header("x-café", "second"),
+      Header("x-already-lower", "plain"),
+    )
+    val backend = recording(responding(200, headers, "[]"))
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+
+    send(port, awkwardRequest).map: result =>
+      assertEquals(headersOf(result).get("x-café"), Some(List("first", "second")))
+      assertEquals(headersOf(result).get("x-already-lower"), Some(List("plain")))
 
   test("grouped response headers are backed by a TreeMap for empty and multi-header responses"):
     val emptyPort = SttpHttpPort(recording(responding(200, Nil, "[]")), configFor(Auth.Anonymous), Idle)
@@ -562,6 +577,69 @@ final class SttpHttpPortSuite extends FunSuite:
   test("mustPropagateCleanupFailure forwards FailureCauses.mustPropagate"):
     assertEquals(SttpHttpPort.mustPropagateCleanupFailure(IOException("ordinary")), false)
     assertEquals(SttpHttpPort.mustPropagateCleanupFailure(InterruptedException("cancelled")), true)
+
+  test("SttpHttpPort carries the IgnoresRedactedUri marker for silent-pipeline URI deferral"):
+    val port: HttpPort[Future] = SttpHttpPort(recording(respondingOk), configFor(Auth.Anonymous), Idle)
+    val marked                 = port match
+      case _: IgnoresRedactedUri => true
+      case _                     => false
+    assert(marked)
+
+  for
+    (label, header) <- List(
+                         "empty header name"                      -> (""                    -> "value"),
+                         "blank header name"                      -> ("   "                 -> "value"),
+                         "colon in header name"                   -> ("X:Injected"          -> "value"),
+                         "space in header name"                   -> ("X Test"              -> "value"),
+                         "tab in header name"                     -> ("X\tTest"             -> "value"),
+                         "CR in header name"                      -> ("X\rTest"             -> "value"),
+                         "LF in header name"                      -> ("X\nTest"             -> "value"),
+                         "NUL control char in header name"        -> ("X\u0000Test"         -> "value"),
+                         "DEL control char in header name"        -> ("X\u007fTest"         -> "value"),
+                         "CR in header value"                     -> ("X-Custom"            -> "a\rb"),
+                         "LF in header value"                     -> ("X-Custom"            -> "a\nb"),
+                         "CRLF injection in header value"         -> ("X-Custom"            -> "a\r\nX-Evil: 1"),
+                         "NUL control char in header value"       -> ("X-Custom"            -> "a\u0000b"),
+                         "tab control char in header value"       -> ("X-Custom"            -> "a\tb"),
+                         "PortOwned Authorization with CRLF"      -> ("Authorization"       -> "token x\r\nEvil: 1"),
+                         "PortOwned lowercase auth with NUL"      -> ("authorization"       -> "token x\u0000"),
+                         "PortOwned Proxy-Authorization with LF"  -> ("Proxy-Authorization" -> "Basic x\ny"),
+                         "PortOwned User-Agent with control char" -> ("User-Agent"          -> "ua\u001f"),
+                         "PortOwned Authorization with colon"     -> ("Authorization:"      -> "token x"),
+                       )
+  do
+    test(s"unsafe request header ($label) is refused before reaching backend or arming timers"):
+      val backend = recording(respondingOk)
+      val timer   = ManualCancelableTimer()
+      val port    = SttpHttpPort(backend, configFor(Auth.Token(token(Secret))), timer)
+      val request = awkwardRequest.copy(headers = List("Accept" -> "application/json", header))
+
+      send(port, request).map: result =>
+        assertEquals(result, Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafeHeader))))
+        assertEquals(backend.allInteractions.size, 0)
+        assertEquals(timer.requested, Nil)
+        assertEquals(timer.pendingCount, 0)
+        assertEquals(timer.cancelCount, 0)
+
+  test("a synchronous fatal throw from backend.send cancels armed CancelableTimer and propagates"):
+    val primary  = LinkageError("sync fatal send")
+    val timer    = ManualCancelableTimer()
+    val delegate = BackendStub.asynchronousFuture
+    val backend  = new DelegateBackend[Future, Any](delegate) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        throw primary
+    val port     = SttpHttpPort(backend, configFor(Auth.Anonymous), timer)
+    val caught   =
+      try
+        send(port, awkwardRequest).discard
+        None
+      catch
+        case error: Throwable => Some(error)
+
+    assert(caught.exists(_.eq(primary)), s"expected primary fatal error, got $caught")
+    assertEquals(timer.requested, List(configFor(Auth.Anonymous).readTimeout))
+    assertEquals(timer.pendingCount, 0)
+    assertEquals(timer.cancelCount, 1)
 
   // --- fixtures -------------------------------------------------------------
 

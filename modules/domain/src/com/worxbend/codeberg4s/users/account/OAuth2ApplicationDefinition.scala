@@ -22,8 +22,8 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
   * distinction the API does not have, and an edit command with optional fields would promise a merge Forgejo does not
   * perform.
   *
-  * That is also why [[com.worxbend.codeberg4s.users.account.UserApplicationApi.update]] is a replacement in its
-  * Scaladoc rather than a patch, and why it is never retried — see there.
+  * That is also why `com.worxbend.codeberg4s.users.account.UserApplicationApi.update` is a replacement in its Scaladoc
+  * rather than a patch, and why it is never retried — see there.
   *
   * @param name
   *   the label shown on the authorisation screen. Required by Forgejo in practice even though the model declares no

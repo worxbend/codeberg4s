@@ -52,7 +52,7 @@ final case class PullRequestBranchDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, PullRequestBranch] =
     for
       tip        <- Wire.optional(at, "sha", sha)(CommitSha.from)
-      repository <- Wire.nested(at, "repo", repo)(_.toDomainAt(_))
+      repository <- Wire.nestedModel(at, "repo", repo)
     yield PullRequestBranch(
       label        = label,
       ref          = ref.flatMap(value => BranchName.from(value).toOption),

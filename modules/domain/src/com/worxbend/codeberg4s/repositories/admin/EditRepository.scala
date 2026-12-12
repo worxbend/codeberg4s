@@ -118,9 +118,9 @@ final case class InternalTrackerSettings(
   * @param defaultAllowMaintainerEdit
   *   whether maintainers may push to a pull request's head branch by default
   * @param defaultMergeStyle
-  *   the merge style used when a caller names none — see [[MergeStyle]]
+  *   the merge style used when a caller names none — see [[com.worxbend.codeberg4s.pulls.MergeStyle]]
   * @param defaultUpdateStyle
-  *   the update style used when a caller names none — see [[UpdateStyle]]
+  *   the update style used when a caller names none — see [[com.worxbend.codeberg4s.pulls.UpdateStyle]]
   * @param ignoreWhitespaceConflicts
   *   whether whitespace-only differences count as conflicts
   * @param enablePrune

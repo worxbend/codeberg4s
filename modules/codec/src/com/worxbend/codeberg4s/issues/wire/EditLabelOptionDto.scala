@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.issues.EditLabel
 import com.worxbend.codeberg4s.issues.wire.CreateLabelOptionDto.{
   ColorKey,
@@ -9,6 +9,8 @@ import com.worxbend.codeberg4s.issues.wire.CreateLabelOptionDto.{
   IsArchivedKey,
   NameKey
 }
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `EditLabelOption` request model — the body of `PATCH /repos/{owner}/{repo}/labels/{id}`.
   *
@@ -27,13 +29,10 @@ private[codeberg4s] object EditLabelOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`; `{}` when it changes nothing. */
   def render(command: EditLabel): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: EditLabel): List[(String, JsonValue)] =
-    List(
-      command.name.map(text        => NameKey -> JsonValue.Str(text.value)),
-      command.color.map(shade      => ColorKey -> JsonValue.Str(shade.hashed)),
-      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
-      command.isExclusive.map(flag => ExclusiveKey -> JsonValue.Bool(flag)),
-      command.isArchived.map(flag  => IsArchivedKey -> JsonValue.Bool(flag)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, NameKey, command.name)(_.value)
+    WireValues.appendStrOf(builder, ColorKey, command.color)(_.hashed)
+    WireValues.appendStr(builder, DescriptionKey, command.description)
+    WireValues.appendBool(builder, ExclusiveKey, command.isExclusive)
+    WireValues.appendBool(builder, IsArchivedKey, command.isArchived)
+    Json.render(JsonValue.Obj(builder.result()))

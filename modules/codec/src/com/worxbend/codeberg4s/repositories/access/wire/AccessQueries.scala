@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.repositories.access.wire
 
 import com.worxbend.codeberg4s.repositories.access.DeployKeyQuery
+import com.worxbend.codeberg4s.syntax.discard
 
 /** The query strings this group's endpoints send.
   *
@@ -14,7 +15,7 @@ import com.worxbend.codeberg4s.repositories.access.DeployKeyQuery
   * `GET /repos/{owner}/{repo}/collaborators` and `GET /repos/{owner}/{repo}/keys` declare `page` and `limit`; the keys
   * listing adds `key_id` and `fingerprint`. The other three listings — branch protections, tag protections and teams —
   * declare '''no''' parameters whatsoever in `spec/swagger.v1.json`, which is why
-  * [[com.worxbend.codeberg4s.repositories.access.RepositoryAccessApi]] returns a `Vector` for those and a
+  * `com.worxbend.codeberg4s.repositories.access.RepositoryAccessApi` returns a `Vector` for those and a
   * [[com.worxbend.codeberg4s.paging.Page]] for these two.
   */
 private[codeberg4s] object AccessQueries:
@@ -27,7 +28,7 @@ private[codeberg4s] object AccessQueries:
     * than an error, which is why the domain type says so at length.
     */
   def deployKeys(query: DeployKeyQuery): List[(String, String)] =
-    List(
-      query.keyId.map(id                => "key_id" -> id.toString),
-      query.fingerprint.map(fingerprint => "fingerprint" -> fingerprint),
-    ).flatten
+    val builder                = List.newBuilder[(String, String)]
+    query.keyId.foreach(id                => builder.addOne("key_id" -> id.toString).discard)
+    query.fingerprint.foreach(fingerprint => builder.addOne("fingerprint" -> fingerprint).discard)
+    builder.result()

@@ -45,7 +45,7 @@ final case class GitTreeDto(
     * instance omitted is still a usable list of entries.
     */
   def toDomain: Either[DecodeFailure, Vector[GitTreeEntry]] =
-    WireModel.all(JsonPath.Root.field(GitTreeDto.EntriesKey), entries)
+    WireModel.allField(JsonPath.Root, GitTreeDto.EntriesKey, entries)
 
 object GitTreeDto:
 

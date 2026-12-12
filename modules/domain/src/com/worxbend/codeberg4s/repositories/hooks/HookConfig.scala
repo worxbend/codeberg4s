@@ -105,7 +105,7 @@ object HookConfig:
   /** The configuration Forgejo requires of every hook type: where to post, and in what encoding.
     *
     * A URL for which [[com.worxbend.codeberg4s.BaseUri.carriesUserInfo]] is true is not stored. The content type still
-    * is, so the refusal does not invent a second constructor, and the credential never reaches [[entries]].
+    * is, so the refusal does not invent a second constructor, and the credential never reaches [[HookConfig.entries]].
     */
   def of(url: String, contentType: HookContentType): HookConfig =
     from(Map(UrlKey -> url, ContentTypeKey -> contentType.wireValue))
@@ -117,7 +117,11 @@ object HookConfig:
     * [[RedactedKeys]].
     */
   def from(entries: Map[String, String]): HookConfig =
-    HookConfig(entries.filterNot(isRefused))
+    if entries.isEmpty then Empty
+    else if !entries.exists(isRefused) then HookConfig(entries)
+    else
+      val filtered = entries.filterNot(isRefused)
+      if filtered.isEmpty then Empty else HookConfig(filtered)
 
   /** An empty configuration, for an [[EditHook]] that changes something other than the config. */
   val Empty: HookConfig = HookConfig(Map.empty)

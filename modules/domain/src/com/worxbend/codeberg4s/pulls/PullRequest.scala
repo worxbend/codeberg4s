@@ -8,7 +8,8 @@ import java.time.Instant
 
 /** A pull request on a Codeberg or Forgejo instance.
   *
-  * Curated, not generated (ADR-0001), and owned by this group per `docs/LEDGER.md`. [[Label]], [[Milestone]] and
+  * Curated, not generated (ADR-0001), and owned by this group per `docs/LEDGER.md`.
+  * [[com.worxbend.codeberg4s.issues.Label]], [[com.worxbend.codeberg4s.issues.Milestone]] and
   * [[com.worxbend.codeberg4s.users.User]] are the issue and user waves' models, embedded unchanged: Forgejo returns the
   * identical objects inside a `PullRequest` as inside an `Issue`, so forking them would be a review-blocking defect.
   *
@@ -21,7 +22,7 @@ import java.time.Instant
   * ==Keys deliberately not modelled==
   *
   * Four of Forgejo's thirty-eight `PullRequest` keys are not modelled. Three of them — `assignee`, `pin_order` and
-  * `flow` — are kept on [[com.worxbend.codeberg4s.pulls.wire.PullRequestDto]] and nowhere else; the fourth,
+  * `flow` — are kept on `com.worxbend.codeberg4s.pulls.wire.PullRequestDto` and nowhere else; the fourth,
   * `requested_reviewers_teams`, is not decoded at all:
   *
   *   - `assignee` duplicates the first element of `assignees`, exactly as it does on an issue;

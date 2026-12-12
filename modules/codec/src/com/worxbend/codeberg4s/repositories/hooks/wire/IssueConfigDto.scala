@@ -29,7 +29,9 @@ final case class IssueContactLinkDto(
 
 object IssueContactLinkDto:
 
-  /** Reads an `IssueConfigContactLink` object. Absent and `null` are the same thing; see [[JsonFields]]. */
+  /** Reads an `IssueConfigContactLink` object. Absent and `null` are the same thing; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[IssueContactLinkDto] =
     JsonFields.reader(fromFields)
 
@@ -58,7 +60,7 @@ final case class IssueConfigDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, IssueConfig] =
     WireModel
-      .all(at.field(IssueConfigDto.ContactLinksKey), contactLinks)
+      .allField(at, IssueConfigDto.ContactLinksKey, contactLinks)
       .map(links => IssueConfig(blankIssuesEnabled = blankIssuesEnabled, contactLinks = links))
 
 object IssueConfigDto:
@@ -99,7 +101,9 @@ final case class IssueConfigValidationDto(
 
 object IssueConfigValidationDto:
 
-  /** Reads an `IssueConfigValidation` object. Absent and `null` are the same thing; see [[JsonFields]]. */
+  /** Reads an `IssueConfigValidation` object. Absent and `null` are the same thing; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[IssueConfigValidationDto] =
     JsonFields.reader(fromFields)
 

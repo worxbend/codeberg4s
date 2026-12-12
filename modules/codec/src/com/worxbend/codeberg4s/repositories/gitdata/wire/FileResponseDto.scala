@@ -33,8 +33,8 @@ final case class FileResponseDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, FileChange] =
     for
-      written <- Wire.nested(at, "commit", commit)(_.toDomainAt(_))
-      entry   <- Wire.nested(at, "content", content)(_.toDomainAt(_))
+      written <- Wire.nestedModel(at, "commit", commit)
+      entry   <- Wire.nestedModel(at, "content", content)
     yield FileChange(commit = written, content = entry, verification = verification.map(_.toDomain))
 
 object FileResponseDto:

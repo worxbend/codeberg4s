@@ -3,7 +3,7 @@ package com.worxbend.codeberg4s.pulls.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.issues.wire.{LabelDto, MilestoneDto}
+import com.worxbend.codeberg4s.issues.wire.{IssueDto, LabelDto, MilestoneDto}
 import com.worxbend.codeberg4s.pulls.{PullRequest, PullRequestNumber, PullRequestState}
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.users.wire.UserDto
@@ -165,42 +165,44 @@ object PullRequestDto:
     * written twice.
     */
   def fromFields(fields: JsonFields): PullRequestDto =
-    PullRequestDto(
-      id                  = fields.number("id"),
-      number              = fields.number("number"),
-      title               = fields.text("title"),
-      body                = fields.text("body"),
-      state               = fields.text("state"),
-      draft               = fields.boolean("draft"),
-      user                = fields.nested("user").map(UserDto.fromFields),
-      assignee            = fields.nested("assignee").map(UserDto.fromFields),
-      assignees           = fields.mapObjects("assignees")(UserDto.fromFields),
-      requestedReviewers  = fields.mapObjects("requested_reviewers")(UserDto.fromFields),
-      labels              = fields.mapObjects("labels")(LabelDto.fromFields),
-      milestone           = fields.nested("milestone").map(MilestoneDto.fromFields),
-      base                = fields.nested("base").map(PullRequestBranchDto.fromFields),
-      head                = fields.nested("head").map(PullRequestBranchDto.fromFields),
-      mergeBase           = fields.text("merge_base"),
-      mergeable           = fields.boolean("mergeable"),
-      merged              = fields.boolean("merged"),
-      mergedAt            = fields.text("merged_at"),
-      mergeCommitSha      = fields.text("merge_commit_sha"),
-      mergedBy            = fields.nested("merged_by").map(UserDto.fromFields),
-      allowMaintainerEdit = fields.boolean("allow_maintainer_edit"),
-      isLocked            = fields.boolean("is_locked"),
-      comments            = fields.number("comments"),
-      reviewComments      = fields.number("review_comments"),
-      additions           = fields.number("additions"),
-      deletions           = fields.number("deletions"),
-      changedFiles        = fields.number("changed_files"),
-      htmlUrl             = fields.text("html_url"),
-      url                 = fields.text("url"),
-      diffUrl             = fields.text("diff_url"),
-      patchUrl            = fields.text("patch_url"),
-      dueDate             = fields.text("due_date"),
-      closedAt            = fields.text("closed_at"),
-      createdAt           = fields.text("created_at"),
-      updatedAt           = fields.text("updated_at"),
-      pinOrder            = fields.number("pin_order"),
-      flow                = fields.number("flow"),
-    )
+    IssueDto.projectCommonFields(fields):
+      (id, number, title, body, state, user, assignee, assignees, labels, milestone) =>
+        PullRequestDto(
+          id                  = id,
+          number              = number,
+          title               = title,
+          body                = body,
+          state               = state,
+          draft               = fields.boolean("draft"),
+          user                = user,
+          assignee            = assignee,
+          assignees           = assignees,
+          requestedReviewers  = fields.mapObjects("requested_reviewers")(UserDto.fromFields),
+          labels              = labels,
+          milestone           = milestone,
+          base                = fields.nested("base").map(PullRequestBranchDto.fromFields),
+          head                = fields.nested("head").map(PullRequestBranchDto.fromFields),
+          mergeBase           = fields.text("merge_base"),
+          mergeable           = fields.boolean("mergeable"),
+          merged              = fields.boolean("merged"),
+          mergedAt            = fields.text("merged_at"),
+          mergeCommitSha      = fields.text("merge_commit_sha"),
+          mergedBy            = fields.nested("merged_by").map(UserDto.fromFields),
+          allowMaintainerEdit = fields.boolean("allow_maintainer_edit"),
+          isLocked            = fields.boolean("is_locked"),
+          comments            = fields.number("comments"),
+          reviewComments      = fields.number("review_comments"),
+          additions           = fields.number("additions"),
+          deletions           = fields.number("deletions"),
+          changedFiles        = fields.number("changed_files"),
+          htmlUrl             = fields.text("html_url"),
+          url                 = fields.text("url"),
+          diffUrl             = fields.text("diff_url"),
+          patchUrl            = fields.text("patch_url"),
+          dueDate             = fields.text("due_date"),
+          closedAt            = fields.text("closed_at"),
+          createdAt           = fields.text("created_at"),
+          updatedAt           = fields.text("updated_at"),
+          pinOrder            = fields.number("pin_order"),
+          flow                = fields.number("flow"),
+        )

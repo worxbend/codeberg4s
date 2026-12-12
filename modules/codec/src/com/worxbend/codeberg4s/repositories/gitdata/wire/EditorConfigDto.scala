@@ -17,10 +17,11 @@ import com.worxbend.codeberg4s.repositories.gitdata.EditorConfigDefinitions
   * a value that is a structure — an array, an object, or `null` — is dropped, because those have no text form an
   * EditorConfig consumer could use.
   *
-  * A whole number renders without a fractional part. `4` arrives as a [[JsonValue.Int64]] and needs no help, but an
-  * instance that sends `4.0` — legal JSON for the same quantity — arrives as a [[JsonValue.Decimal]] that would read as
-  * `"4.0"` if it were rendered naively, and `indent_size = 4.0` is not a setting any EditorConfig consumer honours.
-  * Dropping the fractional part when there is nothing in it is the one piece of arithmetic in this file.
+  * A whole number renders without a fractional part. `4` arrives as a [[com.worxbend.codeberg4s.codec.JsonValue.Int64]]
+  * and needs no help, but an instance that sends `4.0` — legal JSON for the same quantity — arrives as a
+  * [[com.worxbend.codeberg4s.codec.JsonValue.Decimal]] that would read as `"4.0"` if it were rendered naively, and
+  * `indent_size = 4.0` is not a setting any EditorConfig consumer honours. Dropping the fractional part when there is
+  * nothing in it is the one piece of arithmetic in this file.
   *
   * @param values
   *   the properties, keyed as the instance named them

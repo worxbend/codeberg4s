@@ -81,7 +81,7 @@ final case class DeployKeyDto(
     for
       identifier <- Wire.validated(at, DeployKeyWire.Id, id)(DeployKeyId.from)
       material   <- Wire.required(at, DeployKeyWire.Key, key)
-      repo       <- Wire.nested(at, DeployKeyWire.Repository, repository)(_.toDomainAt(_))
+      repo       <- Wire.nestedModel(at, DeployKeyWire.Repository, repository)
     yield DeployKey(
       id          = identifier,
       key         = material,

@@ -20,6 +20,9 @@ enum UserVisibility(val wireName: String) extends WireVocabulary:
 
 object UserVisibility:
 
+  private val parseWire: String => Option[UserVisibility] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for anything unrecognised rather than failing. A future Forgejo release adding a fourth visibility
@@ -27,4 +30,4 @@ object UserVisibility:
     * Matching is case-insensitive because nothing guarantees the casing but observation.
     */
   def parse(value: String): Option[UserVisibility] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

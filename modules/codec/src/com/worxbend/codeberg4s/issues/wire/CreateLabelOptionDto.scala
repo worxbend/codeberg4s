@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.issues.CreateLabel
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateLabelOption` request model — the body of `POST /repos/{owner}/{repo}/labels`.
   *
@@ -26,13 +29,10 @@ private[codeberg4s] object CreateLabelOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateLabel): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateLabel): List[(String, JsonValue)] =
-    List(
-      Some(NameKey  -> JsonValue.Str(command.name.value)),
-      Some(ColorKey -> JsonValue.Str(command.color.hashed)),
-      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
-      Option.when(command.isExclusive)(ExclusiveKey -> JsonValue.Bool(true)),
-      Option.when(command.isArchived)(IsArchivedKey -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NameKey -> JsonValue.Str(command.name.value)).discard
+    builder.addOne(ColorKey -> JsonValue.Str(command.color.hashed)).discard
+    WireValues.appendStr(builder, DescriptionKey, command.description)
+    WireValues.appendTrue(builder, ExclusiveKey, command.isExclusive)
+    WireValues.appendTrue(builder, IsArchivedKey, command.isArchived)
+    Json.render(JsonValue.Obj(builder.result()))

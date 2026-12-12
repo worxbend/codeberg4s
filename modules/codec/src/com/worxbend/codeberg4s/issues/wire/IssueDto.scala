@@ -127,29 +127,60 @@ object IssueDto:
     * written twice.
     */
   def fromFields(fields: JsonFields): IssueDto =
-    IssueDto(
-      id               = fields.number("id"),
-      number           = fields.number("number"),
-      title            = fields.text("title"),
-      body             = fields.text("body"),
-      state            = fields.text("state"),
-      user             = fields.nested("user").map(UserDto.fromFields),
-      originalAuthor   = fields.text("original_author"),
-      originalAuthorId = fields.number("original_author_id"),
-      assignee         = fields.nested("assignee").map(UserDto.fromFields),
-      assignees        = fields.mapObjects("assignees")(UserDto.fromFields),
-      labels           = fields.mapObjects("labels")(LabelDto.fromFields),
-      milestone        = fields.nested("milestone").map(MilestoneDto.fromFields),
-      repository       = fields.nested("repository").map(RepositoryMetaDto.fromFields),
-      comments         = fields.number("comments"),
-      isLocked         = fields.boolean("is_locked"),
-      isPullRequest    = fields.nested(PullRequestKey).isDefined,
-      pinOrder         = fields.number("pin_order"),
-      ref              = fields.text("ref"),
-      htmlUrl          = fields.text("html_url"),
-      url              = fields.text("url"),
-      dueDate          = fields.text("due_date"),
-      closedAt         = fields.text("closed_at"),
-      createdAt        = fields.text("created_at"),
-      updatedAt        = fields.text("updated_at"),
+    projectCommonFields(fields): (id, number, title, body, state, user, assignee, assignees, labels, milestone) =>
+      IssueDto(
+        id               = id,
+        number           = number,
+        title            = title,
+        body             = body,
+        state            = state,
+        user             = user,
+        originalAuthor   = fields.text("original_author"),
+        originalAuthorId = fields.number("original_author_id"),
+        assignee         = assignee,
+        assignees        = assignees,
+        labels           = labels,
+        milestone        = milestone,
+        repository       = fields.nested("repository").map(RepositoryMetaDto.fromFields),
+        comments         = fields.number("comments"),
+        isLocked         = fields.boolean("is_locked"),
+        isPullRequest    = fields.nested(PullRequestKey).isDefined,
+        pinOrder         = fields.number("pin_order"),
+        ref              = fields.text("ref"),
+        htmlUrl          = fields.text("html_url"),
+        url              = fields.text("url"),
+        dueDate          = fields.text("due_date"),
+        closedAt         = fields.text("closed_at"),
+        createdAt        = fields.text("created_at"),
+        updatedAt        = fields.text("updated_at"),
+      )
+
+  /** Shared wire-fields projection for Forgejo fields common to [[IssueDto]] and
+    * [[com.worxbend.codeberg4s.pulls.wire.PullRequestDto]].
+    */
+  private[codeberg4s] def projectCommonFields[D](fields: JsonFields)(
+      build: (
+          Option[Long],
+          Option[Long],
+          Option[String],
+          Option[String],
+          Option[String],
+          Option[UserDto],
+          Option[UserDto],
+          Vector[UserDto],
+          Vector[LabelDto],
+          Option[MilestoneDto],
+      ) => D
+  ): D =
+    build(
+      fields.number("id"),
+      fields.number("number"),
+      fields.text("title"),
+      fields.text("body"),
+      fields.text("state"),
+      fields.nested("user").map(UserDto.fromFields),
+      fields.nested("assignee").map(UserDto.fromFields),
+      fields.mapObjects("assignees")(UserDto.fromFields),
+      fields.mapObjects("labels")(LabelDto.fromFields),
+      fields.nested("milestone").map(MilestoneDto.fromFields),
     )

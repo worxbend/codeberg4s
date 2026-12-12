@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.actions.{CreateVariable, UpdateVariable}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateVariableOption` and `UpdateVariableOption` request models — the bodies of `POST` and `PUT` on
   * `/repos/{owner}/{repo}/actions/variables/{variablename}`.
@@ -37,10 +40,7 @@ private[codeberg4s] object VariableOptionDto:
     * empty one.
     */
   def renderUpdate(command: UpdateVariable): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: UpdateVariable): List[(String, JsonValue)] =
-    List(
-      Some(ValueKey -> JsonValue.Str(command.value)),
-      command.renamedTo.map(name => NameKey -> JsonValue.Str(name.value)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(ValueKey -> JsonValue.Str(command.value)).discard
+    WireValues.appendStrOf(builder, NameKey, command.renamedTo)(_.value)
+    Json.render(JsonValue.Obj(builder.result()))

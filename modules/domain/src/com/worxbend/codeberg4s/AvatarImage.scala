@@ -1,7 +1,5 @@
 package com.worxbend.codeberg4s
 
-import scala.util.Try
-
 import java.util.Base64
 
 /** An avatar image, already in the encoding the three avatar endpoints want.
@@ -16,8 +14,8 @@ import java.util.Base64
   *
   * ==These endpoints are JSON, not multipart, and that is worth stating==
   *
-  * Release assets are `multipart/form-data`, which is why [[com.worxbend.codeberg4s.core.RequestBody.Multipart]] exists
-  * at all. The avatars are not: each is an ordinary [[com.worxbend.codeberg4s.core.RequestBody.Json]] carrying one
+  * Release assets are `multipart/form-data`, which is why `com.worxbend.codeberg4s.core.RequestBody.Multipart` exists
+  * at all. The avatars are not: each is an ordinary `com.worxbend.codeberg4s.core.RequestBody.Json` carrying one
   * string, and a caller who reaches for a multipart upload is looking at the wrong endpoint.
   *
   * ==Two ways in, because callers arrive from two directions==
@@ -76,11 +74,8 @@ object AvatarImage:
 
   /** Whether `value` is standard base64 with the padding Forgejo's `StdEncoding` requires.
     *
-    * `java.util.Base64.getDecoder` treats `=` as optional, so a length that is not a multiple of four — a final quantum
-    * written without its `=` — is rejected before the decoder runs. A full three-byte group is four alphabet characters
-    * and has no `=`; that form is padding of length zero and is accepted.
+    * Checked without allocating a decoded byte array: length must be a multiple of four, every character in the
+    * standard alphabet (with up to two trailing `=`), and any unused bits in a padded final quantum must be zero.
     */
   private def isBase64(value: String): Boolean =
-    value.length % 4 match
-      case 0 => Try(Base64.getDecoder.decode(value)).isSuccess
-      case _ => false
+    Base64Validation.isPadded(value)

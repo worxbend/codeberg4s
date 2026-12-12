@@ -4,7 +4,7 @@ package com.worxbend.codeberg4s.miscellaneous
   *
   * The generalisation of [[MarkdownRenderRequest]]: `/markup` renders whatever markup language the instance supports,
   * not only markdown, so it takes two knobs the markdown endpoint has no use for. A caller who is rendering markdown
-  * should keep using [[com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi.renderMarkdown]] — it is the narrower
+  * should keep using `com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi.renderMarkdown` — it is the narrower
   * request, and a narrower request cannot be got wrong in the ways this one can.
   *
   * '''Neither [[filePath]] nor [[branchPath]] is a validated path type, and that is deliberate.''' Both travel in the

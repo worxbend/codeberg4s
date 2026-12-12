@@ -41,7 +41,9 @@ object IssueFormFieldDto:
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
     NestedMembers.strings(fields, at, "visible")
 
-  /** Reads an `IssueFormField` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads an `IssueFormField` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[IssueFormFieldDto] =
     JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
@@ -109,7 +111,9 @@ object IssueTemplateDto:
       _ <- NestedMembers.objects(fields, at, FieldsKey)(IssueFormFieldDto.validateMembers)
     yield ()
 
-  /** Reads an `IssueTemplate` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads an `IssueTemplate` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[IssueTemplateDto] =
     JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 

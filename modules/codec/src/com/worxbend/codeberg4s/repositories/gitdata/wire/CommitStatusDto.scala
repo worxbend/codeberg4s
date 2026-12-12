@@ -53,7 +53,7 @@ final case class CommitStatusDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CommitStatus] =
     for
       identifier <- Wire.required(at, "id", id)
-      author     <- Wire.nested(at, "creator", creator)(_.toDomainAt(_))
+      author     <- Wire.nestedModel(at, "creator", creator)
     yield CommitStatus(
       id          = identifier,
       state       = status.flatMap(CommitStatusState.parse),

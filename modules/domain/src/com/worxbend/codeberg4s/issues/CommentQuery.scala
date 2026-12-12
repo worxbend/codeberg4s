@@ -8,8 +8,8 @@ import java.time.Instant
   * parameters, and nothing else worth naming. One type serves both because the two filters mean the same thing on each
   * — "updated at or after" and "updated at or before".
   *
-  * '''Only what is set is sent''', for the reason [[com.worxbend.codeberg4s.issues.wire.IssueQueries]] gives: a
-  * malformed timestamp comes back as a `422` carrying a raw Go parse error, and an empty one is malformed.
+  * '''Only what is set is sent''', for the reason `com.worxbend.codeberg4s.issues.wire.IssueQueries` gives: a malformed
+  * timestamp comes back as a `422` carrying a raw Go parse error, and an empty one is malformed.
   *
   * @param since
   *   only comments updated at or after this instant

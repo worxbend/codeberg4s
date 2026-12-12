@@ -62,7 +62,7 @@ object CreateWikiPage:
   * edited is named by the request path, and the body's `title` is a '''rename'''. Leaving [[renamedTo]] absent keeps
   * the page where it is.
   *
-  * A rename is also why [[RepositoryWikiApi.editPage]] is never retried — see that method for the full argument, which
+  * A rename is also why `RepositoryWikiApi.editPage` is never retried — see that method for the full argument, which
   * has a second half about revisions.
   *
   * @param renamedTo

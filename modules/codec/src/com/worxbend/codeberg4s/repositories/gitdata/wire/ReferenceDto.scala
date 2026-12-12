@@ -29,7 +29,7 @@ final case class ReferenceDto(ref: Option[String], url: Option[String], obj: Opt
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GitReference] =
     for
       name   <- Wire.validated(at, "ref", ref)(RefName.from)
-      target <- Wire.nested(at, "object", obj)(_.toDomainAt(_))
+      target <- Wire.nestedModel(at, "object", obj)
     yield GitReference(name = name, url = url, target = target)
 
 object ReferenceDto:

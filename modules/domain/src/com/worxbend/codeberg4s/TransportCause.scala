@@ -38,8 +38,10 @@ enum TransportCause:
     * again. Neither is retried — repeating this one would download the oversized body once per attempt, the opposite of
     * what a bound is for — but a caller reading the failure deserves to know which of the two it was.
     *
-    * Which bound was passed depends on the operation: [[CodebergConfig.maxDownloadBodyBytes]] for the two archive
-    * downloads under `client.repos.actions`, [[CodebergConfig.maxResponseBodyBytes]] for everything else.
+    * Which bound was passed depends on the operation: [[CodebergConfig.maxDownloadBodyBytes]] for the five binary
+    * downloads (`client.repos.actions.downloadArtifact`, `client.repos.actions.downloadRunLogs`,
+    * `client.repos.git.files.getRawFileBytes`, `client.repos.git.files.getMediaFile`, and
+    * `client.repos.git.files.getArchive`), [[CodebergConfig.maxResponseBodyBytes]] for everything else.
     */
   case ResponseTooLarge(detail: String)
 

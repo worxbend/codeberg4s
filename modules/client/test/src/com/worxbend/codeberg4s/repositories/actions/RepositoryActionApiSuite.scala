@@ -647,7 +647,158 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt.dispatchWorkflow(Handle, Name, Workflow, orFail(DispatchWorkflow.on("main"))).map: outcome =>
         assertEquals(operationOf(outcome), RepositoryActionApi.DispatchWorkflowOperation)
 
+  test("actions.attempt mirrors forward every remaining operation and match Future rail failures"):
+    val labels = Vector(orFail(RunnerLabel.from("ubuntu-latest")))
+    val create = CreateVariable.of("staging")
+
+    for
+      _ <- checkAttemptSuccess(
+             200,
+             RepositoryActionApiSuite.ArtifactListBody,
+             "GET",
+             s"$Endpoint/artifacts",
+           )(_.attempt.artifacts(Handle, Name, ArtifactQuery.Empty, PageParams.First))(p =>
+             assertEquals(p.items.map(_.id), Vector(Artifact))
+           )
+      _ <- checkAttemptFailure(RepositoryActionApi.ListArtifactsOperation)(
+             _.artifacts(Handle, Name, ArtifactQuery.Empty, PageParams.First),
+             _.attempt.artifacts(Handle, Name, ArtifactQuery.Empty, PageParams.First),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.ArtifactBody, "GET", s"$Endpoint/artifacts/881")(
+             _.attempt.artifact(Handle, Name, Artifact)
+           )(a => assertEquals(a.id, Artifact))
+      _ <- checkAttemptFailure(RepositoryActionApi.GetArtifactOperation)(
+             _.artifact(Handle, Name, Artifact),
+             _.attempt.artifact(Handle, Name, Artifact),
+           )
+      _ <- checkAttemptSuccess(204, "", "DELETE", s"$Endpoint/artifacts/881")(
+             _.attempt.deleteArtifact(Handle, Name, Artifact)
+           )(u => assertEquals(u, ()))
+      _ <- checkAttemptFailure(RepositoryActionApi.DeleteArtifactOperation)(
+             _.deleteArtifact(Handle, Name, Artifact),
+             _.attempt.deleteArtifact(Handle, Name, Artifact),
+           )
+      _ <- checkAttemptSuccess(204, "", "DELETE", s"$Endpoint/runs/4711")(_.attempt.deleteRun(Handle, Name, Run))(u =>
+             assertEquals(u, ())
+           )
+      _ <- checkAttemptFailure(RepositoryActionApi.DeleteRunOperation)(
+             _.deleteRun(Handle, Name, Run),
+             _.attempt.deleteRun(Handle, Name, Run),
+           )
+      _ <- checkAttemptSuccess(
+             200,
+             RepositoryActionApiSuite.ArtifactListBody,
+             "GET",
+             s"$Endpoint/runs/4711/artifacts",
+           )(_.attempt.runArtifacts(Handle, Name, Run, ArtifactQuery.Empty, PageParams.First))(p =>
+             assertEquals(p.items.map(_.id), Vector(Artifact))
+           )
+      _ <- checkAttemptFailure(RepositoryActionApi.ListRunArtifactsOperation)(
+             _.runArtifacts(Handle, Name, Run, ArtifactQuery.Empty, PageParams.First),
+             _.attempt.runArtifacts(Handle, Name, Run, ArtifactQuery.Empty, PageParams.First),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.JobListBody, "GET", s"$Endpoint/runs/4711/jobs")(
+             _.attempt.runJobs(Handle, Name, Run)
+           )(jobs => assertEquals(jobs.map(_.id), Vector(Job)))
+      _ <- checkAttemptFailure(RepositoryActionApi.ListRunJobsOperation)(
+             _.runJobs(Handle, Name, Run),
+             _.attempt.runJobs(Handle, Name, Run),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.LogBody, "GET", s"$Endpoint/jobs/55/logs")(
+             _.attempt.jobLogs(Handle, Name, Job, None)
+           )(log => assertEquals(log, RepositoryActionApiSuite.LogBody))
+      _ <- checkAttemptFailure(RepositoryActionApi.JobLogsOperation)(
+             _.jobLogs(Handle, Name, Job, None),
+             _.attempt.jobLogs(Handle, Name, Job, None),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.TaskListBody, "GET", s"$Endpoint/tasks")(
+             _.attempt.tasks(Handle, Name, ActionTaskQuery.Empty, PageParams.First)
+           )(p => assertEquals(p.items.map(_.id.value), Vector(903L)))
+      _ <- checkAttemptFailure(RepositoryActionApi.ListTasksOperation)(
+             _.tasks(Handle, Name, ActionTaskQuery.Empty, PageParams.First),
+             _.attempt.tasks(Handle, Name, ActionTaskQuery.Empty, PageParams.First),
+           )
+      _ <- checkAttemptSuccess(
+             200,
+             s"[${RepositoryActionApiSuite.RunnerBody}]",
+             "GET",
+             s"$Endpoint/runners",
+           )(_.config.attempt.runners(Handle, Name, RunnerVisibility.AllVisible, PageParams.First))(p =>
+             assertEquals(p.items.map(_.id), Vector(Runner))
+           )
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.ListRunnersOperation)(
+             _.config.runners(Handle, Name, RunnerVisibility.AllVisible, PageParams.First),
+             _.config.attempt.runners(Handle, Name, RunnerVisibility.AllVisible, PageParams.First),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.RunnerBody, "GET", s"$Endpoint/runners/37")(
+             _.config.attempt.runner(Handle, Name, Runner)
+           )(r => assertEquals(r.id, Runner))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.GetRunnerOperation)(
+             _.config.runner(Handle, Name, Runner),
+             _.config.attempt.runner(Handle, Name, Runner),
+           )
+      _ <- checkAttemptSuccess(204, "", "DELETE", s"$Endpoint/runners/37")(
+             _.config.attempt.deleteRunner(Handle, Name, Runner)
+           )(u => assertEquals(u, ()))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.DeleteRunnerOperation)(
+             _.config.deleteRunner(Handle, Name, Runner),
+             _.config.attempt.deleteRunner(Handle, Name, Runner),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.JobListBody, "GET", s"$Endpoint/runners/jobs")(
+             _.config.attempt.searchRunnerJobs(Handle, Name, labels)
+           )(jobs => assertEquals(jobs.map(_.id), Vector(Job)))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.SearchRunnerJobsOperation)(
+             _.config.searchRunnerJobs(Handle, Name, labels),
+             _.config.attempt.searchRunnerJobs(Handle, Name, labels),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.VariableListBody, "GET", s"$Endpoint/variables")(
+             _.config.attempt.variables(Handle, Name, PageParams.First)
+           )(p => assertEquals(p.items.map(_.name), Vector(Variable)))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.ListVariablesOperation)(
+             _.config.variables(Handle, Name, PageParams.First),
+             _.config.attempt.variables(Handle, Name, PageParams.First),
+           )
+      _ <- checkAttemptSuccess(200, RepositoryActionApiSuite.VariableBody, "GET", s"$Endpoint/variables/ENVIRONMENT")(
+             _.config.attempt.variable(Handle, Name, Variable)
+           )(v => assertEquals(v.value, "staging"))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.GetVariableOperation)(
+             _.config.variable(Handle, Name, Variable),
+             _.config.attempt.variable(Handle, Name, Variable),
+           )
+      _ <- checkAttemptSuccess(201, "", "POST", s"$Endpoint/variables/ENVIRONMENT")(
+             _.config.attempt.createVariable(Handle, Name, Variable, create)
+           )(u => assertEquals(u, ()))
+      _ <- checkAttemptFailure(RepositoryActionConfigApi.CreateVariableOperation)(
+             _.config.createVariable(Handle, Name, Variable, create),
+             _.config.attempt.createVariable(Handle, Name, Variable, create),
+           )
+    yield ()
+
   // --- harness --------------------------------------------------------------
+
+  private def checkAttemptSuccess[A](status: Int, body: String, expectedMethod: String, expectedPath: String)(
+      call: RepositoryActionApi => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val backend = RecordingBackend(responding(status, body))
+    onApi(backend): api =>
+      call(api).map:
+        case Right(value) =>
+          check(value)
+          assertEquals(methodOf(backend), expectedMethod)
+          assertEquals(pathOf(backend), expectedPath)
+        case Left(error)  => fail(s"expected Right, got Left($error)")
+
+  private def checkAttemptFailure[A](expectedOperation: String)(
+      futureCall: RepositoryActionApi => Future[A],
+      attemptCall: RepositoryActionApi => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(403, RepositoryActionApiSuite.ForbiddenBody)): api =>
+      for
+        raised <- futureCall(api).failed
+        typed  <- attemptCall(api)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: RepositoryActionApi => Future[A]): Future[A] =

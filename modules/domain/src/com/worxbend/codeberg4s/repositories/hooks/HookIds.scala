@@ -9,7 +9,7 @@ import com.worxbend.codeberg4s.{PathSegment, PositiveId, SegmentLiteral, Validat
   * per-repository: a hook id from one repository addresses nothing in another, and the response to that mistake is a
   * `404` that reads like a missing repository.
   *
-  * That the id is never reused is what lets [[RepositoryHookApi.edit]] and [[RepositoryHookApi.delete]] be retried; see
+  * That the id is never reused is what lets `RepositoryHookApi.edit` and `RepositoryHookApi.delete` be retried; see
   * their Scaladoc for the argument.
   */
 opaque type HookId = Long

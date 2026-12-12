@@ -11,6 +11,7 @@ import com.worxbend.codeberg4s.issues.MilestoneTitle
 import com.worxbend.codeberg4s.issues.ReactionContent
 import com.worxbend.codeberg4s.issues.TrackedTimeId
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
+import com.worxbend.codeberg4s.miscellaneous.TemplateName
 import com.worxbend.codeberg4s.notifications.NotificationThreadId
 import com.worxbend.codeberg4s.notifications.UnreadCount
 import com.worxbend.codeberg4s.organizations.OrgName
@@ -35,6 +36,7 @@ import com.worxbend.codeberg4s.repositories.actions.ArtifactId
 import com.worxbend.codeberg4s.repositories.actions.JobAttempt
 import com.worxbend.codeberg4s.repositories.actions.JobId
 import com.worxbend.codeberg4s.repositories.actions.RunId
+import com.worxbend.codeberg4s.repositories.actions.RunnerId
 import com.worxbend.codeberg4s.repositories.actions.RunnerLabel
 import com.worxbend.codeberg4s.repositories.actions.SecretName
 import com.worxbend.codeberg4s.repositories.actions.TaskId
@@ -51,6 +53,8 @@ import com.worxbend.codeberg4s.repositories.hooks.WikiPageName
 import com.worxbend.codeberg4s.repositories.publishing.AssetId
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.users.account.EmailAddress
+import com.worxbend.codeberg4s.users.account.OAuth2ApplicationId
 import com.worxbend.codeberg4s.users.social.AccessTokenId
 import com.worxbend.codeberg4s.users.social.AccessTokenName
 import com.worxbend.codeberg4s.users.social.BlockId
@@ -90,7 +94,19 @@ private final case class StringIdentifier(
     valid: Gen[String],
     invariant: String => Boolean,
     parse: String => Either[ValidationError, String],
+    controlMessage: String,
 )
+
+private object StringIdentifier:
+
+  def apply(
+      name: String,
+      field: String,
+      valid: Gen[String],
+      invariant: String => Boolean,
+      parse: String => Either[ValidationError, String],
+  ): StringIdentifier =
+    StringIdentifier(name, field, valid, invariant, parse, "must not contain a control character")
 
 /** One opaque `Long` identifier, erased the same way.
   *
@@ -103,12 +119,19 @@ private final case class StringIdentifier(
   */
 private final case class NumericIdentifier(
     name: String,
+    field: String,
     minimum: Long,
     parse: Long => Either[ValidationError, Long],
-):
+)
 
-  /** The `ValidationError.field` this type is expected to blame. */
-  def field: String = s"${name.head.toLower}${name.tail}"
+private object NumericIdentifier:
+
+  def apply(
+      name: String,
+      minimum: Long,
+      parse: Long => Either[ValidationError, Long],
+  ): NumericIdentifier =
+    NumericIdentifier(name, s"${name.head.toLower}${name.tail}", minimum, parse)
 
 /** The smart constructors of every opaque type in `domain`, checked as a family.
   *
@@ -129,6 +152,13 @@ final class IdentifierProps extends PropertyBase:
 
   private val segmentedText: Gen[String] =
     Gen.choose(1, 4).flatMap(count => Gen.listOfN(count, PropertyBase.plainSegment)).map(_.mkString("/"))
+
+  private val emailText: Gen[String] =
+    val part = Gen.nonEmptyListOf(PropertyBase.segmentCharacter).map(_.mkString)
+    for
+      local  <- part
+      domain <- part
+    yield s"$local${EmailAddress.At}$domain"
 
   private def isTrimmed(value: String): Boolean = value.trim.equals(value)
 
@@ -224,7 +254,14 @@ final class IdentifierProps extends PropertyBase:
         "secretName",
         PropertyBase.plainSegment,
         promise,
-        text => SecretName.from(text).map(_.value)
+        text => SecretName.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "RunnerId",
+        "runnerId",
+        PropertyBase.plainSegment,
+        promise,
+        text => RunnerId.from(text).map(_.value),
       ),
       StringIdentifier(
         "VariableName",
@@ -377,8 +414,41 @@ final class IdentifierProps extends PropertyBase:
       ),
     )
 
+  private val structuredFreeText: Vector[StringIdentifier] =
+    Vector(
+      StringIdentifier(
+        "TemplateName",
+        "templateName",
+        Gen.frequency(2 -> PropertyBase.plainSegment, 1 -> segmentedText),
+        value =>
+          value.nonEmpty &&
+          !value.exists(_.isControl) &&
+          isTrimmed(value) &&
+          !PathSegment.hasTraversalSegment(value),
+        text  => TemplateName.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "EmailAddress",
+        "emailAddress",
+        emailText,
+        value =>
+          val first = value.indexOf(EmailAddress.At.toInt)
+          val last  = value.lastIndexOf(EmailAddress.At.toInt)
+          value.nonEmpty &&
+          !value.exists(_.isWhitespace) &&
+          !value.exists(_.isControl) &&
+          isTrimmed(value) &&
+          first > 0 &&
+          last < value.length - 1 &&
+          last <= first
+        ,
+        text  => EmailAddress.from(text).map(_.value),
+        "must not contain whitespace or a control character",
+      ),
+    )
+
   private val allStringTypes: Vector[StringIdentifier] =
-    singleSegment ++ segmented ++ filterTokens ++ freeText ++ normalising
+    singleSegment ++ segmented ++ filterTokens ++ freeText ++ structuredFreeText ++ normalising
 
   private val numericTypes: Vector[NumericIdentifier] = Vector(
     NumericIdentifier("IssueNumber", 1L, text          => IssueNumber.from(text).map(_.value)),
@@ -410,6 +480,12 @@ final class IdentifierProps extends PropertyBase:
     NumericIdentifier("GpgKeyId", 1L, text             => GpgKeyId.from(text).map(_.value)),
     NumericIdentifier("AccessTokenId", 1L, text        => AccessTokenId.from(text).map(_.value)),
     NumericIdentifier("BlockId", 1L, text              => BlockId.from(text).map(_.value)),
+    NumericIdentifier(
+      "OAuth2ApplicationId",
+      "oauth2ApplicationId",
+      1L,
+      text                                             => OAuth2ApplicationId.from(text).map(_.value),
+    ),
   )
 
   private val anyStringType: Gen[StringIdentifier] = Gen.oneOf(allStringTypes)
@@ -473,7 +549,7 @@ final class IdentifierProps extends PropertyBase:
         val raw = if prepend then s"$control$text" else s"$text$control"
         identifier.parse(raw) match
           case Left(error) =>
-            ((error.field ?= identifier.field) && (error.message ?= "must not contain a control character"))
+            ((error.field ?= identifier.field) && (error.message ?= identifier.controlMessage))
               .label(identifier.name)
           case Right(v)    => Prop.falsified.label(s"${identifier.name} trimmed a hard control into '$v'")
       }

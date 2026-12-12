@@ -10,6 +10,8 @@ import com.worxbend.codeberg4s.users.account.{
   UpdateUserSettings
 }
 
+import scala.collection.immutable.VectorBuilder
+
 /** Every request body the `/user` account endpoints send, rendered in one place.
   *
   * Six of Forgejo's request models live here — `CreateOAuth2ApplicationOptions`, `UpdateUserAvatarOption`,
@@ -136,11 +138,11 @@ private[codeberg4s] object AccountOptionDto:
     * `CreateEmailOption` and `DeleteEmailOption` are two definitions with one property each, and the property has the
     * same name and the same type in both — so one renderer serves both, and the difference between adding and removing
     * lives entirely in the method. An empty vector would render `{"emails": []}`, which asks the instance to change
-    * nothing; it never arrives here, because [[com.worxbend.codeberg4s.users.account.UserAccountApi.addEmails]] and its
+    * nothing; it never arrives here, because `com.worxbend.codeberg4s.users.account.UserAccountApi.addEmails` and its
     * counterpart take one address plus a varargs tail, so an empty request cannot be spelled.
     */
   def renderEmails(addresses: Vector[EmailAddress]): String =
-    Json.render(JsonValue.Obj(EmailsKey -> WireValues.strings(addresses.map(_.value))))
+    Json.render(JsonValue.Obj(EmailsKey -> WireValues.stringsOf(addresses)(_.value)))
 
   /** Renders a settings change as the JSON body of `PATCH /user/settings`.
     *
@@ -149,22 +151,20 @@ private[codeberg4s] object AccountOptionDto:
     * value is cleared and it is a different request from not mentioning the key at all.
     */
   def renderSettings(command: UpdateUserSettings): String =
-    val fields = List(
-      command.fullName.map(value           => FullNameKey -> JsonValue.Str(value)),
-      command.website.map(value            => WebsiteKey -> JsonValue.Str(value)),
-      command.location.map(value           => LocationKey -> JsonValue.Str(value)),
-      command.description.map(value        => DescriptionKey -> JsonValue.Str(value)),
-      command.pronouns.map(value           => PronounsKey -> JsonValue.Str(value)),
-      command.language.map(value           => LanguageKey -> JsonValue.Str(value)),
-      command.theme.map(value              => ThemeKey -> JsonValue.Str(value)),
-      command.diffViewStyle.map(value      => DiffViewStyleKey -> JsonValue.Str(value)),
-      command.hidesEmail.map(value         => HideEmailKey -> JsonValue.Bool(value)),
-      command.hidesActivity.map(value      => HideActivityKey -> JsonValue.Bool(value)),
-      command.hidesPronouns.map(value      => HidePronounsKey -> JsonValue.Bool(value)),
-      command.showsRepoUnitHints.map(value => EnableRepoUnitHintsKey -> JsonValue.Bool(value)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, FullNameKey, command.fullName)
+    WireValues.appendStr(builder, WebsiteKey, command.website)
+    WireValues.appendStr(builder, LocationKey, command.location)
+    WireValues.appendStr(builder, DescriptionKey, command.description)
+    WireValues.appendStr(builder, PronounsKey, command.pronouns)
+    WireValues.appendStr(builder, LanguageKey, command.language)
+    WireValues.appendStr(builder, ThemeKey, command.theme)
+    WireValues.appendStr(builder, DiffViewStyleKey, command.diffViewStyle)
+    WireValues.appendBool(builder, HideEmailKey, command.hidesEmail)
+    WireValues.appendBool(builder, HideActivityKey, command.hidesActivity)
+    WireValues.appendBool(builder, HidePronounsKey, command.hidesPronouns)
+    WireValues.appendBool(builder, EnableRepoUnitHintsKey, command.showsRepoUnitHints)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders a repository creation as the JSON body of `POST /user/repos`.
     *

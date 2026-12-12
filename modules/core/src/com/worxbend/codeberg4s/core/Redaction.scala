@@ -115,9 +115,25 @@ object Redaction:
     * telemetry implementation that wants to show the headers it sent goes through here first.
     */
   def headers(entries: List[(String, String)]): List[(String, String)] =
-    entries.map((name, value) => (name, if isSensitiveHeader(name) then Mask else value))
+    maskEntries(entries, isSensitiveHeader)
 
-  private def isSensitiveHeader(name: String): Boolean =
+  /** Masks the value of every credential-carrying query parameter, keeping order and every other parameter untouched. */
+  private[core] def queryParameters(entries: List[(String, String)]): List[(String, String)] =
+    maskEntries(entries, isSensitiveParameter)
+
+  /** Masks every value of every credential-carrying header in a header map, keeping non-sensitive entries and value
+    * counts intact.
+    */
+  private[core] def headerMap(entries: Map[String, List[String]]): Map[String, List[String]] =
+    entries.transform((name, values) => if isSensitiveHeader(name) then values.map(_ => Mask) else values)
+
+  private def maskEntries(
+      entries: List[(String, String)],
+      isSensitive: String => Boolean,
+  ): List[(String, String)] =
+    entries.map((name, value) => (name, if isSensitive(name) then Mask else value))
+
+  private[core] def isSensitiveHeader(name: String): Boolean =
     SensitiveHeaders.contains(name.toLowerCase(Locale.ROOT))
 
   private[core] def isSensitiveParameter(name: String): Boolean =

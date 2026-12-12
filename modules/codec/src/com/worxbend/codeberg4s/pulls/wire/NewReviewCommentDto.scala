@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.pulls.NewReviewComment
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreatePullReviewComment` request model.
   *
@@ -25,13 +28,10 @@ private[codeberg4s] object NewReviewCommentDto:
 
   /** `comment` as a JSON object, for embedding in `CreatePullReviewOptions.comments`. */
   def obj(comment: NewReviewComment): JsonValue =
-    JsonValue.Obj.from(fields(comment))
-
-  private def fields(comment: NewReviewComment): List[(String, JsonValue)] =
-    List(
-      Some("body" -> JsonValue.Str(comment.body)),
-      Some("path" -> JsonValue.Str(comment.path)),
-      comment.newPosition.map(line     => "new_position" -> WireValues.whole(line)),
-      comment.oldPosition.map(line     => "old_position" -> WireValues.whole(line)),
-      comment.extraLinesCount.map(span => "extra_lines_count" -> WireValues.whole(span)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("body" -> JsonValue.Str(comment.body)).discard
+    builder.addOne("path" -> JsonValue.Str(comment.path)).discard
+    WireValues.appendWhole(builder, "new_position", comment.newPosition)
+    WireValues.appendWhole(builder, "old_position", comment.oldPosition)
+    WireValues.appendWhole(builder, "extra_lines_count", comment.extraLinesCount)
+    JsonValue.Obj(builder.result())

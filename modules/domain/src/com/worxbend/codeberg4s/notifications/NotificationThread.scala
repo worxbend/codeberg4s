@@ -48,7 +48,7 @@ import java.time.Instant
   *   the API URL of this thread, verbatim, for the same reason [[NotificationSubject.url]] stays a string
   * @param updatedAt
   *   when the thread last changed. Absent when the instance omitted it or sent one of Forgejo's zero-time sentinels;
-  *   see [[com.worxbend.codeberg4s.codec.Timestamps]]
+  *   see `com.worxbend.codeberg4s.codec.Timestamps`
   */
 final case class NotificationThread private[codeberg4s] (
     id: NotificationThreadId,

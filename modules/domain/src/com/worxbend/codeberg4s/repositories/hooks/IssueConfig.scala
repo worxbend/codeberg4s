@@ -4,8 +4,8 @@ package com.worxbend.codeberg4s.repositories.hooks
   *
   * This is not a setting stored in the database: it is the `.forgejo/ISSUE_TEMPLATE/config.yaml` file (or one of its
   * several accepted spellings) read out of the repository's default branch. That is why the companion route
-  * [[RepositoryIssueConfigApi.validate]] exists at all — a file a human wrote can be malformed, and the API offers a
-  * way to ask whether it parsed.
+  * `RepositoryIssueConfigApi.validate` exists at all — a file a human wrote can be malformed, and the API offers a way
+  * to ask whether it parsed.
   *
   * '''Derived from `spec/swagger.v1.json`'s `IssueConfig` definition, not from a captured response'''; see [[Webhook]]
   * for why no fixture exists.

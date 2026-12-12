@@ -19,7 +19,7 @@ import com.worxbend.codeberg4s.codec.JsonDecoder
   * ==How `total_count` is used==
   *
   * [[com.worxbend.codeberg4s.core.ApiPipeline.callEnvelopePage]] and
-  * [[com.worxbend.codeberg4s.core.Pages.fromEnvelope]] give `X-Total-Count` precedence when present, and fall back to
+  * [[com.worxbend.codeberg4s.core.Pages]].fromEnvelope give `X-Total-Count` precedence when present, and fall back to
   * this field when headers are absent. The two should agree; nothing forces them to, and this fallback ensures
   * [[com.worxbend.codeberg4s.paging.Page.totalCount]] and next-page synthesis still work when an instance or proxy
   * omits paging headers.

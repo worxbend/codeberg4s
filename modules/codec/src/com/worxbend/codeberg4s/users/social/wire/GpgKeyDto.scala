@@ -56,8 +56,8 @@ object GpgKeyEmailDto:
   *
   * `subkeys` is an array of `GPGKey`, so a key's subkeys are read by this same DTO. That is the wire's own shape; a
   * reduced "subkey" type would be a shape the API never sends. Nothing here bounds the nesting depth, because the
-  * parser has already parsed the document by the time [[fromFields]] runs — the depth a hostile payload could reach is
-  * bounded by the parser, not by this projection.
+  * parser has already parsed the document by the time [[GpgKeyDto.fromFields]] runs — the depth a hostile payload could
+  * reach is bounded by the parser, not by this projection.
   *
   * Timestamps stay as raw strings; [[com.worxbend.codeberg4s.codec.Timestamps]] normalises them, sentinels included,
   * during conversion. That is what turns the Go zero time Forgejo sends for a non-expiring key into an absent

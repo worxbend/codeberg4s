@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
 import com.worxbend.codeberg4s.issues.EditComment
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `EditIssueCommentOption` request model — the body of `PATCH /repos/{owner}/{repo}/issues/comments/{id}`
   * and of its deprecated per-issue twin.
@@ -19,10 +22,7 @@ private[codeberg4s] object EditIssueCommentOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditComment): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: EditComment): List[(String, JsonValue)] =
-    List(
-      Some("body" -> JsonValue.Str(command.body)),
-      command.updatedAt.map(moment => "updated_at" -> JsonValue.Str(Timestamps.render(moment))),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("body" -> JsonValue.Str(command.body)).discard
+    WireValues.appendStrOf(builder, "updated_at", command.updatedAt)(Timestamps.render)
+    Json.render(JsonValue.Obj(builder.result()))

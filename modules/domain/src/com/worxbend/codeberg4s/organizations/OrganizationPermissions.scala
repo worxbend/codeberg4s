@@ -12,8 +12,8 @@ package com.worxbend.codeberg4s.organizations
   *
   * Forgejo computes these five booleans from everything that grants access — organisation ownership, team membership,
   * site administration — and reports the result. There is no field saying '''why''' an account can write, and asking
-  * which team granted it is a different question, answered by walking [[OrganizationApi.teams]] and
-  * [[OrganizationTeamApi.member]].
+  * which team granted it is a different question, answered by walking `OrganizationApi.teams` and
+  * `OrganizationTeamApi.member`.
   *
   * The flags are not nested: [[isOwner]] does not imply [[canWrite]] as a matter of this type, even though Forgejo
   * makes them agree in practice. Read the flag that answers the question being asked rather than deriving one from

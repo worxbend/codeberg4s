@@ -43,7 +43,7 @@ final case class CommentDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, Comment] =
     for
       identifier <- Wire.validated(at, "id", id)(CommentId.from)
-      writer     <- Wire.nested(at, "user", user)(_.toDomainAt(_))
+      writer     <- Wire.nestedModel(at, "user", user)
     yield Comment(
       id             = identifier,
       body           = body,
@@ -68,15 +68,40 @@ object CommentDto:
     * `user` field.
     */
   def fromFields(fields: JsonFields): CommentDto =
-    CommentDto(
-      id               = fields.number("id"),
-      body             = fields.text("body"),
-      user             = fields.nested("user").map(UserDto.fromFields),
-      originalAuthor   = fields.text("original_author"),
-      originalAuthorId = fields.number("original_author_id"),
-      htmlUrl          = fields.text("html_url"),
-      issueUrl         = fields.text("issue_url"),
-      pullRequestUrl   = fields.text("pull_request_url"),
-      createdAt        = fields.text("created_at"),
-      updatedAt        = fields.text("updated_at"),
+    projectCommonFields(fields): (htmlUrl, issueUrl, pullRequestUrl, createdAt, updatedAt, id, body, user) =>
+      CommentDto(
+        id               = id,
+        body             = body,
+        user             = user,
+        originalAuthor   = fields.text("original_author"),
+        originalAuthorId = fields.number("original_author_id"),
+        htmlUrl          = htmlUrl,
+        issueUrl         = issueUrl,
+        pullRequestUrl   = pullRequestUrl,
+        createdAt        = createdAt,
+        updatedAt        = updatedAt,
+      )
+
+  /** Shared wire-fields projection for comment metadata shared with [[TimelineCommentDto]]. */
+  private[wire] def projectCommonFields[D](fields: JsonFields)(
+      build: (
+          Option[String],
+          Option[String],
+          Option[String],
+          Option[String],
+          Option[String],
+          Option[Long],
+          Option[String],
+          Option[UserDto],
+      ) => D
+  ): D =
+    build(
+      fields.text("html_url"),
+      fields.text("issue_url"),
+      fields.text("pull_request_url"),
+      fields.text("created_at"),
+      fields.text("updated_at"),
+      fields.number("id"),
+      fields.text("body"),
+      fields.nested("user").map(UserDto.fromFields),
     )

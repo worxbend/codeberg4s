@@ -44,6 +44,24 @@ final class BoundedResponseBodySuite extends FunSuite:
     assertEquals(BoundedResponseBody.read(stream, Long.MaxValue).map(_.toList), Right(bytes.toList))
     assert(stream.closed.get())
 
+  test("an empty response under a positive bound returns emptyByteArray and closes"):
+    val stream = Probe(ByteArrayInputStream(Array.emptyByteArray))
+    BoundedResponseBody.read(stream, 8192L) match
+      case Right(result) => assert(result.eq(Array.emptyByteArray))
+      case other         => fail(s"expected empty byte array, got $other")
+    assert(stream.closed.get())
+    assertEquals(stream.consumed.get(), 0)
+
+  test("a foreign stream returning zero from bulk reads on an empty body returns emptyByteArray"):
+    val zeroEmpty = new ByteArrayInputStream(Array.emptyByteArray):
+      override def read(buffer: Array[Byte], offset: Int, length: Int): Int = 0
+    val stream    = Probe(zeroEmpty)
+    BoundedResponseBody.read(stream, 8L) match
+      case Right(result) => assert(result.eq(Array.emptyByteArray))
+      case other         => fail(s"expected empty byte array, got $other")
+    assert(stream.closed.get())
+    assertEquals(stream.consumed.get(), 0)
+
   test("a foreign stream returning zero from bulk reads still makes bounded progress"):
     val zeroBulk = new ByteArrayInputStream(bytes):
       override def read(buffer: Array[Byte], offset: Int, length: Int): Int = 0
@@ -178,6 +196,10 @@ final class BoundedResponseBodySuite extends FunSuite:
   for (label, closing) <- List(
                             "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
                             "a raw interrupted close" -> (() => InterruptedException("close")),
+                            "a boxed fatal close"     ->
+                              (() =>
+                                ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+                              ),
                           )
   do
     test(s"a boxed fatal primary retains precedence unmutated over $label"):
@@ -185,6 +207,29 @@ final class BoundedResponseBodySuite extends FunSuite:
       val secondary = closing()
       val stream    = ClosingFailureStream(failingRead(primary), secondary)
       assertEscapesUnmutated(stream, primary, secondary)
+
+  test("an over-budget primary cause chain retains precedence unmutated over a boxed fatal close"):
+    val primary   = List.fill(65)(IOException("chain")).reduceLeft((inner, _) => IOException("wrap", inner))
+    val secondary = ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+    val stream    = ClosingFailureStream(failingRead(primary), secondary)
+    assertEscapesUnmutated(stream, primary, secondary)
+
+  test("an interrupt-caused primary retains precedence over an interrupt close while yielding to a boxed fatal close"):
+    val interruptPrimary = IOException("read", InterruptedException("read interrupted"))
+    val interruptClose   = IOException("close", InterruptedException("close interrupted"))
+    assertEscapesUnmutated(
+      ClosingFailureStream(failingRead(interruptPrimary), interruptClose),
+      interruptPrimary,
+      interruptClose
+    )
+
+    val interruptPrimary2 = IOException("read", InterruptedException("read interrupted"))
+    val boxedFatalClose   = ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+    assertEscapesUnmutated(
+      ClosingFailureStream(failingRead(interruptPrimary2), boxedFatalClose),
+      boxedFatalClose,
+      interruptPrimary2
+    )
 
   for (label, closing) <- List(
                             "a boxed fatal close"     ->
@@ -270,6 +315,19 @@ final class BoundedResponseBodySuite extends FunSuite:
         assert(detail.contains("returned 9 bytes for a 8-byte read"), detail)
       case other                                                  =>
         fail(s"expected Unknown refusal for oversized read count, got $other")
+
+  test("a foreign stream returning more bytes than requested after BufferSize is rejected as Unknown"):
+    val lyingAfterBuffer = new InputStream:
+      private val firstRead                                      = AtomicBoolean(true)
+      override def read(): Int                                   = 1
+      override def read(b: Array[Byte], off: Int, len: Int): Int =
+        if firstRead.compareAndSet(true, false) then len
+        else len + 1
+    BoundedResponseBody.read(lyingAfterBuffer, 9000L) match
+      case Left(TransportFailure(TransportCause.Unknown(detail))) =>
+        assert(detail.contains("returned "), detail)
+      case other                                                  =>
+        fail(s"expected Unknown refusal for oversized overflow read count, got $other")
 
   private def assertTooLarge(result: Either[TransportFailure, Array[Byte]]): Unit =
     result match

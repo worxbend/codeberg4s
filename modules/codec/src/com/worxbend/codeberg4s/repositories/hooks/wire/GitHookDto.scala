@@ -37,7 +37,9 @@ final case class GitHookDto(
 
 object GitHookDto:
 
-  /** Reads a `GitHook` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads a `GitHook` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[GitHookDto] =
     JsonFields.reader(fromFields)
 

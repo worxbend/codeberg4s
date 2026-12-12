@@ -21,8 +21,8 @@ import com.worxbend.codeberg4s.users.UserVisibility
   *
   * ==The handle is not editable here==
   *
-  * `EditOrgOption` has no name field. Renaming an organisation is [[OrganizationApi.rename]], a separate endpoint with
-  * a separate body and a much sharper warning attached to it.
+  * `EditOrgOption` has no name field. Renaming an organisation is `OrganizationApi.rename`, a separate endpoint with a
+  * separate body and a much sharper warning attached to it.
   *
   * @param fullName
   *   the display name to store

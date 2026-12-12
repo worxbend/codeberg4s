@@ -9,7 +9,7 @@ import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
   * answers "which account is this?", and the endpoints that take one — `/users/{u}/followers`, `/users/{u}/keys` — are
   * about a person. Giving them one type would let `client.users.keys(repository.slug.owner)` compile against an
   * organisation that has no keys, which is exactly the confusion the type is here to prevent. Converting is a
-  * deliberate step through [[from]], not an implicit widening.
+  * deliberate step through [[Username.from]], not an implicit widening.
   *
   * Values are validated as URI path segments, so a `Username` can be interpolated into a request path without further
   * escaping decisions — see [[Username.from]] for what that rejects and why.

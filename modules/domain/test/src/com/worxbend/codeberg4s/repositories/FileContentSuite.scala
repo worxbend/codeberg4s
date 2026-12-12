@@ -46,3 +46,31 @@ final class FileContentSuite extends FunSuite:
     val wrapped = JavaBase64.getMimeEncoder.encodeToString(long.getBytes(StandardCharsets.UTF_8))
     assert(wrapped.contains("\r\n"), wrapped)
     assertEquals(FileContent.Base64(wrapped).text, Some(long))
+
+  test("an invalid character before or after a line break is rejected during decoding"):
+    assertEquals(FileContent.Base64("QU!D\nQUJD").decoded, None)
+    assertEquals(FileContent.Base64("QU\nJD!").decoded, None)
+
+  test("isPaddedBase64 skips CR/LF while enforcing padding placement and canonical trailing bits"):
+    assert(FileContent.isPaddedBase64(""))
+    assert(FileContent.isPaddedBase64("\r\n"))
+    assert(FileContent.isPaddedBase64("Y\r\nQ\n=\r="))
+    assert(FileContent.isPaddedBase64("aGk=\r\n"))
+    assert(!FileContent.isPaddedBase64("QUI"))
+    assert(!FileContent.isPaddedBase64("YR=="))
+    assert(!FileContent.isPaddedBase64("aGl="))
+    assert(!FileContent.isPaddedBase64("AA=A"))
+    assert(!FileContent.isPaddedBase64("AA==\nAAAA"))
+    assert(!FileContent.isPaddedBase64("YQ== "))
+
+  test("standard base64 '+' and '/' characters decode and pass padding validation"):
+    val bytes   = Array[Byte](0xFB.toByte, 0xEF.toByte, 0xBE.toByte, 0xFF.toByte, 0xFF.toByte, 0xFF.toByte)
+    val encoded = JavaBase64.getEncoder.encodeToString(bytes)
+    assertEquals(encoded, "++++////")
+    assert(FileContent.isPaddedBase64(encoded))
+    assert(FileContent.isPaddedBase64("+/+/"))
+    assertEquals(FileContent.Base64(encoded).decoded.map(_.toVector), Some(bytes.toVector))
+    assertEquals(
+      FileContent.Base64("+/+/").decoded.map(_.toVector),
+      Some(JavaBase64.getDecoder.decode("+/+/").toVector),
+    )

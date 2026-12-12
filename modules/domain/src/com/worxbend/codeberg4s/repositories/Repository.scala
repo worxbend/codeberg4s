@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.repositories
 
+import com.worxbend.codeberg4s.repositories.admin.PushMirror
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.users.User
 
@@ -77,4 +78,16 @@ final case class Repository private[codeberg4s] (
     createdAt: Option[Instant],
     updatedAt: Option[Instant],
     archivedAt: Option[Instant],
-)
+):
+
+  /** Renders the fields with any credential-bearing `cloneUrl` or `originalUrl` masked, so logging a repository cannot
+    * leak embedded URL credentials.
+    */
+  override def toString: String =
+    val safeCloneUrl    = PushMirror.redactRemoteAddress(cloneUrl)
+    val safeOriginalUrl = PushMirror.redactRemoteAddress(originalUrl)
+    s"Repository($id,$slug,$fullName,$owner,$description,$htmlUrl,$safeCloneUrl,$sshUrl,$safeOriginalUrl,$website," +
+      s"$defaultBranch,$language,$avatarUrl,$topics,$sizeKb,$starsCount,$forksCount,$watchersCount," +
+      s"$openIssuesCount,$openPullRequestCount,$releaseCount,$isPrivate,$isInternal,$isFork,$isTemplate," +
+      s"$isMirror,$isArchived,$isEmpty,$hasIssues,$hasWiki,$hasPullRequests,$hasProjects,$hasReleases," +
+      s"$hasPackages,$hasActions,$permissions,$parent,$createdAt,$updatedAt,$archivedAt)"

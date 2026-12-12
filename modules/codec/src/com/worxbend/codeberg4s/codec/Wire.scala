@@ -98,6 +98,19 @@ object Wire:
           case Right(built) => Right(Some(built))
           case Left(error)  => invalid(at, field, error)
 
+  private def convertField[A, B](
+      at: JsonPath,
+      field: String,
+      value: A,
+      convert: (A, JsonPath) => Either[DecodeFailure, B],
+  ): Either[DecodeFailure, B] =
+    convert(value, at.field(field))
+
+  private def wrapSome[A](result: Either[DecodeFailure, A]): Either[DecodeFailure, Option[A]] =
+    result match
+      case Right(built)  => Right(Some(built))
+      case Left(failure) => Left(failure)
+
   /** Converts an optional nested DTO, rooting its own failures at the field it was read from.
     *
     * Rule 2 makes a nested model optional too, so `owner`, `milestone` and `repository` all arrive as an `Option[…Dto]`
@@ -119,10 +132,7 @@ object Wire:
   ): Either[DecodeFailure, Option[B]] =
     dto match
       case None        => RightNone
-      case Some(value) =>
-        convert(value, at.field(field)) match
-          case Right(built)  => Right(Some(built))
-          case Left(failure) => Left(failure)
+      case Some(value) => wrapSome(convertField(at, field, value, convert))
 
   /** Converts a nested DTO the domain cannot do without, rooting its own failures at the field it was read from.
     *
@@ -143,7 +153,7 @@ object Wire:
   ): Either[DecodeFailure, B] =
     dto match
       case None        => missing(at, field)
-      case Some(value) => convert(value, at.field(field))
+      case Some(value) => convertField(at, field, value, convert)
 
   /** Converts an optional nested [[WireModel]], deferring `at.field(field)` concatenation to failure paths. */
   private[codeberg4s] def nestedModel[A](
@@ -153,10 +163,7 @@ object Wire:
   ): Either[DecodeFailure, Option[A]] =
     dto match
       case None        => RightNone
-      case Some(value) =>
-        value.toDomainAt(JsonPath.Root) match
-          case Right(built)  => Right(Some(built))
-          case Left(failure) => Left(failure.copy(path = at.field(field).rebase(failure.path)))
+      case Some(value) => wrapSome(rebaseField(at, field)(value.toDomainAt(JsonPath.Root)))
 
   /** Rebases a failure path onto `at.field(field)` without allocating on `Right`. */
   private[codeberg4s] def rebaseField[A](

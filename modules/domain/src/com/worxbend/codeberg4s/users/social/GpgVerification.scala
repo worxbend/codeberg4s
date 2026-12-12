@@ -52,7 +52,7 @@ object ArmoredSignature:
   * Proving possession of a GPG key is two calls, and the second is meaningless without the first:
   *
   *   1. `client.users.keys.verificationToken()` answers a `GpgKeyToken`;
-  *   1. the caller signs [[value]] with the private half of the key, out of band;
+  *   1. the caller signs [[GpgKeyToken.value]] with the private half of the key, out of band;
   *   1. `token.signedWith(keyId, signature)` builds the only [[VerifyGpgKey]] this library can produce;
   *   1. `client.users.keys.verifyGpgKey(command)` sends it.
   *

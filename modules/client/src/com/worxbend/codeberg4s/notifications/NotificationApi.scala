@@ -128,7 +128,7 @@ final class NotificationApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
     * '''`last_read_at` is the cursor that makes this safe to call on a schedule.''' Forgejo marks only the threads
     * updated '''before''' it — "anything updated since this time will not be updated", in the spec's words — so a
     * caller who took the instant at which they last showed the inbox does not mark read a thread that changed while
-    * they were looking. Rendered by [[com.worxbend.codeberg4s.codec.Timestamps.render]] in the RFC 3339 form Go parses;
+    * they were looking. Rendered by [[com.worxbend.codeberg4s.codec.Timestamps]].render in the RFC 3339 form Go parses;
     * a cursor Forgejo cannot parse is a `422` carrying a raw Go parse error (`docs/HAZARDS.md` §4). The instant is
     * '''the caller's''', fixed for every attempt of the call, which is what keeps the retry below honest; see the group
     * note.

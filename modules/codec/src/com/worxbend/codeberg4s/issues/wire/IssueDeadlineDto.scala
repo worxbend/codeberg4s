@@ -21,7 +21,7 @@ final case class IssueDeadlineDto(dueDate: Option[String]):
     * `due_date` required, its response model does not, and an instance that echoes nothing is still telling the caller
     * the request succeeded. No endpoint returns this object inside an array either, so there is no nested path for a
     * failure to be reported at. The `Either` is kept so the DTO composes with
-    * [[com.worxbend.codeberg4s.client.WireDecode]] exactly like every other one.
+    * `com.worxbend.codeberg4s.client.WireDecode` exactly like every other one.
     */
   def toDomain: Either[DecodeFailure, IssueDeadline] =
     Right(IssueDeadline(dueDate = Timestamps.parseOptional(dueDate)))

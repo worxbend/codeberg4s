@@ -11,8 +11,8 @@ import com.worxbend.codeberg4s.repositories.actions.DispatchedWorkflowRun
   *
   * The endpoint answers `204` with an empty body unless the request set `return_run_info`, so this DTO describes only
   * half of the possible outcomes. The other half — no body at all — is handled by the decoder in
-  * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionDecoders]], which is where "empty means the caller
-  * did not ask" is turned into a `None` rather than into a decoding failure.
+  * `com.worxbend.codeberg4s.repositories.actions.RepositoryActionDecoders`, which is where "empty means the caller did
+  * not ask" is turned into a `None` rather than into a decoding failure.
   */
 final case class DispatchedWorkflowRunDto(
     id: Option[Long],
@@ -29,7 +29,7 @@ final case class DispatchedWorkflowRunDto(
     * reasonably retry.
     *
     * An `id` that is not a positive identifier is therefore dropped rather than reported. The `Either` is kept for the
-    * benefit of [[com.worxbend.codeberg4s.client.WireDecode]], which composes readers with conversions of this shape;
+    * benefit of `com.worxbend.codeberg4s.client.WireDecode`, which composes readers with conversions of this shape;
     * there is no `toDomainAt` because nothing embeds this model, so no nested path could ever be reported.
     */
   def toDomain: Either[DecodeFailure, DispatchedWorkflowRun] =

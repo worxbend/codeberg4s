@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.{CreatePushMirror, MigrateRepository, RemoteAuth, TransferRepository}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `MigrateRepoOptions` request model — the body of `POST /repos/migrate`.
   *
@@ -56,36 +59,34 @@ private[codeberg4s] object MigrateRepoOptionsDto:
     * wants copied rather than depending on the instance's defaults.
     */
   def render(command: MigrateRepository): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: MigrateRepository): List[(String, JsonValue)] =
-    List(
-      Some(CloneAddressKey -> JsonValue.Str(command.cloneAddress)),
-      Some("repo_name"     -> JsonValue.Str(command.repoName.value)),
-      Some("private"       -> JsonValue.Bool(command.isPrivate)),
-      Some("mirror"        -> JsonValue.Bool(command.isMirror)),
-      Some("lfs"           -> JsonValue.Bool(command.lfs)),
-      Some("issues"        -> JsonValue.Bool(command.includesIssues)),
-      Some("labels"        -> JsonValue.Bool(command.includesLabels)),
-      Some("milestones"    -> JsonValue.Bool(command.includesMilestones)),
-      Some("pull_requests" -> JsonValue.Bool(command.includesPullRequests)),
-      Some("releases"      -> JsonValue.Bool(command.includesReleases)),
-      Some("wiki"          -> JsonValue.Bool(command.includesWiki)),
-      command.repoOwner.map(owner  => "repo_owner" -> JsonValue.Str(owner.value)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
-      command.service.map(service  => "service" -> JsonValue.Str(service.wireValue)),
-    ).flatten ++ command.auth.fold(List.empty)(authFields) ++ List(
-      command.mirrorInterval.map(duration => "mirror_interval" -> JsonValue.Str(duration)),
-      command.lfsEndpoint.map(endpoint    => "lfs_endpoint" -> JsonValue.Str(endpoint)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(CloneAddressKey -> JsonValue.Str(command.cloneAddress)).discard
+    builder.addOne("repo_name" -> JsonValue.Str(command.repoName.value)).discard
+    builder.addOne("private" -> JsonValue.Bool(command.isPrivate)).discard
+    builder.addOne("mirror" -> JsonValue.Bool(command.isMirror)).discard
+    builder.addOne("lfs" -> JsonValue.Bool(command.lfs)).discard
+    builder.addOne("issues" -> JsonValue.Bool(command.includesIssues)).discard
+    builder.addOne("labels" -> JsonValue.Bool(command.includesLabels)).discard
+    builder.addOne("milestones" -> JsonValue.Bool(command.includesMilestones)).discard
+    builder.addOne("pull_requests" -> JsonValue.Bool(command.includesPullRequests)).discard
+    builder.addOne("releases" -> JsonValue.Bool(command.includesReleases)).discard
+    builder.addOne("wiki" -> JsonValue.Bool(command.includesWiki)).discard
+    WireValues.appendStrOf(builder, "repo_owner", command.repoOwner)(_.value)
+    WireValues.appendStr(builder, "description", command.description)
+    WireValues.appendStrOf(builder, "service", command.service)(_.wireValue)
+    command.auth.foreach(appendAuthFields(builder, _))
+    WireValues.appendStr(builder, "mirror_interval", command.mirrorInterval)
+    WireValues.appendStr(builder, "lfs_endpoint", command.lfsEndpoint)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** The keys one form of authentication becomes: a username and password together, or a token alone. */
-  private def authFields(auth: RemoteAuth): List[(String, JsonValue)] =
+  private def appendAuthFields(builder: VectorBuilder[(String, JsonValue)], auth: RemoteAuth): Unit =
     auth match
       case RemoteAuth.Password(username, password) =>
-        List("auth_username" -> JsonValue.Str(username), AuthPasswordKey -> JsonValue.Str(password.reveal))
+        builder.addOne("auth_username" -> JsonValue.Str(username)).discard
+        builder.addOne(AuthPasswordKey -> JsonValue.Str(password.reveal)).discard
       case RemoteAuth.Token(token)                 =>
-        List(AuthTokenKey -> JsonValue.Str(token.reveal))
+        builder.addOne(AuthTokenKey -> JsonValue.Str(token.reveal)).discard
 
 /** Forgejo's `TransferRepoOption` request model — the body of `POST /repos/{owner}/{repo}/transfer`.
   *
@@ -103,15 +104,11 @@ private[codeberg4s] object TransferRepoOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: TransferRepository): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: TransferRepository): List[(String, JsonValue)] =
-    List(
-      Some(NewOwnerKey -> JsonValue.Str(command.newOwner.value)),
-      Option.when(command.teamIds.nonEmpty)(
-        TeamIdsKey     -> WireValues.identifiers(command.teamIds.map(_.value))
-      ),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NewOwnerKey -> JsonValue.Str(command.newOwner.value)).discard
+    if command.teamIds.nonEmpty then
+      builder.addOne(TeamIdsKey -> WireValues.identifiersOf(command.teamIds)(_.value)).discard
+    Json.render(JsonValue.Obj(builder.result()))
 
 /** Forgejo's `CreatePushMirrorOption` request model — the body of `POST /repos/{owner}/{repo}/push_mirrors`.
   *
@@ -136,15 +133,12 @@ private[codeberg4s] object PushMirrorOptionDto:
     * by the request builder and is never logged, never stored and never put in a failure.
     */
   def render(command: CreatePushMirror): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreatePushMirror): List[(String, JsonValue)] =
-    List(
-      Some(RemoteAddressKey -> JsonValue.Str(command.remoteAddress)),
-      Some("sync_on_commit" -> JsonValue.Bool(command.syncOnCommit)),
-      Some("use_ssh"        -> JsonValue.Bool(command.useSsh)),
-      command.remoteUsername.map(user     => "remote_username" -> JsonValue.Str(user)),
-      command.remoteCredential.map(secret => RemotePasswordKey -> JsonValue.Str(secret.reveal)),
-      command.interval.map(duration       => "interval" -> JsonValue.Str(duration)),
-      command.branchFilter.map(glob       => "branch_filter" -> JsonValue.Str(glob)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(RemoteAddressKey -> JsonValue.Str(command.remoteAddress)).discard
+    builder.addOne("sync_on_commit" -> JsonValue.Bool(command.syncOnCommit)).discard
+    builder.addOne("use_ssh" -> JsonValue.Bool(command.useSsh)).discard
+    WireValues.appendStr(builder, "remote_username", command.remoteUsername)
+    WireValues.appendStrOf(builder, RemotePasswordKey, command.remoteCredential)(_.reveal)
+    WireValues.appendStr(builder, "interval", command.interval)
+    WireValues.appendStr(builder, "branch_filter", command.branchFilter)
+    Json.render(JsonValue.Obj(builder.result()))

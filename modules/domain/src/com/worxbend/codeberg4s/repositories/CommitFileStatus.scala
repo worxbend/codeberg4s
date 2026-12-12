@@ -33,6 +33,9 @@ enum CommitFileStatus(val wireName: String) extends WireVocabulary:
 
 object CommitFileStatus:
 
+  private val parseWire: String => Option[CommitFileStatus] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for anything unrecognised rather than failing, for the same reason
@@ -40,4 +43,4 @@ object CommitFileStatus:
     * caller the whole commit. Matching is case-insensitive because nothing guarantees the casing but observation.
     */
   def parse(value: String): Option[CommitFileStatus] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

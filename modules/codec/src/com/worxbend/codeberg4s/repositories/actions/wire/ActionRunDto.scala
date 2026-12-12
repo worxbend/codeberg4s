@@ -72,7 +72,7 @@ final case class ActionRunDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ActionRun] =
     for
       identifier <- Wire.validated(at, "id", id)(RunId.from)
-      author     <- Wire.nested(at, "trigger_user", triggerUser)(_.toDomainAt(_))
+      author     <- Wire.nestedModel(at, "trigger_user", triggerUser)
     yield ActionRun(
       id                = identifier,
       indexInRepo       = indexInRepo,

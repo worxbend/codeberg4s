@@ -9,9 +9,9 @@ package com.worxbend.codeberg4s.users.account
   *
   * Forgejo returns `""` rather than `null` for unset text — `golden/user/user-single.json` shows `location`, `website`,
   * `description` and `language` all as empty strings on a real account — and
-  * [[com.worxbend.codeberg4s.codec.JsonFields.text]] folds that spelling into absence, so an unset field arrives here
-  * as `None` whichever way the instance spelled it. The four booleans take the reading [[Email]] documents: an absent
-  * flag is `false`, because that is the value every caller would have supplied themselves.
+  * `com.worxbend.codeberg4s.codec.JsonFields.text` folds that spelling into absence, so an unset field arrives here as
+  * `None` whichever way the instance spelled it. The four booleans take the reading [[Email]] documents: an absent flag
+  * is `false`, because that is the value every caller would have supplied themselves.
   *
   * ==`theme` and `diffViewStyle` stay strings==
   *

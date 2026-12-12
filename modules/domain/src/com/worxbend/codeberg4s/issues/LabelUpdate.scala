@@ -13,7 +13,7 @@ import java.time.Instant
   * `POST` '''adds''' these labels to whatever the issue already has. `PUT` '''replaces''' the whole set with these, so
   * an empty vector under `PUT` clears the issue. That difference is not visible in this type, because it is not in the
   * body — it is the method, and it is stated on the two methods that send it. It also decides whether either call may
-  * be repeated after a transport failure; see [[com.worxbend.codeberg4s.issues.IssueLabelApi]].
+  * be repeated after a transport failure; see `com.worxbend.codeberg4s.issues.IssueLabelApi`.
   *
   * @param labels
   *   the labels, each named by id or by name; see [[LabelRef]] for why both are offered and why the id is better

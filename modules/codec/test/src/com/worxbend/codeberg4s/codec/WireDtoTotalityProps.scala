@@ -3,6 +3,9 @@ package com.worxbend.codeberg4s.codec
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.*
+import com.worxbend.codeberg4s.miscellaneous.wire.*
+import com.worxbend.codeberg4s.notifications.wire.*
+import com.worxbend.codeberg4s.organizations.wire.*
 import com.worxbend.codeberg4s.pulls.wire.*
 import com.worxbend.codeberg4s.quota.wire.*
 import com.worxbend.codeberg4s.repositories.access.wire.*
@@ -11,12 +14,15 @@ import com.worxbend.codeberg4s.repositories.admin.wire.*
 import com.worxbend.codeberg4s.repositories.gitdata.wire.*
 import com.worxbend.codeberg4s.repositories.hooks.wire.*
 import com.worxbend.codeberg4s.repositories.wire.*
+import com.worxbend.codeberg4s.users.account.wire.*
+import com.worxbend.codeberg4s.users.social.wire.*
+import com.worxbend.codeberg4s.users.wire.*
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
 import org.scalacheck.Prop.forAll
 
-/** Totality properties for `repositories`, `issues`, `pulls`, and `quota` wire DTOs.
+/** Totality properties for wire DTOs across all domain groups.
   *
   * Every response DTO in these groups must convert arbitrary malformed bodies, truncated payloads, and objects with
   * unexpected field kinds into either a domain value or a bounded [[DecodeFailure]] rooted at `$`, never throwing an
@@ -60,6 +66,29 @@ final class WireDtoTotalityProps extends PropertyBase:
     "is_locked",
     "private",
     "active",
+    "email",
+    "client_id",
+    "key",
+    "fingerprint",
+    "block_id",
+    "unread",
+    "subject",
+    "version",
+    "software",
+    "protocols",
+    "services",
+    "inbound",
+    "outbound",
+    "usage",
+    "max_response_items",
+    "default_paging_num",
+    "allowed_reactions",
+    "allowed_types",
+    "source",
+    "permission",
+    "units",
+    "timestamp",
+    "duration",
   )
 
   private val hostileObject: Gen[String] =
@@ -188,4 +217,43 @@ final class WireDtoTotalityProps extends PropertyBase:
         WireModel.all(JsonPath.Root, dtos)
       ) &&
       checkWith[Vector[RepositoryDto]](raw, "Vector[RepositoryDto]")(dtos => WireModel.all(JsonPath.Root, dtos))
+    }
+
+  property("user, account, and social DTOs are total over arbitrary and field-hostile JSON bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[UserDto](raw, "UserDto") &&
+      checkModel[PublicKeyDto](raw, "PublicKeyDto") &&
+      checkModel[EmailDto](raw, "EmailDto") &&
+      checkModel[OAuth2ApplicationDto](raw, "OAuth2ApplicationDto") &&
+      checkWith[UserSettingsDto](raw, "UserSettingsDto")(_.toDomain) &&
+      checkModel[AccessTokenDto](raw, "AccessTokenDto") &&
+      checkModel[BlockedUserDto](raw, "BlockedUserDto") &&
+      checkModel[GpgKeyEmailDto](raw, "GpgKeyEmailDto") &&
+      checkModel[GpgKeyDto](raw, "GpgKeyDto") &&
+      checkModel[HeatmapEntryDto](raw, "HeatmapEntryDto") &&
+      checkModel[StopWatchDto](raw, "StopWatchDto")
+    }
+
+  property("organization, notification, and miscellaneous DTOs are total over arbitrary bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[OrganizationDto](raw, "OrganizationDto") &&
+      checkWith[OrganizationPermissionsDto](raw, "OrganizationPermissionsDto")(_.toDomain) &&
+      checkModel[TeamDto](raw, "TeamDto") &&
+      checkModel[NotificationCountDto](raw, "NotificationCountDto") &&
+      checkModel[NotificationSubjectDto](raw, "NotificationSubjectDto") &&
+      checkModel[NotificationThreadDto](raw, "NotificationThreadDto") &&
+      checkModel[GitignoreTemplateDto](raw, "GitignoreTemplateDto") &&
+      checkModel[LicenseTemplateDto](raw, "LicenseTemplateDto") &&
+      checkModel[LicenseTemplateSummaryDto](raw, "LicenseTemplateSummaryDto") &&
+      checkModel[NodeInfoDto](raw, "NodeInfoDto") &&
+      checkModel[NodeInfoSoftwareDto](raw, "NodeInfoSoftwareDto") &&
+      checkTotal[NodeInfoServicesDto](raw, "NodeInfoServicesDto")(_.toDomainValue) &&
+      checkTotal[NodeInfoUsageDto](raw, "NodeInfoUsageDto")(_.toDomainValue) &&
+      checkTotal[NodeInfoUsersDto](raw, "NodeInfoUsersDto")(_.toDomainValue) &&
+      checkModel[ServerApiSettingsDto](raw, "ServerApiSettingsDto") &&
+      checkWith[ServerAttachmentSettingsDto](raw, "ServerAttachmentSettingsDto")(_.toDomain) &&
+      checkWith[ServerRepositorySettingsDto](raw, "ServerRepositorySettingsDto")(_.toDomain) &&
+      checkWith[ServerUiSettingsDto](raw, "ServerUiSettingsDto")(_.toDomain) &&
+      checkModel[TemplateLabelDto](raw, "TemplateLabelDto") &&
+      checkWith[Vector[String]](raw, "TemplateNamesDto")(TemplateNamesDto.toDomainAll(JsonPath.Root, _))
     }

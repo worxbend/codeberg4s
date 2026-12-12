@@ -30,21 +30,25 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
 
   private def scrub(value: String, matches: Vector[String], emitUntil: Int): String =
     val limit = DiagnosticText.prefixLength(value, emitUntil)
-    if matches.isEmpty || limit <= 0 || !DiagnosticRedaction.containsAny(value, matches) then
-      DiagnosticText.prefix(value, limit)
+    if matches.isEmpty || limit <= 0 then DiagnosticText.prefix(value, limit)
     else
-      val result                                                = JStringBuilder(limit)
-      @tailrec def append(index: Int, withheldUntil: Int): Unit =
-        if index < limit then
-          val matchedUntil = DiagnosticRedaction.maxMatchEnd(value, matches, index)
-          if matchedUntil > index && index >= withheldUntil then result.append(Redaction.Mask).discard
-          val nextBoundary = math.max(withheldUntil, matchedUntil)
-          if index >= nextBoundary then result.append(value.charAt(index)).discard
-          append(index + 1, nextBoundary)
-      append(0, 0)
-      val sanitized                                             = result.toString
-      // A short credential can coincide with the mask, or be recreated where a mask meets ordinary text.
-      if DiagnosticRedaction.containsAny(sanitized, matches) then "" else sanitized
+      val firstMatch = DiagnosticRedaction.nextMatchStart(value, matches, 0, limit)
+      if firstMatch < 0 then DiagnosticText.prefix(value, limit)
+      else
+        val result                                           = JStringBuilder(limit)
+        @tailrec def append(pos: Int, matchStart: Int): Unit =
+          if matchStart < 0 then
+            if pos < limit then result.append(value, pos, limit).discard
+          else
+            if matchStart > pos then result.append(value, pos, matchStart).discard
+            result.append(Redaction.Mask).discard
+            val spanEnd = DiagnosticRedaction.expandMatchSpan(value, matches, matchStart, limit)
+            if spanEnd < limit then
+              append(spanEnd, DiagnosticRedaction.nextMatchStart(value, matches, spanEnd, limit))
+        append(0, firstMatch)
+        val sanitized                                        = result.toString
+        // A short credential can coincide with the mask, or be recreated where a mask meets ordinary text.
+        if DiagnosticRedaction.containsAny(sanitized, matches) then "" else sanitized
 
   /** Scrubs the complete value before clipping, so a boundary cannot expose a credential prefix. */
   def prefix(value: String, maxChars: Int): String = DiagnosticText.prefix(text(value), maxChars)
@@ -91,6 +95,24 @@ private[codeberg4s] object DiagnosticRedaction:
       secrets,
       (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
+
+  private def nextMatchStart(value: String, matches: Vector[String], from: Int, limit: Int): Int =
+    @tailrec def loop(matchIndex: Int, earliest: Int): Int =
+      if matchIndex >= matches.size || (earliest >= 0 && earliest <= from) then earliest
+      else
+        val secret       = matches(matchIndex)
+        val found        = if secret.isEmpty then -1 else value.indexOf(secret, from)
+        val nextEarliest =
+          if found >= 0 && found < limit && (earliest < 0 || found < earliest) then found
+          else earliest
+        loop(matchIndex + 1, nextEarliest)
+    loop(0, -1)
+
+  private def expandMatchSpan(value: String, matches: Vector[String], start: Int, limit: Int): Int =
+    @tailrec def loop(cursor: Int, end: Int): Int =
+      if cursor >= end || end >= limit then end
+      else loop(cursor + 1, math.max(end, maxMatchEnd(value, matches, cursor)))
+    loop(start + 1, maxMatchEnd(value, matches, start))
 
   private def maxMatchEnd(value: String, matches: Vector[String], index: Int): Int =
     @tailrec def loop(matchIndex: Int, end: Int): Int =

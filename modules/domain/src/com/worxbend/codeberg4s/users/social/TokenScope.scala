@@ -52,13 +52,16 @@ object TokenCategory:
 
   private val CachedValues: Array[TokenCategory] = values
 
+  private val parseWire: String => Option[TokenCategory] =
+    WireVocabulary.closedParser(CachedValues)(_.wireValue)
+
   /** Parses the part after the colon, or `None` for a category this release does not know.
     *
     * Matching trims and ignores ASCII case only, because nothing but the spec's example guarantees the casing; a
     * non-ASCII lookalike such as the Kelvin sign is never folded onto a category.
     */
   def parse(value: String): Option[TokenCategory] =
-    WireVocabulary.parseBy(CachedValues, value)(_.wireValue)
+    parseWire(value)
 
   /** Matches an already trimmed, lower-cased category against [[TokenCategory.wireValue]] exactly. */
   private[social] def fromWire(normalized: String): Option[TokenCategory] =
@@ -84,16 +87,16 @@ object TokenCategory:
   * and can do nothing, and the first sign of the mistake is a `403` from an unrelated call days later. Making the
   * vocabulary a type moves that failure to the line that wrote the typo.
   *
-  * [[Other]] is the escape hatch, and it is deliberately awkward to reach: [[TokenScope.parse]] produces it when
-  * '''reading''' a token whose scope this release does not know, so a listing never fails on a Forgejo release that
-  * added one. A caller who genuinely needs to send an unmodelled scope can construct it, and by naming `Other` they say
-  * out loud that nothing checked the spelling.
+  * [[TokenScope.Other]] is the escape hatch, and it is deliberately awkward to reach: [[TokenScope.parse]] produces it
+  * when '''reading''' a token whose scope this release does not know, so a listing never fails on a Forgejo release
+  * that added one. A caller who genuinely needs to send an unmodelled scope can construct it, and by naming `Other`
+  * they say out loud that nothing checked the spelling.
   *
   * ==`all` is not the union of the others==
   *
-  * [[All]] is its own scope string and grants everything the account can do. It is not equivalent to sending every
-  * [[Read]] and [[Write]] this type can spell, because the set this type can spell is only what the spec's example
-  * named.
+  * [[TokenScope.All]] is its own scope string and grants everything the account can do. It is not equivalent to sending
+  * every [[TokenScope.Read]] and [[TokenScope.Write]] this type can spell, because the set this type can spell is only
+  * what the spec's example named.
   */
 enum TokenScope:
 

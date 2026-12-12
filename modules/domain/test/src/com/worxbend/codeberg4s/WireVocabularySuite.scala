@@ -77,3 +77,23 @@ final class WireVocabularySuite extends FunSuite:
     assertEquals(parse("pullrequest"), "PullRequest")
     assertEquals(parse("  Custom_Type "), "other:Custom_Type")
     assertEquals(parse("iss\u0075\u212A"), "other:iss\u0075\u212A")
+
+  test("closedParser caches spellings, trims, folds ASCII case only, and rejects unknown values"):
+    val parse = WireVocabulary.closedParser(MergeStyle.values)(_.wireValue)
+    assertEquals(parse("  Rebase-MERGE "), Some(MergeStyle.RebaseMerge))
+    assertEquals(parse("fast-forward"), None)
+    assertEquals(parse("merg\u212A"), None)
+    MergeStyle.values.foreach(style => assertEquals(parse(style.wireValue), Some(style)))
+
+  test("closedVocabularyParser round-trips WireVocabulary values without cloning on lookup"):
+    val parse = WireVocabulary.closedVocabularyParser(ContentKind.values)
+    assertEquals(parse("  DIR "), Some(ContentKind.Directory))
+    assertEquals(parse("symlin\u212A"), None)
+    assertEquals(parse("fifo"), None)
+
+  test("isAsciiHexDigit accepts ASCII hex digits only"):
+    ('0' to '9').foreach(c => assert(WireVocabulary.isAsciiHexDigit(c), s"expected $c to be hex"))
+    ('a' to 'f').foreach(c => assert(WireVocabulary.isAsciiHexDigit(c), s"expected $c to be hex"))
+    ('A' to 'F').foreach(c => assert(WireVocabulary.isAsciiHexDigit(c), s"expected $c to be hex"))
+    Vector('/', ':', '@', 'G', '`', 'g', '\u0663', '\u0969').foreach: c =>
+      assert(!WireVocabulary.isAsciiHexDigit(c), s"expected $c not to be hex")

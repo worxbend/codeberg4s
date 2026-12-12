@@ -10,8 +10,9 @@ import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
   *
   * A ref name contains `/` by construction, which is exactly the trap
   * [[com.worxbend.codeberg4s.repositories.BranchName]] documents: percent-encoding `refs/heads/main` into one path
-  * segment produces `refs%2Fheads%2Fmain` and a `404`, because Forgejo matches the route with a wildcard. [[segments]]
-  * is what the request builder appends, one segment at a time, so the slashes reach the wire as real separators.
+  * segment produces `refs%2Fheads%2Fmain` and a `404`, because Forgejo matches the route with a wildcard.
+  * [[RefName.segments]] is what the request builder appends, one segment at a time, so the slashes reach the wire as
+  * real separators.
   *
   * Validation is therefore a security boundary rather than a formality — see [[com.worxbend.codeberg4s.PathSegment]]. A
   * `..` segment survives percent-encoding untouched and would let a caller climb out of the route it was meant for, so

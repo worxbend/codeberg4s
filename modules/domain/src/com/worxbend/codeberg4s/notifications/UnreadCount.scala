@@ -8,8 +8,8 @@ import com.worxbend.codeberg4s.ValidationError
   * operation `notifyNewAvailable` and summarises it as "Check if unread notifications exist", but the body is
   * `NotificationCount`, whose single key is a count. A caller that reads the summary and expects a Boolean gets a
   * number; a caller that reads the schema and expects a number gets one. This type takes the schema's side and says so
-  * in its name, and [[hasUnread]] serves the other reading without anybody having to compare against zero at a call
-  * site.
+  * in its name, and [[UnreadCount.hasUnread]] serves the other reading without anybody having to compare against zero
+  * at a call site.
   *
   * ==Evidence==
   *

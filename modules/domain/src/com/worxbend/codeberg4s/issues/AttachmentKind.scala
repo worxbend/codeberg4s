@@ -45,8 +45,8 @@ object AttachmentKind:
     *
     * '''Total, and deliberately so.''' An unrecognised value becomes [[AttachmentKind.Other]] rather than a decoding
     * failure, for the reason the type note gives. That is why this returns a kind and not an `Either`. The word `Other`
-    * carries is the trimmed original in its own case, not the lower-cased copy the match was made on, so [[wireValue]]
-    * renders back what arrived; a blank value is `Other("")`, as on
+    * carries is the trimmed original in its own case, not the lower-cased copy the match was made on, so
+    * [[AttachmentKind.wireValue]] renders back what arrived; a blank value is `Other("")`, as on
     * [[com.worxbend.codeberg4s.notifications.NotificationSubjectType.from]].
     */
   def from(value: String): AttachmentKind =

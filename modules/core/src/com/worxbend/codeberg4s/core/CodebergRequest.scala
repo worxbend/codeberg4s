@@ -41,7 +41,15 @@ final case class CodebergRequest(
     query: List[(String, String)],
     headers: List[(String, String)],
     body: Option[RequestBody],
-)
+):
+
+  /** Masks sensitive query parameter values and sensitive header values so credentials never reach diagnostic strings
+    * through `toString`.
+    */
+  override def toString: String =
+    val safeQuery   = Redaction.queryParameters(query)
+    val safeHeaders = Redaction.headers(headers)
+    s"CodebergRequest($operation,$method,$path,$safeQuery,$safeHeaders,$body)"
 
 /** The handful of request shapes every endpoint in the library is built from.
   *

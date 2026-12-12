@@ -131,10 +131,16 @@ names an account. Do not assume the second family is anonymous — see
 | `client.users.keys` | `users.social.UserKeyApi` | 10 | SSH keys, GPG keys, and the handshake that proves a GPG key |
 | `client.users.tokens` | `users.social.UserTokenApi` | 3 | personal access tokens: listing, minting, revoking |
 
-`client.users.tokens.create` is the only operation in the library whose success
-carries a working credential. It is returned once, as an `ApiToken`, which
-renders as `***` everywhere. See
-[Authentication](../guides/02-authentication.md).
+Three endpoint families in the library return a working credential on success:
+`UserTokenApi.create` (`client.users.tokens.create`) returns a one-time
+`ApiToken` inside `CreatedAccessToken`; `UserApplicationApi.create` and
+`.update` (`client.users.applications`) return an `OAuth2Application` carrying
+an optional one-time `ClientSecret`; and `registerRunner` on
+`RepositoryActionConfigApi`, `OrganizationActionApi`, and `UserActionApi`
+(`client.repos.actions.config`, `client.organizations.actions`,
+`client.users.actions`) returns a `RegisteredRunner` carrying a one-time
+`RunnerRegistrationToken`. Each credential type renders as `***` everywhere.
+See [Authentication](../guides/02-authentication.md).
 
 ---
 

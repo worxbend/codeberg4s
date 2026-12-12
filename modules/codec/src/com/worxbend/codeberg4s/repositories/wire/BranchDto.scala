@@ -57,7 +57,7 @@ final case class BranchDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, Branch] =
     for
       branchName <- Wire.validated(at, "name", name)(BranchName.from)
-      tip        <- Wire.requiredNested(at, "commit", commit)(_.toDomainAt(_))
+      tip        <- Wire.requiredNestedModel(at, "commit", commit)
     yield Branch(
       name                          = branchName,
       commit                        = tip,

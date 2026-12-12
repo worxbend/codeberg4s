@@ -1,7 +1,12 @@
 package com.worxbend.codeberg4s.repositories
 
+import com.worxbend.codeberg4s.Base64Validation
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
 import scala.util.Try
 
+import java.lang.StringBuilder as JStringBuilder
 import java.nio.charset.StandardCharsets
 import java.util.Base64 as JavaBase64
 
@@ -9,8 +14,8 @@ import java.util.Base64 as JavaBase64
   *
   * Forgejo has only ever been observed sending `base64` — `golden/repository/contents-file.json` is a base64 payload —
   * but the field exists on the wire, so an instance sending something else is a possibility the type has to survive.
-  * [[Opaque]] is that survival: the payload is preserved verbatim and [[decoded]] answers `None`, rather than the
-  * library guessing an encoding and handing back rubbish.
+  * [[FileContent.Opaque]] is that survival: the payload is preserved verbatim and [[decoded]] answers `None`, rather
+  * than the library guessing an encoding and handing back rubbish.
   *
   * The bytes are held encoded rather than decoded on the way in, because decoding a 10 MB blob that the caller only
   * wanted the size of is work nobody asked for. [[decoded]] and [[text]] are methods, not fields, for the same reason.
@@ -58,34 +63,39 @@ object FileContent:
     * `"not base64 at all!!"` would become the bytes of its alphabet characters instead of `None`.
     */
   private def decodeBase64(payload: String): Option[Array[Byte]] =
-    if payload.forall(isAllowedBase64) then
-      val compact = if payload.exists(isLineBreak) then payload.filterNot(isLineBreak) else payload
-      Try(JavaBase64.getDecoder.decode(compact)).toOption
-    else None
+    @tailrec def scanClean(at: Int): Option[Array[Byte]] =
+      if at >= payload.length then decodeCompact(payload)
+      else
+        val ch = payload.charAt(at)
+        if Base64Validation.isLineBreak(ch) then
+          val builder = JStringBuilder(payload.length - 1)
+          builder.append(payload, 0, at).discard
+          scanCompacting(at + 1, builder)
+        else if isAllowedNonBreak(ch) then scanClean(at + 1)
+        else None
 
-  /** What Go's `base64.StdEncoding`, which Forgejo decodes `content_base64` with, accepts: a payload `decoded` reads,
-    * whose length without line breaks is a multiple of four. Go requires the `=` padding that `java.util.Base64` treats
-    * as optional, so `"QUI"` decodes here and is refused by the server.
+    @tailrec def scanCompacting(at: Int, builder: JStringBuilder): Option[Array[Byte]] =
+      if at >= payload.length then decodeCompact(builder.toString)
+      else
+        val ch = payload.charAt(at)
+        if Base64Validation.isLineBreak(ch) then scanCompacting(at + 1, builder)
+        else if isAllowedNonBreak(ch) then
+          builder.append(ch).discard
+          scanCompacting(at + 1, builder)
+        else None
+
+    scanClean(0)
+
+  private def decodeCompact(compact: String): Option[Array[Byte]] =
+    Try(JavaBase64.getDecoder.decode(compact)).toOption
+
+  /** What Go's `base64.StdEncoding`, which Forgejo decodes `content_base64` with, accepts: padded standard base64 whose
+    * length without line breaks is a multiple of four and whose trailing unused bits are zero.
     */
   private[repositories] def isPaddedBase64(payload: String): Boolean =
-    payload.count(!isLineBreak(_)) % 4 match
-      case 0 => decodeBase64(payload).isDefined
-      case _ => false
+    Base64Validation.isPaddedWithLineBreaks(payload)
 
-  private def isAllowedBase64(character: Char): Boolean =
+  private def isAllowedNonBreak(character: Char): Boolean =
     character match
-      case '\r' | '\n' | '=' => true
-      case _ => isStandardAlphabet(character)
-
-  private def isLineBreak(character: Char): Boolean =
-    character match
-      case '\r' | '\n' => true
-      case _ => false
-
-  private def isStandardAlphabet(character: Char): Boolean =
-    character match
-      case '+' | '/' => true
-      case _ =>
-        (character >= 'A' && character <= 'Z') ||
-        (character >= 'a' && character <= 'z') ||
-        (character >= '0' && character <= '9')
+      case '=' => true
+      case _   => Base64Validation.alphabetValue(character) >= 0

@@ -453,6 +453,34 @@ final class RetryEngineSuite extends FunSuite:
       fallback,
     )
 
+  test("runWithOperation evaluates operation thunk only when building RetriesExhausted for context-free errors"):
+    val timer        = FakeTimer(0L)
+    val count        = java.util.concurrent.atomic.AtomicInteger(0)
+    def op(): String =
+      count.incrementAndGet().discard
+      "issues.list"
+
+    val ok = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+      .runWithOperation(op, HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome.succeeded("ok"))
+      )
+    assertEquals(ok, Right("ok"))
+    assertEquals(count.get(), 0)
+
+    val singleFail = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+      .runWithOperation(op, HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome.failed(CodebergError.Validation("owner", "blank")))
+      )
+    assert(singleFail.isLeft)
+    assertEquals(count.get(), 0)
+
+    val exhausted = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+      .runWithOperation(op, HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome.failed(apiFailure(503)))
+      )
+    assert(exhausted.isLeft)
+    assertEquals(count.get(), 1)
+
   private def engine(policy: RetryPolicy, timer: FakeTimer, jitter: JitterSource): RetryEngine[Exec.Result] =
     new RetryEngine[Exec.Result](policy, timer)(using Exec.eitherExec)(using jitter)
 

@@ -6,10 +6,10 @@ import com.worxbend.codeberg4s.WireVocabulary
   *
   * Forgejo's `CommitStatusState`, whose own description names six values: `pending`, `success`, `error`, `failure`,
   * `warning` and `skipped`. The spec types the field as a bare string with no enum, so the list comes from that
-  * description rather than from a machine-readable constraint — [[parse]] is lenient for that reason.
+  * description rather than from a machine-readable constraint — [[CommitStatusState.parse]] is lenient for that reason.
   *
-  * The distinction between [[Error]] and [[Failure]] is the one that matters when acting on a status: a failure is the
-  * check saying no, an error is the check itself breaking.
+  * The distinction between [[CommitStatusState.Error]] and [[CommitStatusState.Failure]] is the one that matters when
+  * acting on a status: a failure is the check saying no, an error is the check itself breaking.
   */
 enum CommitStatusState(val wireName: String) extends WireVocabulary:
 
@@ -33,6 +33,9 @@ enum CommitStatusState(val wireName: String) extends WireVocabulary:
 
 object CommitStatusState:
 
+  private val parseWire: String => Option[CommitStatusState] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's spelling of a status state.
     *
     * Answers `None` for anything unrecognised. The wire field is an unconstrained string, so a future Forgejo — or a
@@ -40,4 +43,4 @@ object CommitStatusState:
     * status word must not cost the caller the rest of the listing.
     */
   def parse(value: String): Option[CommitStatusState] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

@@ -21,9 +21,12 @@ enum ObjectFormat:
 
 object ObjectFormat:
 
+  private val parseWire: String => Option[ObjectFormat] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[ObjectFormat] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (format: ObjectFormat)
 
@@ -54,9 +57,12 @@ enum TrustModel:
 
 object TrustModel:
 
+  private val parseWire: String => Option[TrustModel] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[TrustModel] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (model: TrustModel)
 
@@ -110,9 +116,12 @@ enum MigrationService:
 
 object MigrationService:
 
+  private val parseWire: String => Option[MigrationService] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's lowercase spelling, case-insensitively and trimming. Answers `None` for anything else. */
   def parse(value: String): Option[MigrationService] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (service: MigrationService)
 

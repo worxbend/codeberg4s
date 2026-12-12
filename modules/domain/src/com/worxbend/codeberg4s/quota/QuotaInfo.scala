@@ -87,7 +87,7 @@ final case class QuotaRule private[codeberg4s] (name: Option[String], limit: Opt
   * integers, and none of them carries information a caller could act on — an absent `used.size.assets` and an absent
   * `used.size.assets.artifacts` mean the same thing. So the whole tree is projected into these seven leaves, which is
   * the one place in this model that does not mirror the wire shape one for one;
-  * [[com.worxbend.codeberg4s.quota.wire.QuotaInfoDto]] performs the flattening.
+  * `com.worxbend.codeberg4s.quota.wire.QuotaInfoDto` performs the flattening.
   *
   * Every field is an `Option` because `docs/HAZARDS.md` §1 measured that the spec declares nothing required, and
   * because the distinction matters here more than usual: `Some(0)` is "this instance measured nothing under this

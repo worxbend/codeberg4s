@@ -17,13 +17,15 @@ import com.worxbend.codeberg4s.WireVocabulary
   * closed and a third answer means the model is wrong. This enum is the opposite situation and gets the opposite
   * treatment: the set is not enumerated anywhere machine-readable, no live capture exists to check it against, and
   * Forgejo is free to add a subject type in any release. Failing a whole page of notifications over one unrecognised
-  * discriminator would be a worse answer than handing the caller the raw string, so [[Other]] carries it verbatim.
+  * discriminator would be a worse answer than handing the caller the raw string, so [[NotificationSubjectType.Other]]
+  * carries it verbatim.
   *
   * ==Evidence==
   *
   * Spec-derived and '''unverified'''. `golden/notification/list-synthetic.json` is hand-authored, and the only two
   * values it contains — `"Issue"` and `"Pull"` — were written by the same hand that wrote this enum. Treat the exact
-  * capitalisation as the least certain thing here; [[from]] is case-insensitive for that reason.
+  * capitalisation as the least certain thing here; [[NotificationSubjectType.from]] is case-insensitive for that
+  * reason.
   */
 enum NotificationSubjectType:
 
@@ -46,7 +48,7 @@ enum NotificationSubjectType:
     */
   case Other(raw: String)
 
-  /** The value as it appears in the `subject.type` field, round-tripping [[Other]] unchanged. */
+  /** The value as it appears in the `subject.type` field, round-tripping [[NotificationSubjectType.Other]] unchanged. */
   def wireValue: String =
     this match
       case Issue      => "Issue"

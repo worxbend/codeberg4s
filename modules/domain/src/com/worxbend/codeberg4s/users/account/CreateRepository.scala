@@ -57,9 +57,11 @@ import com.worxbend.codeberg4s.repositories.admin.{ObjectFormat, TrustModel}
   * @param issueLabels
   *   the label set to install
   * @param objectFormat
-  *   the Git object hash, absent to take the instance's default; see [[ObjectFormat]]
+  *   the Git object hash, absent to take the instance's default; see
+  *   [[com.worxbend.codeberg4s.repositories.admin.ObjectFormat]]
   * @param trustModel
-  *   the signature trust model, absent to take the instance's default; see [[TrustModel]]
+  *   the signature trust model, absent to take the instance's default; see
+  *   [[com.worxbend.codeberg4s.repositories.admin.TrustModel]]
   */
 final case class CreateRepository(
     name: RepoName,

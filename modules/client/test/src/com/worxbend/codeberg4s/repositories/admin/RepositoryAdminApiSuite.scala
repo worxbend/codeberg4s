@@ -642,7 +642,278 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt.deleteAvatar(Handle, Name).map: outcome =>
         assertEquals(operationOf(outcome), RepositoryAdminApi.DeleteAvatarOperation)
 
+  test("admin, contents, and mirrors attempt mirrors forward remaining operations and match Future rail failures"):
+    val createRepo = CreateRepository.named(Name).initialised
+    val transfer   = TransferRepository.to(Handle)
+    val branchCmd  = CreateBranch.named(Branch).startingAt("main")
+    val renameCmd  = RenameBranch(orFail(BranchName.from("v1")))
+    val avatar     = orFail(AvatarImage.ofBase64("aGk="))
+    val batch      = ChangeFiles.of(FileOperation.Create(orFail(ContentPath.from("a.txt")), FileBytes.ofText("a")))
+    val mirrorCmd  = CreatePushMirror.to("https://example.test/a.git").overSsh
+
+    for
+      _ <- checkAttempt(
+             201,
+             RepositoryAdminApiSuite.RepositoryBody,
+             "POST",
+             s"$Root/user/repos",
+             RepositoryAdminApi.CreateOperation
+           )(
+             _.create(createRepo)
+           )(_.attempt.create(createRepo))(r => assertEquals(r.slug.name, Name))
+      _ <- checkAttempt(
+             202,
+             RepositoryAdminApiSuite.RepositoryBody,
+             "POST",
+             s"$Endpoint/transfer",
+             RepositoryAdminApi.TransferOperation
+           )(
+             _.transfer(Handle, Name, transfer)
+           )(_.attempt.transfer(Handle, Name, transfer))(r => assertEquals(r.slug.name, Name))
+      _ <- checkAttempt(
+             202,
+             RepositoryAdminApiSuite.RepositoryBody,
+             "POST",
+             s"$Endpoint/transfer/accept",
+             RepositoryAdminApi.AcceptTransferOperation
+           )(
+             _.acceptTransfer(Handle, Name)
+           )(_.attempt.acceptTransfer(Handle, Name))(r => assertEquals(r.slug.name, Name))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.RepositoryBody,
+             "POST",
+             s"$Endpoint/transfer/reject",
+             RepositoryAdminApi.RejectTransferOperation
+           )(
+             _.rejectTransfer(Handle, Name)
+           )(_.attempt.rejectTransfer(Handle, Name))(r => assertEquals(r.slug.name, Name))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.RepositoryBody,
+             "POST",
+             s"$Endpoint/convert",
+             RepositoryAdminApi.ConvertOperation
+           )(
+             _.convert(Handle, Name)
+           )(_.attempt.convert(Handle, Name))(r => assertEquals(r.slug.name, Name))
+      _ <- checkAttempt(
+             201,
+             RepositoryAdminApiSuite.BranchBody,
+             "POST",
+             s"$Endpoint/branches",
+             RepositoryAdminApi.CreateBranchOperation
+           )(
+             _.createBranch(Handle, Name, branchCmd)
+           )(_.attempt.createBranch(Handle, Name, branchCmd))(b => assertEquals(b.name, Branch))
+      _ <- checkAttempt(204, "", "PATCH", s"$Endpoint/branches/release/v1", RepositoryAdminApi.RenameBranchOperation)(
+             _.renameBranch(Handle, Name, Branch, renameCmd)
+           )(_.attempt.renameBranch(Handle, Name, Branch, renameCmd))(u => assertEquals(u, ()))
+      _ <- checkAttempt(204, "", "POST", s"$Endpoint/avatar", RepositoryAdminApi.UpdateAvatarOperation)(
+             _.updateAvatar(Handle, Name, avatar)
+           )(_.attempt.updateAvatar(Handle, Name, avatar))(u => assertEquals(u, ()))
+      _ <- checkAttempt(200, "[]", "GET", s"$Endpoint/contents", RepositoryContentApi.ListContentsOperation)(
+             _.contents.contents(Handle, Name, None)
+           )(_.contents.attempt.contents(Handle, Name, None))(c => assertEquals(c, Vector.empty))
+      _ <- checkAttempt(
+             201,
+             RepositoryAdminApiSuite.FilesResponseBody,
+             "POST",
+             s"$Endpoint/contents",
+             RepositoryContentApi.ChangeFilesOperation
+           )(
+             _.contents.changeFiles(Handle, Name, batch)
+           )(_.contents.attempt.changeFiles(Handle, Name, batch))(c =>
+             assertEquals(c.files.map(_.meta.name), Vector("a.txt"))
+           )
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.PushMirrorBody,
+             "POST",
+             s"$Endpoint/push_mirrors",
+             RepositoryMirrorApi.AddPushMirrorOperation
+           )(
+             _.mirrors.addPushMirror(Handle, Name, mirrorCmd)
+           )(_.mirrors.attempt.addPushMirror(Handle, Name, mirrorCmd))(m => assertEquals(m.remoteName, Mirror))
+      _ <- checkAttempt(
+             204,
+             "",
+             "DELETE",
+             s"$Endpoint/push_mirrors/remote_a1b2c3",
+             RepositoryMirrorApi.DeletePushMirrorOperation
+           )(
+             _.mirrors.deletePushMirror(Handle, Name, Mirror)
+           )(_.mirrors.attempt.deletePushMirror(Handle, Name, Mirror))(u => assertEquals(u, ()))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.SyncForkBody,
+             "GET",
+             s"$Endpoint/sync_fork",
+             RepositoryMirrorApi.ForkSyncInfoOperation
+           )(
+             _.mirrors.forkSyncInfo(Handle, Name)
+           )(_.mirrors.attempt.forkSyncInfo(Handle, Name))(i => assertEquals(i.commitsBehind, 12L))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.SyncForkBody,
+             "GET",
+             s"$Endpoint/sync_fork/release%2Fv1",
+             RepositoryMirrorApi.BranchForkSyncInfoOperation
+           )(
+             _.mirrors.branchForkSyncInfo(Handle, Name, Branch)
+           )(_.mirrors.attempt.branchForkSyncInfo(Handle, Name, Branch))(i => assertEquals(i.isBehind, true))
+      _ <-
+        checkAttempt(204, "", "POST", s"$Endpoint/sync_fork/release%2Fv1", RepositoryMirrorApi.SyncForkBranchOperation)(
+          _.mirrors.syncForkBranch(Handle, Name, Branch)
+        )(_.mirrors.attempt.syncForkBranch(Handle, Name, Branch))(u => assertEquals(u, ()))
+    yield ()
+
+  test("insights and watchers attempt mirrors forward every operation and match Future rail failures"):
+    for
+      _ <- checkAttempt(200, "[]", "GET", s"$Endpoint/activities/feeds", RepositoryInsightApi.ListActivityFeedOperation)(
+             _.insights.activityFeed(Handle, Name, None, PageParams.First)
+           )(_.insights.attempt.activityFeed(Handle, Name, None, PageParams.First))(p => assert(p.items.isEmpty))
+      _ <- checkAttempt(200, """{"Go":100}""", "GET", s"$Endpoint/languages", RepositoryInsightApi.GetLanguagesOperation)(
+             _.insights.languages(Handle, Name)
+           )(_.insights.attempt.languages(Handle, Name))(b => assertEquals(b.dominant, Some("Go")))
+      _ <- checkAttempt(
+             200,
+             """{"issues":true,"pull_requests":false}""",
+             "GET",
+             s"$Endpoint/new_pin_allowed",
+             RepositoryInsightApi.NewPinAllowedOperation
+           )(
+             _.insights.newPinAllowed(Handle, Name)
+           )(_.insights.attempt.newPinAllowed(Handle, Name))(a => assertEquals(a.issues, true))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.IssueListBody,
+             "GET",
+             s"$Endpoint/issues/pinned",
+             RepositoryInsightApi.ListPinnedIssuesOperation
+           )(
+             _.insights.pinnedIssues(Handle, Name)
+           )(_.insights.attempt.pinnedIssues(Handle, Name))(i => assertEquals(i.map(_.number.value), Vector(42L)))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.ArmoredKey,
+             "GET",
+             s"$Endpoint/signing-key.gpg",
+             RepositoryInsightApi.SigningKeyOperation
+           )(
+             _.insights.signingKey(Handle, Name)
+           )(_.insights.attempt.signingKey(Handle, Name))(k =>
+             assertEquals(k.map(_.armored), Some(RepositoryAdminApiSuite.ArmoredKey))
+           )
+      _ <- checkAttempt(200, "[]", "GET", s"$Endpoint/times", RepositoryInsightApi.ListTrackedTimesOperation)(
+             _.insights.trackedTimes(Handle, Name, TrackedTimeQuery.Empty, PageParams.First)
+           )(_.insights.attempt.trackedTimes(Handle, Name, TrackedTimeQuery.Empty, PageParams.First))(p =>
+             assert(p.items.isEmpty)
+           )
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.TopicSearchBody,
+             "GET",
+             s"$Root/topics/search",
+             RepositoryInsightApi.SearchTopicsOperation
+           )(
+             _.insights.searchTopics("scala", PageParams.First)
+           )(_.insights.attempt.searchTopics("scala", PageParams.First))(p =>
+             assertEquals(p.items.map(_.name), Vector("scala"))
+           )
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.WatchBody,
+             "GET",
+             s"$Endpoint/subscription",
+             RepositoryWatcherApi.GetSubscriptionOperation
+           )(
+             _.watchers.subscription(Handle, Name)
+           )(_.watchers.attempt.subscription(Handle, Name))(w => assertEquals(w.isNotifying, true))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.WatchBody,
+             "PUT",
+             s"$Endpoint/subscription",
+             RepositoryWatcherApi.WatchOperation
+           )(
+             _.watchers.watch(Handle, Name)
+           )(_.watchers.attempt.watch(Handle, Name))(w => assertEquals(w.isNotifying, true))
+      _ <- checkAttempt(204, "", "DELETE", s"$Endpoint/subscription", RepositoryWatcherApi.UnwatchOperation)(
+             _.watchers.unwatch(Handle, Name)
+           )(_.watchers.attempt.unwatch(Handle, Name))(u => assertEquals(u, ()))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.UserListBody,
+             "GET",
+             s"$Endpoint/assignees",
+             RepositoryWatcherApi.ListAssigneesOperation
+           )(
+             _.watchers.assignees(Handle, Name)
+           )(_.watchers.attempt.assignees(Handle, Name))(u => assertEquals(u.map(_.login.value), Vector("octocat")))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.UserListBody,
+             "GET",
+             s"$Endpoint/reviewers",
+             RepositoryWatcherApi.ListReviewersOperation
+           )(
+             _.watchers.reviewers(Handle, Name)
+           )(_.watchers.attempt.reviewers(Handle, Name))(u => assertEquals(u.map(_.login.value), Vector("octocat")))
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.UserListBody,
+             "GET",
+             s"$Endpoint/stargazers",
+             RepositoryWatcherApi.ListStargazersOperation
+           )(
+             _.watchers.stargazers(Handle, Name, PageParams.First)
+           )(_.watchers.attempt.stargazers(Handle, Name, PageParams.First))(p =>
+             assertEquals(p.items.map(_.login.value), Vector("octocat"))
+           )
+      _ <- checkAttempt(
+             200,
+             RepositoryAdminApiSuite.UserListBody,
+             "GET",
+             s"$Endpoint/subscribers",
+             RepositoryWatcherApi.ListSubscribersOperation
+           )(
+             _.watchers.subscribers(Handle, Name, PageParams.First)
+           )(_.watchers.attempt.subscribers(Handle, Name, PageParams.First))(p =>
+             assertEquals(p.items.map(_.login.value), Vector("octocat"))
+           )
+    yield ()
+
   // --- harness --------------------------------------------------------------
+
+  private def checkAttempt[A](
+      status: Int,
+      body: String,
+      expectedMethod: String,
+      expectedPath: String,
+      expectedOperation: String,
+  )(
+      futureCall: RepositoryAdminApi => Future[A]
+  )(
+      attemptCall: RepositoryAdminApi => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val okBackend = RecordingBackend(responding(status, body))
+    for
+      _ <- onApi(okBackend): api =>
+             attemptCall(api).map:
+               case Right(value) =>
+                 check(value)
+                 assertEquals(methodOf(okBackend), expectedMethod)
+                 assertEquals(pathOf(okBackend), expectedPath)
+               case Left(error)  => fail(s"expected Right, got Left($error)")
+      _ <- onApi(responding(403, RepositoryAdminApiSuite.ForbiddenBody)): api =>
+             for
+               raised <- futureCall(api).failed
+               typed  <- attemptCall(api)
+             yield
+               assertEquals(operationOf(typed), expectedOperation)
+               assertRailsAgree(raised, typed)
+    yield ()
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: RepositoryAdminApi => Future[A]): Future[A] =

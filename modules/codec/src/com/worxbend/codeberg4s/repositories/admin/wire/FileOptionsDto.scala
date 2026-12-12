@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.{
   ChangeFiles,
   CommitDates,
@@ -13,13 +13,16 @@ import com.worxbend.codeberg4s.repositories.admin.{
   UpdateFile
 }
 import com.worxbend.codeberg4s.repositories.{CommitSha, ContentPath}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's four contents-write request models — `CreateFileOptions`, `UpdateFileOptions`, `DeleteFileOptions` and
   * `ChangeFilesOptions`.
   *
   * One object for four models because they share eight properties, and each adds at most three of its own (`content`,
   * `sha`, `from_path` or `files`); rule 4 of [[com.worxbend.codeberg4s.codec.WireConventions]] says a wire spelling is
-  * written exactly once. The shared part is [[commitFields]], which renders
+  * written exactly once. The shared part is [[appendCommitFields]], which renders
   * [[com.worxbend.codeberg4s.repositories.admin.CommitOptions]]; each `render*` adds only what its own model declares.
   *
   * ==Content is Base64 and the type says so==
@@ -81,18 +84,18 @@ private[codeberg4s] object FileOptionsDto:
 
   /** Renders `command` as the JSON body to `POST /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderCreate(command: CreateFile): String =
-    Json.render(JsonValue.Obj.from((ContentKey -> JsonValue.Str(command.content.base64)) +: commitFields(command.commit)))
+    renderWithCommit(command.commit): builder =>
+      builder.addOne(ContentKey -> JsonValue.Str(command.content.base64)).discard
 
   /** Renders `command` as the JSON body to `PUT /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderUpdate(command: UpdateFile): String =
-    Json.render(
-      JsonValue.Obj.from(updateFields(command.content, command.expectedSha, command.fromPath) ++
-        commitFields(command.commit))
-    )
+    renderWithCommit(command.commit): builder =>
+      appendUpdateFields(builder, command.content, command.expectedSha, command.fromPath)
 
   /** Renders `command` as the JSON body to `DELETE /repos/{owner}/{repo}/contents/{filepath}`. */
   def renderDelete(command: DeleteFile): String =
-    Json.render(JsonValue.Obj.from((ShaKey -> JsonValue.Str(command.expectedSha.value)) +: commitFields(command.commit)))
+    renderWithCommit(command.commit): builder =>
+      builder.addOne(ShaKey -> JsonValue.Str(command.expectedSha.value)).discard
 
   /** Renders `command` as the JSON body to `POST /repos/{owner}/{repo}/contents`.
     *
@@ -100,47 +103,48 @@ private[codeberg4s] object FileOptionsDto:
     * moves a file before editing it depends on it.
     */
   def renderChange(command: ChangeFiles): String =
-    val files = JsonValue.Arr.from(command.operations.map(operation))
+    renderWithCommit(command.commit): builder =>
+      builder.addOne(FilesKey -> JsonValue.Arr(command.operations.map(operation))).discard
 
-    Json.render(JsonValue.Obj.from((FilesKey -> files) +: commitFields(command.commit)))
+  private def renderWithCommit(options: CommitOptions)(appendPrefix: VectorBuilder[(String, JsonValue)] => Unit)
+      : String =
+    val builder = VectorBuilder[(String, JsonValue)]()
+    appendPrefix(builder)
+    appendCommitFields(builder, options)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** The update's own properties, shared by the single-file update and each batch update operation.
     *
     * `from_path` is emitted only when the update moves the file; an empty one would ask Forgejo to move the file from a
     * path called nothing.
     */
-  private def updateFields(
+  private def appendUpdateFields(
+      builder: VectorBuilder[(String, JsonValue)],
       content: FileBytes,
       sha: CommitSha,
-      fromPath: Option[ContentPath]
-  ): List[(String, JsonValue)] =
-    List(
-      Some(ContentKey -> JsonValue.Str(content.base64)),
-      Some(ShaKey     -> JsonValue.Str(sha.value)),
-      fromPath.map(source => FromPathKey -> JsonValue.Str(source.value)),
-    ).flatten
+      fromPath: Option[ContentPath],
+  ): Unit =
+    builder.addOne(ContentKey -> JsonValue.Str(content.base64)).discard
+    builder.addOne(ShaKey -> JsonValue.Str(sha.value)).discard
+    WireValues.appendStrOf(builder, FromPathKey, fromPath)(_.value)
 
   /** The eight properties every contents write shares, rendered once. */
-  private def commitFields(options: CommitOptions): List[(String, JsonValue)] =
-    List(
-      Some(SignoffKey                 -> JsonValue.Bool(options.signoff)),
-      Some(ForceOverwriteNewBranchKey -> JsonValue.Bool(options.forceOverwriteNewBranch)),
-      options.branch.map(branch         => BranchKey -> JsonValue.Str(branch.value)),
-      options.newBranch.map(branch      => NewBranchKey -> JsonValue.Str(branch.value)),
-      options.message.map(text          => MessageKey -> JsonValue.Str(text)),
-      options.author.map(who            => AuthorKey -> identityOf(who)),
-      options.committer.map(who         => CommitterKey -> identityOf(who)),
-      dates(options.dates).map(rendered => DatesKey -> rendered),
-    ).flatten
+  private def appendCommitFields(builder: VectorBuilder[(String, JsonValue)], options: CommitOptions): Unit =
+    builder.addOne(SignoffKey -> JsonValue.Bool(options.signoff)).discard
+    builder.addOne(ForceOverwriteNewBranchKey -> JsonValue.Bool(options.forceOverwriteNewBranch)).discard
+    WireValues.appendStrOf(builder, BranchKey, options.branch)(_.value)
+    WireValues.appendStrOf(builder, NewBranchKey, options.newBranch)(_.value)
+    WireValues.appendStr(builder, MessageKey, options.message)
+    WireValues.appendValue(builder, AuthorKey, options.author)(identityOf)
+    WireValues.appendValue(builder, CommitterKey, options.committer)(identityOf)
+    WireValues.appendValue(builder, DatesKey, dates(options.dates))(identity)
 
   /** A `name`/`email` identity object holding only the halves that were set; shared with the diffpatch renderer. */
   private[repositories] def identityOf(who: CommitIdentity): JsonValue =
-    JsonValue.Obj.from(
-      List(
-        who.name.map(value  => NameKey -> JsonValue.Str(value)),
-        who.email.map(value => EmailKey -> JsonValue.Str(value)),
-      ).flatten
-    )
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, NameKey, who.name)
+    WireValues.appendStr(builder, EmailKey, who.email)
+    JsonValue.Obj(builder.result())
 
   /** The `dates` object, or nothing at all when neither date was set.
     *
@@ -148,21 +152,24 @@ private[codeberg4s] object FileOptionsDto:
     * Omitting the key entirely is what leaves it to date the commit itself.
     */
   private[repositories] def dates(when: CommitDates): Option[JsonValue] =
-    val fields = List(
-      when.author.map(moment    => AuthorKey -> JsonValue.Str(Timestamps.render(moment))),
-      when.committer.map(moment => CommitterKey -> JsonValue.Str(Timestamps.render(moment))),
-    ).flatten
-
-    Option.when(fields.nonEmpty)(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, AuthorKey, when.author)(Timestamps.render)
+    WireValues.appendStrOf(builder, CommitterKey, when.committer)(Timestamps.render)
+    val fields  = builder.result()
+    Option.when(fields.nonEmpty)(JsonValue.Obj(fields))
 
   private def operation(change: FileOperation): JsonValue =
-    JsonValue.Obj.from(
-      List("operation" -> JsonValue.Str(change.wireValue), "path" -> JsonValue.Str(change.path.value)) ++
-        operationFields(change)
-    )
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("operation" -> JsonValue.Str(change.wireValue)).discard
+    builder.addOne("path" -> JsonValue.Str(change.path.value)).discard
+    appendOperationFields(builder, change)
+    JsonValue.Obj(builder.result())
 
-  private def operationFields(change: FileOperation): List[(String, JsonValue)] =
+  private def appendOperationFields(builder: VectorBuilder[(String, JsonValue)], change: FileOperation): Unit =
     change match
-      case FileOperation.Create(_, content)                => List(ContentKey -> JsonValue.Str(content.base64))
-      case FileOperation.Update(_, content, sha, fromPath) => updateFields(content, sha, fromPath)
-      case FileOperation.Delete(_, sha)                    => List(ShaKey -> JsonValue.Str(sha.value))
+      case FileOperation.Create(_, content)                =>
+        builder.addOne(ContentKey -> JsonValue.Str(content.base64)).discard
+      case FileOperation.Update(_, content, sha, fromPath) =>
+        appendUpdateFields(builder, content, sha, fromPath)
+      case FileOperation.Delete(_, sha)                    =>
+        builder.addOne(ShaKey -> JsonValue.Str(sha.value)).discard

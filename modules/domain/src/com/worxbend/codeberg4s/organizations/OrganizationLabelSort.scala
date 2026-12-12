@@ -12,7 +12,7 @@ import com.worxbend.codeberg4s.WireVocabulary
   *
   * '''There is no case for the default.''' The parameter is optional, and omitting it is not the same request as
   * sending any value — Forgejo then orders labels its own way, which the spec does not describe. That is why
-  * [[OrganizationLabelQuery.sort]] is an `Option` and [[OrganizationLabelApi.list]] sends no `sort` when it is `None`,
+  * [[OrganizationLabelQuery.sort]] is an `Option` and `OrganizationLabelApi.list` sends no `sort` when it is `None`,
   * rather than this enum carrying an `Alphabetically` case that would have to guess the wire spelling of a value the
   * spec does not list.
   *
@@ -20,7 +20,7 @@ import com.worxbend.codeberg4s.WireVocabulary
   *
   * `GET /repos/{owner}/{repo}/labels` declares the identical `enum`, so this ordering is not organisation-specific.
   * `docs/LEDGER.md` makes the wave that first needs a shared model its owner, and no repository-label listing in this
-  * library sends `sort` today — [[com.worxbend.codeberg4s.issues.IssueApi]] does not offer it — so there is nothing to
+  * library sends `sort` today — `com.worxbend.codeberg4s.issues.IssueApi` does not offer it — so there is nothing to
   * reuse and nothing yet to conflict with. If the issues group later grows a sorted label listing, this type moves
   * there and this package imports it; what must not happen is a second copy.
   */
@@ -37,6 +37,9 @@ enum OrganizationLabelSort:
 
 object OrganizationLabelSort:
 
+  private val parseWire: String => Option[OrganizationLabelSort] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Reads the wire spelling.
     *
     * Answers `None` for anything outside the enumerated set, rather than failing: this is only ever needed to
@@ -44,7 +47,7 @@ object OrganizationLabelSort:
     * here. Matching trims and is case-insensitive because the spec declares the spelling and no capture proves it.
     */
   def parse(value: String): Option[OrganizationLabelSort] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (sort: OrganizationLabelSort)
 

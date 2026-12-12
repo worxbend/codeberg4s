@@ -55,7 +55,7 @@ final case class WikiPage private[codeberg4s] (
   *
   * Forgejo's `WikiPageMetaData` is `WikiPage` minus the body, the sidebar, the footer and the commit count, and the
   * listing endpoint returns these rather than whole pages so that listing a wiki does not transfer every page's text.
-  * [[RepositoryWikiApi.page]] is how a caller then reads one.
+  * `RepositoryWikiApi.page` is how a caller then reads one.
   *
   * '''Derived from the spec, not from a captured response'''; see [[Webhook]].
   *

@@ -52,7 +52,7 @@ final case class AnnotatedTagDto(
     for
       name     <- Wire.validated(at, "tag", tag)(TagName.from)
       objectId <- Wire.validated(at, "sha", sha)(CommitSha.from)
-      target   <- Wire.nested(at, "object", obj)(_.toDomainAt(_))
+      target   <- Wire.nestedModel(at, "object", obj)
     yield AnnotatedTag(
       name             = name,
       sha              = objectId,

@@ -21,8 +21,8 @@ import com.worxbend.codeberg4s.repositories.CommitSha
   * [[expecting]] is the one thing that makes repeating this call safe, and it is worth using deliberately. It sends
   * `head_commit_id`, which Forgejo compares against the branch's actual head and refuses the merge if it has moved — so
   * a merge sent twice after a timeout cannot merge a commit the caller never saw. Without it, a repeat merges whatever
-  * the head has since become. [[com.worxbend.codeberg4s.pulls.PullRequestApi.merge]] never retries by itself for
-  * exactly this reason.
+  * the head has since become. `com.worxbend.codeberg4s.pulls.PullRequestApi.merge` never retries by itself for exactly
+  * this reason.
   *
   * ==Validated and unvalidated construction==
   *

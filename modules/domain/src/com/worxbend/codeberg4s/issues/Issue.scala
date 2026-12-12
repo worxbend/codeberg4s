@@ -9,7 +9,7 @@ import java.time.Instant
   *
   * Curated, not generated (ADR-0001), and owned by this group per `docs/LEDGER.md`. Four of Forgejo's twenty-five
   * `Issue` keys are deliberately absent from this model. Three are kept only on
-  * [[com.worxbend.codeberg4s.issues.wire.IssueDto]]: `assignee` duplicates the first element of `assignees`,
+  * `com.worxbend.codeberg4s.issues.wire.IssueDto`: `assignee` duplicates the first element of `assignees`,
   * `original_author_id` is the foreign forge's row id and means nothing here, and `pin_order` describes a repository's
   * pinned-issue ordering rather than the issue. The fourth, `assets`, is not decoded at all; attachments are read
   * through the dedicated attachment endpoints as [[IssueAttachment]].

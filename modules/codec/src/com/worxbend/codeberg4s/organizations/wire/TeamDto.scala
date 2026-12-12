@@ -52,7 +52,7 @@ final case class TeamDto(
     for
       identifier <- Wire.validated(at, "id", id)(TeamId.from)
       label      <- Wire.required(at, "name", name)
-      owner      <- Wire.nested(at, "organization", organization)(_.toDomainAt(_))
+      owner      <- Wire.nestedModel(at, "organization", organization)
     yield Team(
       id                      = identifier,
       name                    = label,

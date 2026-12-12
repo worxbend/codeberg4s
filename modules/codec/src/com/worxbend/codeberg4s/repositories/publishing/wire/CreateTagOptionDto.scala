@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.publishing.CreateTag
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateTagOption` request model — the body of `POST /repos/{owner}/{repo}/tags`.
   *
@@ -16,11 +19,8 @@ private[codeberg4s] object CreateTagOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateTag): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateTag): List[(String, JsonValue)] =
-    List(
-      Some("tag_name" -> JsonValue.Str(command.tagName.value)),
-      command.message.map(text     => "message" -> JsonValue.Str(text)),
-      command.target.map(commitish => "target" -> JsonValue.Str(commitish)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("tag_name" -> JsonValue.Str(command.tagName.value)).discard
+    WireValues.appendStr(builder, "message", command.message)
+    WireValues.appendStr(builder, "target", command.target)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -130,7 +130,7 @@ private[codeberg4s] object OrganizationOptionDto:
     *
     * One key, always emitted. The value is already base64 by construction; see [[com.worxbend.codeberg4s.AvatarImage]]
     * for why the encoding happens there and not here, and
-    * [[com.worxbend.codeberg4s.organizations.OrganizationApi.updateAvatar]] for why that type and not a second one.
+    * `com.worxbend.codeberg4s.organizations.OrganizationApi.updateAvatar` for why that type and not a second one.
     * Delegates to [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto.renderAvatar]], the one renderer of
     * that model.
     */

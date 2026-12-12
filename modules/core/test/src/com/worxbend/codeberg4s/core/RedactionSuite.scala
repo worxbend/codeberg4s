@@ -148,3 +148,67 @@ final class RedactionSuite extends FunSuite:
       val safe    = builder.toString
       assertEquals(safe, expected)
       assert(!safe.contains("hunter2"), s"credential leaked in: $safe")
+
+  test("isSensitiveHeader matches all sensitive headers case-insensitively and rejects ordinary headers"):
+    val sensitive = List(
+      "Set-Cookie",
+      "Authorization",
+      "Proxy-Authorization",
+      "Cookie",
+      "Sudo",
+      "X-Forgejo-OTP",
+      "X-Gitea-OTP",
+    )
+    sensitive.foreach(name => assert(Redaction.isSensitiveHeader(name), s"expected sensitive header: $name"))
+    List("Accept", "Content-Type", "X-Request-Id", "Link").foreach: name =>
+      assert(!Redaction.isSensitiveHeader(name), s"expected non-sensitive header: $name")
+
+  test("queryParameters masks every sensitive query parameter case-insensitively while preserving order"):
+    val query = List(
+      "state"         -> "open",
+      "token"         -> "tok-1",
+      "access_token"  -> "tok-2",
+      "private_token" -> "tok-3",
+      "password"      -> "pw-1",
+      "Sudo"          -> "admin",
+      "page"          -> "2",
+    )
+
+    assertEquals(
+      Redaction.queryParameters(query),
+      List(
+        "state"         -> "open",
+        "token"         -> Redaction.Mask,
+        "access_token"  -> Redaction.Mask,
+        "private_token" -> Redaction.Mask,
+        "password"      -> Redaction.Mask,
+        "Sudo"          -> Redaction.Mask,
+        "page"          -> "2",
+      ),
+    )
+
+  test("headerMap masks all sensitive headers case-insensitively and preserves value counts and ordinary headers"):
+    val raw = Map(
+      "Set-Cookie"          -> List("cookie-a=1", "cookie-b=2"),
+      "Authorization"       -> List("token auth-val"),
+      "Proxy-Authorization" -> List("Basic proxy-val"),
+      "Cookie"              -> List("session=xyz"),
+      "Sudo"                -> List("impersonated"),
+      "X-Forgejo-OTP"       -> List("111222"),
+      "X-Gitea-OTP"         -> List(),
+      "X-Request-Id"        -> List("req-42"),
+    )
+
+    assertEquals(
+      Redaction.headerMap(raw),
+      Map(
+        "Set-Cookie"          -> List(Redaction.Mask, Redaction.Mask),
+        "Authorization"       -> List(Redaction.Mask),
+        "Proxy-Authorization" -> List(Redaction.Mask),
+        "Cookie"              -> List(Redaction.Mask),
+        "Sudo"                -> List(Redaction.Mask),
+        "X-Forgejo-OTP"       -> List(Redaction.Mask),
+        "X-Gitea-OTP"         -> Nil,
+        "X-Request-Id"        -> List("req-42"),
+      ),
+    )

@@ -3,6 +3,8 @@ package com.worxbend.codeberg4s.repositories.access.wire
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.access.{CreateTagProtection, EditTagProtection}
 
+import scala.collection.immutable.VectorBuilder
+
 /** Forgejo's `CreateTagProtectionOption` and `EditTagProtectionOption` request models — the bodies of `POST` on
   * `/repos/{owner}/{repo}/tag_protections` and `PATCH` on `/repos/{owner}/{repo}/tag_protections/{id}`.
   *
@@ -25,20 +27,15 @@ private[codeberg4s] object TagProtectionOptionDto:
     Json.render(
       JsonValue.Obj(
         TagProtectionWire.NamePattern        -> JsonValue.Str(command.namePattern.value),
-        TagProtectionWire.WhitelistUsernames -> WireValues.strings(command.whitelistUsernames.map(_.value)),
-        TagProtectionWire.WhitelistTeams     -> WireValues.strings(command.whitelistTeams.map(_.value)),
+        TagProtectionWire.WhitelistUsernames -> WireValues.stringsOf(command.whitelistUsernames)(_.value),
+        TagProtectionWire.WhitelistTeams     -> WireValues.stringsOf(command.whitelistTeams)(_.value),
       )
     )
 
   /** Renders `command` as the JSON body to `PATCH`. A command that states nothing renders to `{}`. */
   def renderEdit(command: EditTagProtection): String =
-    Json.render(JsonValue.Obj.from(editFields(command)))
-
-  private def editFields(command: EditTagProtection): List[(String, JsonValue)] =
-    List(
-      command.namePattern.map(pattern       => TagProtectionWire.NamePattern -> JsonValue.Str(pattern.value)),
-      command.whitelistUsernames.map(values =>
-        TagProtectionWire.WhitelistUsernames -> WireValues.strings(values.map(_.value))
-      ),
-      command.whitelistTeams.map(values => TagProtectionWire.WhitelistTeams -> WireValues.strings(values.map(_.value))),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, TagProtectionWire.NamePattern, command.namePattern)(_.value)
+    WireValues.appendStringsOf(builder, TagProtectionWire.WhitelistUsernames, command.whitelistUsernames)(_.value)
+    WireValues.appendStringsOf(builder, TagProtectionWire.WhitelistTeams, command.whitelistTeams)(_.value)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -8,9 +8,9 @@ import com.worxbend.codeberg4s.WireVocabulary
   * `enum` of `none`, `read`, `write`, `admin` and `owner`, and the values of `Team.units_map` are drawn from the same
   * set. Everywhere else in this API a "type" field is an undeclared string, so this is worth taking at face value.
   *
-  * The levels are ordered as Forgejo orders them, from no access to full ownership, and [[rank]] exposes that order so
-  * a caller can ask "is this at least write?" without writing a five-armed match. The order is a fact about Forgejo's
-  * `AccessMode`, not an interpretation.
+  * The levels are ordered as Forgejo orders them, from no access to full ownership, and [[TeamPermission.rank]] exposes
+  * that order so a caller can ask "is this at least write?" without writing a five-armed match. The order is a fact
+  * about Forgejo's `AccessMode`, not an interpretation.
   */
 enum TeamPermission(val wireName: String) extends WireVocabulary:
 
@@ -35,6 +35,9 @@ enum TeamPermission(val wireName: String) extends WireVocabulary:
 
 object TeamPermission:
 
+  private val parseWire: String => Option[TeamPermission] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for anything unrecognised rather than failing, for the reason
@@ -43,7 +46,7 @@ object TeamPermission:
     * declares the spelling and no capture proves it.
     */
   def parse(value: String): Option[TeamPermission] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)
 
   extension (permission: TeamPermission)
 

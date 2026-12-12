@@ -7,7 +7,7 @@ package com.worxbend.codeberg4s.organizations
   * the type, it is that the listing takes the same shape of argument as every other filtered listing in this library
   * ([[com.worxbend.codeberg4s.users.UserSearchQuery]], [[com.worxbend.codeberg4s.repositories.RepositorySearchQuery]]),
   * and that a parameter Forgejo adds later can be added here without changing the signature of
-  * [[OrganizationLabelApi.list]] again.
+  * `OrganizationLabelApi.list` again.
   *
   * '''An unset filter is not an empty one.''' `sort` is left out of the query string entirely when it is `None`, which
   * asks Forgejo for its own ordering; `sort=` is a value the endpoint's `enum` does not contain. See

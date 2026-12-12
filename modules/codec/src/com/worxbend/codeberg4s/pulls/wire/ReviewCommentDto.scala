@@ -60,8 +60,8 @@ final case class ReviewCommentDto(
       review     <- Wire.optional(at, "pull_request_review_id", pullRequestReviewId.filter(_ > 0L))(ReviewId.from)
       pinned     <- Wire.optional(at, "commit_id", commitId)(CommitSha.from)
       original   <- Wire.optional(at, "original_commit_id", originalCommitId)(CommitSha.from)
-      author     <- Wire.nested(at, "user", user)(_.toDomainAt(_))
-      resolvedBy <- Wire.nested(at, "resolver", resolver)(_.toDomainAt(_))
+      author     <- Wire.nestedModel(at, "user", user)
+      resolvedBy <- Wire.nestedModel(at, "resolver", resolver)
     yield ReviewComment(
       id               = identifier,
       reviewId         = review,

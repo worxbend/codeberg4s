@@ -180,7 +180,7 @@ companion object.
 Removing credential material before a value can be logged. Here it is a
 guarantee with tests behind it: `ApiToken` and `Password` render as `***` from
 `toString` and from string interpolation; the URI in a `CallContext` is redacted
-by the transport before the context is built; `CodebergError.describe` is
+by `ApiPipeline` (`core`) before the context is built; `CodebergError.describe` is
 assembled only from that redacted context and from server-supplied text.
 
 ### `RetryEligibility`

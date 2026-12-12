@@ -14,7 +14,7 @@ import com.worxbend.codeberg4s.repositories.gitdata.RefName
   * '''Only what is set is sent.''' An absent filter contributes no parameter at all: omitting `sha` lists the default
   * branch, omitting `path` lists every commit, and omitting `not` excludes nothing. The spec's three speed switches —
   * `stat`, `verification` and `files` — are not here; they change the shape of each commit rather than which commits
-  * come back, and [[RepositoryApi.commits]] leaves them at the instance's defaults.
+  * come back, and `RepositoryApi.commits` leaves them at the instance's defaults.
   *
   * @param sha
   *   the commit, branch or tag to start listing from — Forgejo's `sha`, which despite its name takes any ref. Absent

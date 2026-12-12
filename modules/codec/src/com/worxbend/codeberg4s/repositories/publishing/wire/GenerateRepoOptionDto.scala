@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.publishing.GenerateRepository
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `GenerateRepoOption` request model — the body of `POST /repos/{template_owner}/{template_repo}/generate`.
   *
@@ -16,20 +19,17 @@ private[codeberg4s] object GenerateRepoOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: GenerateRepository): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: GenerateRepository): List[(String, JsonValue)] =
-    List(
-      Some("owner" -> JsonValue.Str(command.owner.value)),
-      Some("name"  -> JsonValue.Str(command.name.value)),
-      command.description.map(text     => "description" -> JsonValue.Str(text)),
-      command.defaultBranch.map(branch => "default_branch" -> JsonValue.Str(branch.value)),
-      Option.when(command.isPrivate)("private"                          -> JsonValue.Bool(true)),
-      Option.when(command.includesAvatar)("avatar"                      -> JsonValue.Bool(true)),
-      Option.when(command.includesGitContent)("git_content"             -> JsonValue.Bool(true)),
-      Option.when(command.includesGitHooks)("git_hooks"                 -> JsonValue.Bool(true)),
-      Option.when(command.includesLabels)("labels"                      -> JsonValue.Bool(true)),
-      Option.when(command.includesProtectedBranches)("protected_branch" -> JsonValue.Bool(true)),
-      Option.when(command.includesTopics)("topics"                      -> JsonValue.Bool(true)),
-      Option.when(command.includesWebhooks)("webhooks"                  -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("owner" -> JsonValue.Str(command.owner.value)).discard
+    builder.addOne("name" -> JsonValue.Str(command.name.value)).discard
+    WireValues.appendStr(builder, "description", command.description)
+    WireValues.appendStrOf(builder, "default_branch", command.defaultBranch)(_.value)
+    WireValues.appendTrue(builder, "private", command.isPrivate)
+    WireValues.appendTrue(builder, "avatar", command.includesAvatar)
+    WireValues.appendTrue(builder, "git_content", command.includesGitContent)
+    WireValues.appendTrue(builder, "git_hooks", command.includesGitHooks)
+    WireValues.appendTrue(builder, "labels", command.includesLabels)
+    WireValues.appendTrue(builder, "protected_branch", command.includesProtectedBranches)
+    WireValues.appendTrue(builder, "topics", command.includesTopics)
+    WireValues.appendTrue(builder, "webhooks", command.includesWebhooks)
+    Json.render(JsonValue.Obj(builder.result()))

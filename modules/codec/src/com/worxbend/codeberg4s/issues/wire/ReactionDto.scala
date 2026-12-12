@@ -28,7 +28,7 @@ final case class ReactionDto(content: Option[String], user: Option[UserDto], cre
   def toDomainAt(at: JsonPath): Either[DecodeFailure, Reaction] =
     for
       emoji   <- Wire.validated(at, "content", content)(ReactionContent.from)
-      reactor <- Wire.nested(at, "user", user)(_.toDomainAt(_))
+      reactor <- Wire.nestedModel(at, "user", user)
     yield Reaction(content = emoji, user = reactor, createdAt = Timestamps.parseOptional(createdAt))
 
 object ReactionDto:

@@ -1,0 +1,234 @@
+package com.worxbend.codeberg4s.core
+
+import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.auth.{ApiToken, Auth, Password}
+import com.worxbend.codeberg4s.syntax.discard
+
+import org.scalacheck.Gen
+import org.scalacheck.Prop
+import org.scalacheck.Prop.forAll
+
+import java.lang.StringBuilder as JStringBuilder
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+
+/** Property tests for [[DiagnosticRedaction]] across arbitrary Unicode, overlapping, metacharacter, and whitespace
+  * credentials.
+  */
+final class DiagnosticRedactionProps extends PropertyBase:
+
+  private val UnicodeAndMetaParts: Vector[String] = Vector(
+    "a",
+    "b",
+    "x",
+    "1",
+    "é",
+    "ß",
+    "雪",
+    "😀",
+    ".",
+    "*",
+    "+",
+    "?",
+    "^",
+    "$",
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    "|",
+    "\\",
+    "/",
+    "%",
+    "&",
+    "=",
+    ":",
+    "#",
+  )
+
+  private val nonControlPart: Gen[String] = Gen.oneOf(UnicodeAndMetaParts)
+
+  private val rawCredential: Gen[String] =
+    Gen
+      .choose(3, 12)
+      .flatMap(n => Gen.listOfN(n, nonControlPart).map(_.mkString))
+      .suchThat(s => s.trim.nonEmpty && !s.exists(_.isControl))
+
+  private val edgeSpaces: Gen[String] = Gen.choose(0, 3).map(" ".repeat)
+
+  private val edgeWhitespacePassword: Gen[String] =
+    for
+      lead <- edgeSpaces
+      core <- rawCredential
+      tail <- edgeSpaces
+    yield s"$lead$core$tail"
+
+  private val usernameGen: Gen[String] =
+    Gen
+      .choose(1, 8)
+      .flatMap(n => Gen.listOfN(n, Gen.oneOf("a", "b", "ü", "雪", "1", "-", "_")).map(_.mkString))
+      .suchThat(u => u.trim.nonEmpty && !u.contains(':') && !u.exists(_.isControl))
+
+  private val surroundingText: Gen[String] =
+    Gen.choose(0, 12).flatMap(n => Gen.listOfN(n, Gen.oneOf("clean", "-", " ", "é", "😀", "/", "%", "x")).map(_.mkString))
+
+  private val maxCharsGen: Gen[Int] = Gen.oneOf(0, 1, 2, 3, 5, 8, 12, 24, 64, 200)
+
+  private val regexMetaCredential: Gen[String] =
+    for
+      meta   <- Gen.oneOf(".*", ".+", "[a-z]", "(foo|bar)", "\\d+$", "^a?b{1,2}")
+      suffix <- rawCredential
+    yield s"$meta$suffix"
+
+  private def valid[A](result: Either[ValidationError, A]): A = result match
+    case Right(value) => value
+    case Left(error)  => fail(s"unexpected validation failure in generator: $error")
+
+  private def lowerPercentHex(encoded: String): String =
+    val builder                = JStringBuilder(encoded.length)
+    @scala.annotation.tailrec
+    def loop(index: Int): Unit =
+      if index < encoded.length then
+        encoded.charAt(index) match
+          case '%' if index + 2 < encoded.length =>
+            builder
+              .append('%')
+              .append(encoded.charAt(index + 1).toLower)
+              .append(encoded.charAt(index + 2).toLower)
+              .discard
+            loop(index + 3)
+          case char                              =>
+            builder.append(char).discard
+            loop(index + 1)
+    loop(0)
+    builder.toString
+
+  private def percentForms(secret: String): Vector[String] =
+    val upper = Redaction.percentEncode(secret)
+    val lower = lowerPercentHex(upper)
+    Vector(secret, upper, lower).filter(_.nonEmpty).distinct
+
+  private def basicForms(username: String, password: String): Vector[String] =
+    val wire = Base64.getEncoder.encodeToString(s"$username:$password".getBytes(StandardCharsets.UTF_8))
+    (percentForms(password) ++ percentForms(wire)).distinct
+
+  private def basicHeaderForms(username: String, password: String): Vector[String] =
+    val edges = Vector(password.stripLeading(), password.stripTrailing(), password.trim)
+    (basicForms(username, password) ++ edges.flatMap(percentForms)).distinct
+
+  private def assertNoLeak(rendered: String, forms: Vector[String], label: String): Prop =
+    val leaked = forms.filter(rendered.contains)
+    Prop.propBoolean(leaked.isEmpty).label(s"$label leaked forms=${leaked.mkString(", ")} in '$rendered'")
+
+  private def assertNoTrailingHighSurrogate(rendered: String, label: String): Prop =
+    val bad = rendered.nonEmpty && Character.isHighSurrogate(rendered.charAt(rendered.length - 1))
+    Prop.propBoolean(!bad).label(s"$label ended with lone high surrogate: '$rendered'")
+
+  property("token credentials are masked across text, prefix, excerpt, and prefixHeader".tag(Property)):
+    forAll(rawCredential, surroundingText, surroundingText, maxCharsGen) { (secret, left, right, maxChars) =>
+      val redaction = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
+      val forms     = percentForms(secret)
+      val upper     = Redaction.percentEncode(secret)
+      val lower     = lowerPercentHex(upper)
+      val samples   = Vector(
+        s"$left$secret$right",
+        s"$left$upper$right",
+        s"$left$lower$right",
+        s"${"x".repeat(math.max(0, maxChars - 1))}$secret$right",
+      )
+
+      Prop.all(samples.map { sample =>
+        val scrubbed = redaction.text(sample)
+        val prefixed = redaction.prefix(sample, maxChars)
+        val excerpt  = redaction.excerpt(ResponseBody.utf8(sample), maxChars)
+        val header   = redaction.prefixHeader(sample, maxChars)
+
+        assertNoLeak(scrubbed, forms, "text") &&
+        assertNoLeak(prefixed, forms, "prefix") &&
+        assertNoLeak(excerpt, forms, "excerpt") &&
+        Prop.propBoolean(prefixed.length <= maxChars) &&
+        Prop.propBoolean(excerpt.length <= maxChars) &&
+        assertNoTrailingHighSurrogate(prefixed, "prefix") &&
+        assertNoTrailingHighSurrogate(excerpt, "excerpt") &&
+        header.fold(Prop.passed) { value =>
+          assertNoLeak(value, forms, "prefixHeader") &&
+          Prop.propBoolean(value.length <= maxChars) &&
+          assertNoTrailingHighSurrogate(value, "prefixHeader")
+        }
+      }*)
+    }
+
+  property("basic credentials with edge whitespace scrub raw, base64 wire, and header-trimmed forms".tag(Property)):
+    forAll(usernameGen, edgeWhitespacePassword, surroundingText, maxCharsGen) {
+      (username, rawPassword, pad, maxChars) =>
+        val trimmedUser = username.trim
+        val auth        = valid(Auth.basic(username, valid(Password.from(rawPassword))))
+        val redaction   = DiagnosticRedaction(auth)
+        val textForms   = basicForms(trimmedUser, rawPassword)
+        val hdrForms    = basicHeaderForms(trimmedUser, rawPassword)
+        val wire      = Base64.getEncoder.encodeToString(s"$trimmedUser:$rawPassword".getBytes(StandardCharsets.UTF_8))
+        val samples   = Vector(
+          s"$pad$rawPassword$pad",
+          s"$pad$wire$pad",
+          s"${"x".repeat(math.max(0, maxChars - 1))}$rawPassword$pad",
+        )
+        val hdrSample = s"  $pad${rawPassword.trim}$pad  "
+
+        val textProp = Prop.all(samples.map { sample =>
+          val scrubbed = redaction.text(sample)
+          val prefixed = redaction.prefix(sample, maxChars)
+          val excerpt  = redaction.excerpt(ResponseBody.utf8(sample), maxChars)
+          assertNoLeak(scrubbed, textForms, "basic.text") &&
+          assertNoLeak(prefixed, textForms, "basic.prefix") &&
+          assertNoLeak(excerpt, textForms, "basic.excerpt")
+        }*)
+
+        val hdrProp = redaction.prefixHeader(hdrSample, maxChars).fold(Prop.passed) { value =>
+          assertNoLeak(value, hdrForms, "basic.prefixHeader") &&
+          Prop.propBoolean(value.length <= maxChars)
+        }
+
+        textProp && hdrProp
+    }
+
+  property("overlapping and adjacent credentials never leave a surviving occurrence".tag(Property)):
+    forAll(rawCredential, rawCredential, maxCharsGen) { (partA, partB, maxChars) =>
+      val secret      = s"$partA$partB$partA"
+      val overlapping = s"$partA$partB$partA$partB$partA"
+      val adjacent    = s"$secret$secret"
+      val redaction   = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
+      val forms       = percentForms(secret)
+      val sample      = s"pre-$overlapping-$adjacent-post"
+
+      val scrubbed = redaction.text(sample)
+      val prefixed = redaction.prefix(sample, maxChars)
+      val excerpt  = redaction.excerpt(ResponseBody.utf8(sample), maxChars)
+      val header   = redaction.prefixHeader(s"  $sample  ", maxChars)
+
+      assertNoLeak(scrubbed, forms, "overlap.text") &&
+      assertNoLeak(prefixed, forms, "overlap.prefix") &&
+      assertNoLeak(excerpt, forms, "overlap.excerpt") &&
+      header.fold(Prop.passed)(assertNoLeak(_, forms, "overlap.prefixHeader"))
+    }
+
+  property("regex metacharacters in credentials match literally and leave ordinary text intact".tag(Property)):
+    forAll(regexMetaCredential, maxCharsGen) { (secret, maxChars) =>
+      val redaction = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
+      val forms     = percentForms(secret)
+      val unrelated = "ordinary-status-200-ok"
+      val matching  = s"error near $secret in response"
+
+      val literalMatch =
+        assertNoLeak(redaction.text(matching), forms, "meta.text") &&
+        assertNoLeak(redaction.prefix(matching, maxChars), forms, "meta.prefix") &&
+        assertNoLeak(redaction.excerpt(ResponseBody.utf8(matching), maxChars), forms, "meta.excerpt") &&
+        redaction.prefixHeader(matching, maxChars).fold(Prop.passed)(assertNoLeak(_, forms, "meta.prefixHeader"))
+
+      val unrelatedIntact =
+        if forms.exists(unrelated.contains) then Prop.passed
+        else Prop.propBoolean(redaction.text(unrelated).eq(unrelated)).label("unrelated text was altered or copied")
+
+      literalMatch && unrelatedIntact
+    }

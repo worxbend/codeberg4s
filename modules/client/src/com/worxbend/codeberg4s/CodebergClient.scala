@@ -17,8 +17,9 @@ import com.worxbend.codeberg4s.users.UserApi
 import sttp.client4.Backend
 
 import scala.concurrent.{ExecutionContext, Future, Promise}
-import scala.util.Try
+import scala.util.control.NonFatal
 
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The published entry point: one configured connection to one Forgejo or Codeberg instance.
@@ -128,8 +129,15 @@ final class CodebergClient private (
     */
   override def close(): Unit =
     if closing.compareAndSet(false, true) then
-      try timer.close()
-      finally release.completeWith(closeOwnedBackend()).discard
+      val settled = AtomicBoolean(false)
+      try
+        try timer.close()
+        finally
+          release.completeWith(closeOwnedBackend()).discard
+          settled.set(true)
+      finally
+        if !settled.get() then
+          release.tryFailure(RejectedExecutionException("CodebergClient close aborted")).discard
 
   /** The outcome of releasing the backend this client owns — where a failed backend close is surfaced.
     *
@@ -145,11 +153,20 @@ final class CodebergClient private (
   def released: Future[Unit] = release.future
 
   /** `close()` on the owned backend as a `Future`, whether it completed, failed, threw or does not exist. A backend
-    * that throws from `close()` — a user-supplied one, say — becomes a failed `Future` rather than an exception out of
-    * [[close]], so a `finally` block that closes this client can never itself blow up.
+    * that throws a non-fatal error or `InterruptedException` from `close()` — a user-supplied one, say — becomes a
+    * failed `Future` rather than an exception out of [[close]] (restoring the thread interrupt flag on
+    * `InterruptedException`), so a `finally` block that closes this client can never itself blow up on non-fatal or
+    * interrupt errors, while fatal errors propagate after [[close]] settles [[released]].
     */
   private def closeOwnedBackend(): Future[Unit] =
-    ownedBackend.fold(Future.unit)(backend => Try(backend.close()).fold(Future.failed, identity))
+    ownedBackend.fold(Future.unit): backend =>
+      try backend.close()
+      catch
+        case error: InterruptedException =>
+          Thread.currentThread().interrupt()
+          Future.failed(error)
+        case NonFatal(error)             =>
+          Future.failed(error)
 
 /** Ways to build a [[CodebergClient]], differing only in who owns the HTTP backend. */
 object CodebergClient:
@@ -232,31 +249,57 @@ object CodebergClient:
       owned: Option[Backend[Future]],
       telemetry: Option[Telemetry[Future]],
   )(using ExecutionContext): CodebergClient =
-    given Exec[Future] = FutureExec()
+    buildWith(config, backend, owned, telemetry, () => FutureTimer(), GuardedTelemetry(_))
 
-    val timer = FutureTimer()
+  /** Internal construction seam allowing tests to exercise cleanup when setup steps fail. */
+  private[codeberg4s] def buildWith(
+      config: CodebergConfig,
+      backend: Backend[Future],
+      owned: Option[Backend[Future]],
+      telemetry: Option[Telemetry[Future]],
+      createTimer: () => FutureTimer,
+      guardTelemetry: Telemetry[Future] => Telemetry[Future],
+  )(using ExecutionContext): CodebergClient =
+    val transferred = AtomicBoolean(false)
+    try
+      given Exec[Future] = FutureExec()
 
-    // Resolved here rather than at the call site because Telemetry.noOp needs
-    // the Exec[Future] that only exists once this method has built it.
-    //
-    // A caller's sink is wrapped so that a callback which throws, or which
-    // returns a failed Future, cannot fail the request it was watching; see
-    // GuardedTelemetry for why the guard belongs here and not in Exec.attempt.
-    // Telemetry.noOp is this library's own code and cannot fail, so it is left
-    // unwrapped rather than paying for a guard on every unconfigured request.
-    val observer = telemetry.fold(Telemetry.noOp[Future])(GuardedTelemetry(_))
+      val timer = createTimer()
+      try
+        // Resolved here rather than at the call site because Telemetry.noOp needs
+        // the Exec[Future] that only exists once this method has built it.
+        //
+        // A caller's sink is wrapped so that a callback which throws, or which
+        // returns a failed Future, cannot fail the request it was watching; see
+        // GuardedTelemetry for why the guard belongs here and not in Exec.attempt.
+        // Telemetry.noOp is this library's own code and cannot fail, so it is left
+        // unwrapped rather than paying for a guard on every unconfigured request.
+        val observer = telemetry.fold(Telemetry.noOp[Future])(guardTelemetry)
 
-    // The port shares the retry scheduler: every send races the whole exchange
-    // against a readTimeout deadline on it, so the deadline costs no thread and
-    // is released with the client. See SttpHttpPort's "Timeouts" note.
-    val port = SttpHttpPort(backend, config, timer)
+        // The port shares the retry scheduler: every send races the whole exchange
+        // against a readTimeout deadline on it, so the deadline costs no thread and
+        // is released with the client. See SttpHttpPort's "Timeouts" note.
+        val port = SttpHttpPort(backend, config, timer)
 
-    val pipeline = ApiPipeline[Future](
-      port,
-      config,
-      timer,
-      observer,
-      ApiErrorBodyCodec.parse,
-    )
+        val pipeline = ApiPipeline[Future](
+          port,
+          config,
+          timer,
+          observer,
+          ApiErrorBodyCodec.parse,
+        )
 
-    new CodebergClient(config, pipeline, timer, owned)
+        val client = new CodebergClient(config, pipeline, timer, owned)
+        transferred.set(true)
+        client
+      finally if !transferred.get() then closeQuietly(timer.close())
+    finally if !transferred.get() then owned.foreach(closeOwnedQuietly)
+
+  private def closeOwnedQuietly(backend: Backend[Future]): Unit =
+    closeQuietly(backend.close().discard)
+
+  private def closeQuietly(action: => Unit): Unit =
+    try action
+    catch
+      case _: InterruptedException => Thread.currentThread().interrupt()
+      case NonFatal(_)             => ()

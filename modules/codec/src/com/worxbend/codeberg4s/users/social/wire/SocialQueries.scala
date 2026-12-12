@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.users.social.wire
 
 import com.worxbend.codeberg4s.codec.TimeWindowQuery
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.social.{ActivityFeedQuery, TrackedTimeWindow}
 
 /** The query strings this group's endpoints send.
@@ -41,17 +42,17 @@ private[codeberg4s] object SocialQueries:
     * [[com.worxbend.codeberg4s.codec.Timestamps.render]] there is nothing to normalise here.
     */
   def activityFeeds(query: ActivityFeedQuery): List[(String, String)] =
-    List(
-      query.onlyPerformedBy.map(flag => OnlyPerformedByKey -> flag.toString),
-      TimeWindowQuery.date(query.date),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    query.onlyPerformedBy.foreach(flag => builder.addOne(OnlyPerformedByKey -> flag.toString).discard)
+    TimeWindowQuery.date(query.date).foreach(builder.addOne(_).discard)
+    builder.result()
 
   /** The window of the tracked-time listing.
     *
     * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     */
   def trackedTimes(window: TrackedTimeWindow): List[(String, String)] =
-    List(
-      TimeWindowQuery.since(window.since),
-      TimeWindowQuery.before(window.before),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    TimeWindowQuery.since(window.since).foreach(builder.addOne(_).discard)
+    TimeWindowQuery.before(window.before).foreach(builder.addOne(_).discard)
+    builder.result()

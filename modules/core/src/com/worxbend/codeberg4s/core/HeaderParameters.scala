@@ -9,10 +9,10 @@ import scala.annotation.tailrec
   * Used by [[LinkHeader]] and [[ResponseBody]] so both honour RFC 9110 §5.6.4 quoted strings and `\`-escaped
   * `quoted-pair` characters identically without multi-pass list allocations.
   */
-private[core] object HeaderParameters:
+private[codeberg4s] object HeaderParameters:
 
   /** Splits `value` on `,` outside `<...>` targets and `"..."` quoted strings, trimming and dropping empty pieces. */
-  def splitElements(value: String): List[String] =
+  private[core] def splitElements(value: String): List[String] =
     val length  = value.length
     val builder = List.newBuilder[String]
 
@@ -37,11 +37,11 @@ private[core] object HeaderParameters:
     builder.result()
 
   /** Returns the unquoted value of the first `name=value` parameter in `paramsRaw` matching `name` case-insensitively. */
-  def findParameter(paramsRaw: String, name: String): Option[String] =
+  private[core] def findParameter(paramsRaw: String, name: String): Option[String] =
     findParameterFrom(paramsRaw, 0, name)
 
   /** Scans `raw` from `start` for the first `;`-delimited `name=value` parameter matching `name` case-insensitively. */
-  def findParameterFrom(raw: String, start: Int, name: String): Option[String] =
+  private[core] def findParameterFrom(raw: String, start: Int, name: String): Option[String] =
     val length = raw.length
 
     def matchSegment(from: Int, end: Int): Option[String] =
@@ -72,13 +72,13 @@ private[core] object HeaderParameters:
         case _    => advancePastQuotes(text, at + 1, length)
 
   /** Strips a single pair of surrounding double quotes when present. */
-  def unquote(value: String): String =
+  private[core] def unquote(value: String): String =
     if value.length >= 2 && isQuote(value.charAt(0)) && isQuote(value.charAt(value.length - 1)) then
       value.substring(1, value.length - 1)
     else value
 
   /** Checks whether `raw.substring(from, eq).trim` equals `name` case-insensitively without allocating a key string. */
-  def keyEqualsIgnoreCase(raw: String, from: Int, eq: Int, name: String): Boolean =
+  private[core] def keyEqualsIgnoreCase(raw: String, from: Int, eq: Int, name: String): Boolean =
     val keyStart = trimLeft(raw, from, eq)
     val keyEnd   = trimRight(raw, keyStart, eq)
     keyEnd - keyStart >= name.length &&
@@ -86,18 +86,20 @@ private[core] object HeaderParameters:
     raw.regionMatches(true, keyStart, name, 0, name.length)
 
   /** Returns `value.substring(from, to).trim` without allocating an intermediate untrimmed substring. */
-  def trimmedSubstring(value: String, from: Int, to: Int): String =
+  private[core] def trimmedSubstring(value: String, from: Int, to: Int): String =
     val start = trimLeft(value, from, to)
     val end   = trimRight(value, start, to)
     if end <= start then "" else value.substring(start, end)
 
+  /** Returns the first index in `[index, end)` whose character is greater than `' '`, or `end` if all trim. */
   @tailrec
-  private def trimLeft(value: String, index: Int, end: Int): Int =
+  private[codeberg4s] def trimLeft(value: String, index: Int, end: Int): Int =
     if index >= end || value.charAt(index) > ' ' then index
     else trimLeft(value, index + 1, end)
 
+  /** Returns the smallest exclusive upper bound in `[start, end]` after skipping trailing characters `<= ' '`. */
   @tailrec
-  private def trimRight(value: String, start: Int, end: Int): Int =
+  private[codeberg4s] def trimRight(value: String, start: Int, end: Int): Int =
     if end <= start || value.charAt(end - 1) > ' ' then end
     else trimRight(value, start, end - 1)
 

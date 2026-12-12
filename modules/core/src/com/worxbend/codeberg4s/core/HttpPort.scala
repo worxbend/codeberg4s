@@ -44,3 +44,9 @@ trait HttpPort[F[_]]:
       redactedUri: String,
       maxBodyBytes: Long,
   ): F[Either[TransportFailure, CodebergResponse]]
+
+/** Internal marker for [[HttpPort]] implementations that ignore `redactedUri` because they neither log nor report it.
+  *
+  * Kept package-private so the published [[HttpPort]] trait stays binary-compatible with `0.1.1`.
+  */
+private[codeberg4s] trait IgnoresRedactedUri

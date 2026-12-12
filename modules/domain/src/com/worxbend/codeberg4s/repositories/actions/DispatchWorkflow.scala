@@ -25,7 +25,7 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
   * @param returnRunInfo
   *   whether to ask for a description of the run that was started. When `false` — the default and the API's own default
   *   — the instance answers `204` with nothing, and
-  *   [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.dispatchWorkflow]] yields `None`
+  *   `com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.dispatchWorkflow` yields `None`
   */
 final case class DispatchWorkflow(
     ref: String,

@@ -142,6 +142,10 @@ final class ResponseBodySuite extends FunSuite:
 
   test("what Forgejo actually sends is read as UTF-8"):
     assertEquals(ResponseBody.charsetOf(Some("application/json;charset=utf-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("application/json;charset=UTF-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("application/json;charset=Utf-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("application/json;charset=uTf-8")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("application/json;charset=utf8")), StandardCharsets.UTF_8)
 
   // --- excerpt --------------------------------------------------------------
 
@@ -273,3 +277,9 @@ final class ResponseBodySuite extends FunSuite:
     assertEquals(HeaderParameters.findParameter("flag", "charset"), None)
     assertEquals(HeaderParameters.splitElements(""""a\\",b"""), List(""""a\\"""", "b"))
     assertEquals(HeaderParameters.splitElements(""""unclosed\"""), List(""""unclosed\"""))
+    assertEquals(HeaderParameters.trimLeft("  \tabc  ", 0, 8), 3)
+    assertEquals(HeaderParameters.trimRight("  \tabc  ", 3, 8), 6)
+    assertEquals(HeaderParameters.trimLeft("   ", 0, 3), 3)
+    assertEquals(HeaderParameters.trimRight("   ", 3, 3), 3)
+    assertEquals(HeaderParameters.trimLeft("x", 1, 1), 1)
+    assertEquals(HeaderParameters.trimRight("x", 1, 1), 1)

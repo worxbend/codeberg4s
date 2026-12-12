@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{TimeWindowQuery, Timestamps}
+import com.worxbend.codeberg4s.codec.{QueryValues, TimeWindowQuery, Timestamps}
 import com.worxbend.codeberg4s.issues.{
   CommentQuery,
   IssueQuery,
@@ -12,10 +12,8 @@ import com.worxbend.codeberg4s.issues.{
 }
 import com.worxbend.codeberg4s.syntax.discard
 
-import scala.annotation.tailrec
 import scala.collection.mutable.Builder
 
-import java.lang.StringBuilder as JStringBuilder
 import java.time.Instant
 
 /** The query strings this group's listing endpoints send.
@@ -38,8 +36,8 @@ private[codeberg4s] object IssueQueries:
 
   /** The filters of `GET /repos/{owner}/{repo}/issues`, in the order the spec declares them.
     *
-    * `labels` and `milestones` are comma-joined by [[appendCommaJoined]], and `since` and `before` are rendered using
-    * [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] keys.
+    * `labels` and `milestones` are comma-joined by [[com.worxbend.codeberg4s.codec.QueryValues.appendCommaJoined]], and
+    * `since` and `before` are rendered using [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     *
     * `type` and `sort` take the same wire vocabularies as the cross-repository [[search]] — the spec declares the same
     * enums for both operations — so the same domain enums render them.
@@ -49,7 +47,7 @@ private[codeberg4s] object IssueQueries:
     commonFilters(builder, query.state, query.labels)
     query.text.foreach(keywords     => builder.addOne(QueryKey -> keywords).discard)
     query.kind.foreach(which        => builder.addOne(TypeKey -> which.wireValue).discard)
-    appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
+    QueryValues.appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
     appendTimeWindow(builder, query.since, query.before)
     query.createdBy.foreach(login   => builder.addOne("created_by" -> login).discard)
     query.assignedBy.foreach(login  => builder.addOne("assigned_by" -> login).discard)
@@ -78,7 +76,7 @@ private[codeberg4s] object IssueQueries:
   def search(query: IssueSearchQuery): List[(String, String)] =
     val builder     = List.newBuilder[(String, String)]
     commonFilters(builder, query.state, query.labels)
-    appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
+    QueryValues.appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
     query.text.foreach(keywords     => builder.addOne(QueryKey -> keywords).discard)
     query.priorityRepoId.foreach(id => builder.addOne("priority_repo_id" -> id.toString).discard)
     query.kind.foreach(which        => builder.addOne(TypeKey -> which.wireValue).discard)
@@ -149,36 +147,12 @@ private[codeberg4s] object IssueQueries:
       labels: Vector[LabelName],
   ): Unit =
     state.foreach(filter => builder.addOne(StateKey -> filter.wireValue).discard)
-    appendCommaJoined(builder, LabelsKey, labels)(_.value)
+    QueryValues.appendCommaJoined(builder, LabelsKey, labels)(_.value)
 
   private def appendTimeWindow(
       builder: QueryBuilder,
       since: Option[Instant],
       before: Option[Instant],
   ): Unit =
-    since.foreach(moment  => builder.addOne(TimeWindowQuery.SinceKey -> Timestamps.render(moment)).discard)
-    before.foreach(moment => builder.addOne(TimeWindowQuery.BeforeKey -> Timestamps.render(moment)).discard)
-
-  /** Appends `values` joined with commas under `key`, or nothing when there are none.
-    *
-    * A comma is Forgejo's list encoding and has no escape; that is why the callers pass the values of
-    * [[com.worxbend.codeberg4s.issues.LabelName]] and [[com.worxbend.codeberg4s.issues.MilestoneTitle]], which reject a
-    * comma at construction.
-    */
-  private def appendCommaJoined[A](
-      builder: QueryBuilder,
-      key: String,
-      values: Vector[A],
-  )(extract: A => String): Unit =
-    values.size match
-      case 0 => ()
-      case 1 => builder.addOne(key -> extract(values(0))).discard
-      case _ =>
-        val joined                          = JStringBuilder()
-        joined.append(extract(values(0))).discard
-        @tailrec def loop(index: Int): Unit =
-          if index < values.size then
-            joined.append(',').append(extract(values(index))).discard
-            loop(index + 1)
-        loop(1)
-        builder.addOne(key -> joined.toString).discard
+    TimeWindowQuery.since(since).foreach(pair   => builder.addOne(pair).discard)
+    TimeWindowQuery.before(before).foreach(pair => builder.addOne(pair).discard)

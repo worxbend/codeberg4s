@@ -4,7 +4,7 @@ package com.worxbend.codeberg4s.miscellaneous
   *
   * A summary and not a [[LicenseTemplate]]: the listing carries no license text, because the full catalogue with bodies
   * would be a multi-megabyte response. [[LicenseTemplateSummary.name]] is what
-  * [[com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi.licenseTemplate]] is given to fetch the text.
+  * `com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi.licenseTemplate` is given to fetch the text.
   *
   * '''Derived from `spec/swagger.v1.json`'s `LicensesTemplateListEntry` definition, not from a captured response.'''
   * `golden/MANIFEST.md` records that `GET /licenses` was probed and deliberately '''not''' stored: it answered roughly

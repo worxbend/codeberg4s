@@ -101,6 +101,9 @@ enum ActivityOperation:
 
 object ActivityOperation:
 
+  private val parseWire: String => Option[ActivityOperation] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's `snake_case` spelling.
     *
     * Answers `None` for anything outside the enumerated set rather than failing, for the reason
@@ -109,7 +112,7 @@ object ActivityOperation:
     * the spec guarantees the casing.
     */
   def parse(value: String): Option[ActivityOperation] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (operation: ActivityOperation)
 

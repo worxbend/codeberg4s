@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditGitHook, EditHook, HookConfig, HookEvent, HookSecret}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateHookOption`, `EditHookOption` and `EditGitHookOption` request models.
   *
@@ -62,16 +65,17 @@ private[codeberg4s] object HookOptionDto:
     * a failure.
     */
   def renderCreate(command: CreateHook): String =
-    val fields = List(
-      Some(TypeKey                                   -> JsonValue.Str(command.hookType.wireValue)),
-      Some(ConfigKey                                 -> config(command.config.sortedEntries, command.secret)),
-      Option.when(command.events.nonEmpty)(EventsKey -> events(command.events)),
-      command.branchFilter.map(glob        => BranchFilterKey -> JsonValue.Str(glob)),
-      command.authorizationHeader.map(head => HookConfig.AuthorizationHeaderKey -> JsonValue.Str(head.reveal)),
-      Some(ActiveKey -> JsonValue.Bool(command.isActive)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(TypeKey -> JsonValue.Str(command.hookType.wireValue)).discard
+    builder.addOne(ConfigKey -> config(command.config.sortedEntries, command.secret)).discard
+    appendCommonFields(
+      builder,
+      Option.when(command.events.nonEmpty)(command.events),
+      command.branchFilter,
+      command.authorizationHeader,
+    )
+    builder.addOne(ActiveKey -> JsonValue.Bool(command.isActive)).discard
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`.
     *
@@ -87,16 +91,12 @@ private[codeberg4s] object HookOptionDto:
     */
   def renderEdit(command: EditHook): String =
     val entries = command.config.fold(Vector.empty)(_.sortedEntries)
-
-    val fields = List(
-      Option.when(entries.nonEmpty || command.secret.isDefined)(ConfigKey -> config(entries, command.secret)),
-      command.events.map(subscriptions     => EventsKey -> events(subscriptions)),
-      command.branchFilter.map(glob        => BranchFilterKey -> JsonValue.Str(glob)),
-      command.authorizationHeader.map(head => HookConfig.AuthorizationHeaderKey -> JsonValue.Str(head.reveal)),
-      command.isActive.map(active          => ActiveKey -> JsonValue.Bool(active)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    if entries.nonEmpty || command.secret.isDefined then
+      builder.addOne(ConfigKey -> config(entries, command.secret)).discard
+    appendCommonFields(builder, command.events, command.branchFilter, command.authorizationHeader)
+    WireValues.appendBool(builder, ActiveKey, command.isActive)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH` on a Git hook.
     *
@@ -106,13 +106,24 @@ private[codeberg4s] object HookOptionDto:
   def renderEditGit(command: EditGitHook): String =
     Json.render(JsonValue.Obj(ContentKey -> JsonValue.Str(command.content)))
 
+  private def appendCommonFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      subscriptions: Option[Vector[HookEvent]],
+      branchFilter: Option[String],
+      authorizationHeader: Option[HookSecret],
+  ): Unit =
+    WireValues.appendValue(builder, EventsKey, subscriptions)(events)
+    WireValues.appendStr(builder, BranchFilterKey, branchFilter)
+    WireValues.appendStrOf(builder, HookConfig.AuthorizationHeaderKey, authorizationHeader)(_.reveal)
+
   /** The `config` object: the caller's entries in key order, with the signing secret merged in last. */
   private def config(entries: Vector[(String, String)], secret: Option[HookSecret]): JsonValue.Obj =
-    val stated  = entries.map((key, value) => key -> JsonValue.Str(value))
-    val signing = secret.map(value => HookConfig.SecretKey -> JsonValue.Str(value.reveal))
-
-    JsonValue.Obj.from(stated ++ signing)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.sizeHint(entries.size + (if secret.isDefined then 1 else 0))
+    entries.foreach((key, value) => builder.addOne(key -> JsonValue.Str(value)).discard)
+    WireValues.appendStrOf(builder, HookConfig.SecretKey, secret)(_.reveal)
+    JsonValue.Obj(builder.result())
 
   /** The `events` array: each subscription's wire spelling, in the caller's order. */
   private def events(subscriptions: Vector[HookEvent]): JsonValue =
-    WireValues.strings(subscriptions.map(_.wireValue))
+    WireValues.stringsOf(subscriptions)(_.wireValue)

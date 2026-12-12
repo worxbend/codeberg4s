@@ -17,7 +17,7 @@ package com.worxbend.codeberg4s.repositories.hooks
   *
   * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Setting a
   * value twice is setting it once, which is what makes the call idempotent and therefore safe to retry — see
-  * [[RepositoryHookApi.edit]], which states the argument and its one cost.
+  * `RepositoryHookApi.edit`, which states the argument and its one cost.
   *
   * @param config
   *   the configuration entries to store. Credentials cannot travel here; see [[HookConfig]]
@@ -87,7 +87,7 @@ object EditHook:
   *
   * `EditGitHookOption` has exactly one property, `content`, so this type has exactly one field. Sending an empty
   * content is how a Git hook is emptied — the routes offer a `DELETE` that does the same thing, and
-  * [[RepositoryHookApi.deleteGitHook]] is that one.
+  * `RepositoryHookApi.deleteGitHook` is that one.
   *
   * '''The content is a shell script the instance will execute.''' It is not validated here beyond existing: this
   * library cannot tell a correct hook from a destructive one, Forgejo restricts the endpoint to administrators

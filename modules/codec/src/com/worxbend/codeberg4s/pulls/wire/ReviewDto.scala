@@ -54,7 +54,7 @@ final case class ReviewDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, Review] =
     for
       identifier <- Wire.validated(at, "id", id)(ReviewId.from)
-      reviewer   <- Wire.nested(at, "user", user)(_.toDomainAt(_))
+      reviewer   <- Wire.nestedModel(at, "user", user)
       pinned     <- Wire.optional(at, "commit_id", commitId)(CommitSha.from)
     yield Review(
       id             = identifier,

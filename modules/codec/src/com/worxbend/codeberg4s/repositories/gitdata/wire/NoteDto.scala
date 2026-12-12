@@ -25,7 +25,7 @@ final case class NoteDto(message: Option[String], commit: Option[CommitDto]) ext
     * `commit`'s own path and does fail the conversion, because a commit that cannot be identified is not a commit.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GitNote] =
-    Wire.nested(at, "commit", commit)(_.toDomainAt(_)).map(target => GitNote(message = message, commit = target))
+    Wire.nestedModel(at, "commit", commit).map(target => GitNote(message = message, commit = target))
 
 object NoteDto:
 

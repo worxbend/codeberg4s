@@ -165,6 +165,12 @@ final class HookSecrecySuite extends FunSuite:
 
     assertEquals(config.sortedEntries.map((key, _) => key), Vector("channel", "content_type", "url"))
 
+  test("from returns Empty when given no entries or only refused entries, and keeps safe maps intact"):
+    assert(HookConfig.from(Map.empty) eq HookConfig.Empty)
+    assert(HookConfig.from(Map("secret" -> "hunter2")) eq HookConfig.Empty)
+    val safe = Map("url" -> "https://ci.example", "content_type" -> "json")
+    assert(HookConfig.from(safe).entries eq safe)
+
   test("a Webhook masks any user-information-bearing top-level url in toString"):
     val hook = Webhook(
       id            = orFail(HookId.from(7L)),

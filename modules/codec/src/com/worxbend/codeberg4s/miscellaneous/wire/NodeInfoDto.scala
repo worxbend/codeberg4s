@@ -53,7 +53,7 @@ final case class NodeInfoDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, NodeInfo] =
     for
       schema        <- Wire.required(at, "version", version)
-      softwareValue <- Wire.requiredNested(at, "software", software)(_.toDomainAt(_))
+      softwareValue <- Wire.requiredNestedModel(at, "software", software)
     yield NodeInfo(
       version              = schema,
       software             = softwareValue,

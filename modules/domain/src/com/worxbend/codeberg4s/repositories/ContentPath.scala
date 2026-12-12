@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
 /** A path to a file or directory inside a repository, as `GET /repos/{owner}/{repo}/contents/{filepath}` spells it.
   *
   * Repository-relative and slash-separated: `README.md`, `models/user.go`. Like [[BranchName]] it spans several URI
-  * segments — Forgejo matches the route with a wildcard — so it is decomposed by [[segments]] rather than
+  * segments — Forgejo matches the route with a wildcard — so it is decomposed by [[ContentPath.segments]] rather than
   * percent-encoded whole, and the `.`/`..` segments that would escape the route are rejected at construction. See
   * [[PathSegment]].
   */

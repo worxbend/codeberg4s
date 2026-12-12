@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.pulls.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.pulls.MergePullRequest
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `MergePullRequestOption` request model — the body of `POST /repos/{owner}/{repo}/pulls/{index}/merge`.
   *
@@ -26,16 +29,13 @@ private[codeberg4s] object MergePullRequestOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: MergePullRequest): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: MergePullRequest): List[(String, JsonValue)] =
-    List(
-      Some("Do" -> JsonValue.Str(command.style.wireValue)),
-      command.title.map(text       => "MergeTitleField" -> JsonValue.Str(text)),
-      command.message.map(text     => "MergeMessageField" -> JsonValue.Str(text)),
-      command.mergedCommit.map(sha => "MergeCommitID" -> JsonValue.Str(sha.value)),
-      command.headCommit.map(sha   => "head_commit_id" -> JsonValue.Str(sha.value)),
-      Option.when(command.deleteBranchAfterMerge)("delete_branch_after_merge" -> JsonValue.Bool(true)),
-      Option.when(command.forceMerge)("force_merge"                           -> JsonValue.Bool(true)),
-      Option.when(command.mergeWhenChecksSucceed)("merge_when_checks_succeed" -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("Do" -> JsonValue.Str(command.style.wireValue)).discard
+    WireValues.appendStr(builder, "MergeTitleField", command.title)
+    WireValues.appendStr(builder, "MergeMessageField", command.message)
+    WireValues.appendStrOf(builder, "MergeCommitID", command.mergedCommit)(_.value)
+    WireValues.appendStrOf(builder, "head_commit_id", command.headCommit)(_.value)
+    WireValues.appendTrue(builder, "delete_branch_after_merge", command.deleteBranchAfterMerge)
+    WireValues.appendTrue(builder, "force_merge", command.forceMerge)
+    WireValues.appendTrue(builder, "merge_when_checks_succeed", command.mergeWhenChecksSucceed)
+    Json.render(JsonValue.Obj(builder.result()))

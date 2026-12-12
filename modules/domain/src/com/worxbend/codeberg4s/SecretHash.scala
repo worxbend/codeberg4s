@@ -26,11 +26,14 @@ private[codeberg4s] object SecretHash:
   /** The name of the digest, as `java.security.MessageDigest` knows it. Every conforming JVM provides it. */
   private val Algorithm: String = "SHA-256"
 
+  private val ThreadDigest: ThreadLocal[MessageDigest] =
+    ThreadLocal.withInitial(() => MessageDigest.getInstance(Algorithm))
+
   /** The first four bytes of the SHA-256 digest of `material`, read big-endian as an `Int`.
     *
-    * A fresh `MessageDigest` per call: the class is not thread-safe, and a credential's `hashCode` may be asked for
-    * from any thread.
+    * Uses a thread-local `MessageDigest` because the class is not thread-safe and a credential's `hashCode` may be
+    * asked for from any thread; `digest(bytes)` resets the digest state after each call.
     */
   def of(material: String): Int =
-    val digest = MessageDigest.getInstance(Algorithm).digest(material.getBytes(StandardCharsets.UTF_8))
+    val digest = ThreadDigest.get().digest(material.getBytes(StandardCharsets.UTF_8))
     ((digest(0) & 0xFF) << 24) | ((digest(1) & 0xFF) << 16) | ((digest(2) & 0xFF) << 8) | (digest(3) & 0xFF)

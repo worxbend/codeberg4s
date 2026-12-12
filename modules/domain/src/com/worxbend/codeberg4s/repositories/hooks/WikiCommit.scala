@@ -12,7 +12,7 @@ import com.worxbend.codeberg4s.repositories.{CommitSha, GitIdentity}
   *
   * '''The wire misspells the committer.''' Forgejo sends the key as `commiter`, with one `t`. The misspelling is part
   * of the API contract and cannot be fixed without breaking every existing client, so it is read as-is by
-  * [[com.worxbend.codeberg4s.repositories.hooks.wire.WikiCommitDto]] and corrected on the way into this model — the
+  * `com.worxbend.codeberg4s.repositories.hooks.wire.WikiCommitDto` and corrected on the way into this model — the
   * domain spells it [[committer]].
   *
   * @param sha

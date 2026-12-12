@@ -6,7 +6,7 @@ import com.worxbend.codeberg4s.{PositiveId, TrimmedText, ValidationError}
   *
   * `spec/swagger.v1.json` declares it `type: integer, format: int64` on the `GET`, `PATCH` and `DELETE` routes, and the
   * `OAuth2Application` model reports the same value as `id`. It is a database row id, so it is instance-wide and never
-  * reused — which is exactly what lets [[com.worxbend.codeberg4s.users.account.UserApplicationApi.delete]] be retried;
+  * reused — which is exactly what lets `com.worxbend.codeberg4s.users.account.UserApplicationApi.delete` be retried;
   * see its Scaladoc for the argument.
   *
   * A number cannot forge a path, so this type is a confusion guard rather than an escaping one: an application id, a
@@ -35,7 +35,7 @@ object OAuth2ApplicationId:
   * An address is what both mutating email endpoints address: `POST /user/emails` adds the ones it names and
   * `DELETE /user/emails` removes the ones it names, neither of them by an id. That makes the address itself the
   * identifier of the thing, which is why it is a type and not a `String` — and why
-  * [[com.worxbend.codeberg4s.users.account.UserAccountApi.deleteEmails]] can state an idempotency argument at all.
+  * `com.worxbend.codeberg4s.users.account.UserAccountApi.deleteEmails` can state an idempotency argument at all.
   *
   * '''Validated only as far as this library can honestly go.''' The address travels inside a JSON body, where it is
   * escaped, so it cannot forge a request; the checks below reject what is certainly not an address rather than

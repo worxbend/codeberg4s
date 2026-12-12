@@ -52,7 +52,9 @@ object WikiCommitDto:
   /** The wire spelling of the committer key, misspelled by the API; see the class note. */
   val CommitterKey: String = "commiter"
 
-  /** Reads a `WikiCommit` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads a `WikiCommit` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[WikiCommitDto] =
     JsonFields.reader(fromFields)
 
@@ -117,7 +119,9 @@ object WikiPageDto:
   /** The wire key a page's most recent revision arrives under. */
   val LastCommitKey: String = "last_commit"
 
-  /** Reads a `WikiPage` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads a `WikiPage` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[WikiPageDto] =
     JsonFields.reader(fromFields)
 
@@ -139,7 +143,7 @@ object WikiPageDto:
       at: JsonPath,
       commit: Option[WikiCommitDto],
   ): Either[DecodeFailure, Option[WikiCommit]] =
-    Wire.nested(at, LastCommitKey, commit)(_.toDomainAt(_))
+    Wire.nestedModel(at, LastCommitKey, commit)
 
 /** Forgejo's `WikiPageMetaData` model — one entry of the wiki page listing.
   *
@@ -165,7 +169,9 @@ final case class WikiPageMetaDto(
 
 object WikiPageMetaDto:
 
-  /** Reads a `WikiPageMetaData` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
+  /** Reads a `WikiPageMetaData` object. Absent and `null` are the same thing for every field; see
+    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+    */
   given JsonDecoder[WikiPageMetaDto] =
     JsonFields.reader(fromFields)
 
@@ -186,7 +192,7 @@ object WikiPageMetaDto:
   *
   * The body's own `count` is read here as [[WikiCommitListDto.count]] and becomes the page's total when the response
   * carries no `X-Total-Count` header — Forgejo sends no `Link` header for this listing, so the total is what lets
-  * [[com.worxbend.codeberg4s.core.Pages.fromEnvelope]] offer a next page at all. The header wins when both are present.
+  * [[com.worxbend.codeberg4s.core.Pages]].fromEnvelope offer a next page at all. The header wins when both are present.
   *
   * '''Derived from `spec/swagger.v1.json`, not from a capture'''; see [[WebhookDto]].
   */

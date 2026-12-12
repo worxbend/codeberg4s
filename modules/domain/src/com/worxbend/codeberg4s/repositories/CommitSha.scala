@@ -39,13 +39,9 @@ object CommitSha:
         val trimmed = raw.trim
         if trimmed.length < MinLength || trimmed.length > MaxLength then
           Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
-        else if !trimmed.forall(isHexDigit) then Left(ValidationError("commitSha", "must be hexadecimal"))
+        else if !trimmed.forall(WireVocabulary.isAsciiHexDigit) then
+          Left(ValidationError("commitSha", "must be hexadecimal"))
         else Right(WireVocabulary.asciiLowerCase(trimmed))
-
-  private def isHexDigit(char: Char): Boolean =
-    (char >= '0' && char <= '9') ||
-    (char >= 'a' && char <= 'f') ||
-    (char >= 'A' && char <= 'F')
 
   extension (sha: CommitSha)
 

@@ -63,7 +63,7 @@ final case class CollaboratorAccessDto(
     )
 
   private def accountAt(at: JsonPath): Either[DecodeFailure, User] =
-    Wire.requiredNested(at, CollaboratorWire.User, user)(_.toDomainAt(_))
+    Wire.requiredNestedModel(at, CollaboratorWire.User, user)
 
 object CollaboratorAccessDto:
 

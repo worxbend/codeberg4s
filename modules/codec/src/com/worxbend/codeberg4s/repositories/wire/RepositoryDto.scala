@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.repositories.wire
 
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.repositories.admin.PushMirror
 import com.worxbend.codeberg4s.repositories.publishing.Topic
 import com.worxbend.codeberg4s.repositories.{BranchName, RepoSlug, Repository, RepositoryId}
 import com.worxbend.codeberg4s.users.wire.UserDto
@@ -95,6 +96,23 @@ final case class RepositoryDto(
     topics: Vector[String],
 ) extends WireModel[Repository]:
 
+  /** Renders the fields with any credential-bearing `cloneUrl`, `originalUrl` or `wikiCloneUrl` masked, so logging a
+    * DTO cannot leak embedded URL credentials.
+    */
+  override def toString: String =
+    val safeCloneUrl     = PushMirror.redactRemoteAddress(cloneUrl)
+    val safeOriginalUrl  = PushMirror.redactRemoteAddress(originalUrl)
+    val safeWikiCloneUrl = PushMirror.redactRemoteAddress(wikiCloneUrl)
+    s"RepositoryDto($id,$owner,$name,$fullName,$description,$empty,$isPrivate,$fork,$template,$parent,$mirror," +
+      s"$size,$language,$languagesUrl,$htmlUrl,$url,$link,$sshUrl,$safeCloneUrl,$safeOriginalUrl,$website," +
+      s"$starsCount,$forksCount,$watchersCount,$openIssuesCount,$openPrCounter,$releaseCounter,$defaultBranch," +
+      s"$archived,$createdAt,$updatedAt,$archivedAt,$permissions,$hasIssues,$internalTracker,$hasWiki," +
+      s"$hasWikiContents,$wikiBranch,$wikiSshUrl,$safeWikiCloneUrl,$globallyEditableWiki,$hasPullRequests," +
+      s"$hasProjects,$hasReleases,$hasPackages,$hasActions,$ignoreWhitespaceConflicts,$allowMergeCommits," +
+      s"$allowRebase,$allowRebaseExplicit,$allowSquashMerge,$allowFastForwardOnlyMerge,$allowRebaseUpdate," +
+      s"$defaultDeleteBranchAfterMerge,$defaultMergeStyle,$defaultAllowMaintainerEdit,$defaultUpdateStyle," +
+      s"$avatarUrl,$internal,$mirrorInterval,$objectFormatName,$mirrorUpdated,$topics)"
+
   /** Converts to the domain, reporting failure paths relative to `at`.
     *
     * Four things are required, because without them there is no repository to speak of: `id`, `name`, `owner`, and the
@@ -137,9 +155,9 @@ final case class RepositoryDto(
     for
       identifier  <- Wire.validated(at, "id", id)(RepositoryId.from)
       repoName    <- Wire.validated(at, "name", name)(RepoName.from)
-      ownerModel  <- Wire.requiredNested(at, "owner", owner)(_.toDomainAt(_))
+      ownerModel  <- Wire.requiredNestedModel(at, "owner", owner)
       branch      <- Wire.optional(at, "default_branch", defaultBranch)(BranchName.from)
-      parentModel <- Wire.nested(at, "parent", parent)(_.toDomainAt(_))
+      parentModel <- Wire.nestedModel(at, "parent", parent)
     yield Repository(
       id                   = identifier,
       slug                 = RepoSlug(ownerModel.login, repoName),

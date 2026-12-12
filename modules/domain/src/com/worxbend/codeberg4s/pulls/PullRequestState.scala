@@ -21,7 +21,7 @@ import java.time.Instant
   * `"state": "closed"`, `"merged": true`, a `merged_at`, a `merge_commit_sha` and a `merged_by`, and
   * `golden/pull/list-closed.json` contains that same pull request beside 13730 and 13711, which are `"closed"` and
   * '''not''' merged. Anything that branches on `state` and stops there reports every merge as a rejection. That is why
-  * [[from]] looks at the merge evidence before it looks at `state`.
+  * [[PullRequestState.from]] looks at the merge evidence before it looks at `state`.
   *
   * ==Why the merged fields are still optional==
   *
@@ -29,8 +29,8 @@ import java.time.Instant
   * `merged_at` and `merge_commit_sha` all populated and `"merged_by": null` — while `golden/pull/single-merged.json`,
   * the '''same''' pull request read through `GET /pulls/{index}`, carries a full `merged_by` user. The listing endpoint
   * simply does not resolve the merging account. Making `mergedBy` mandatory would therefore fail every merged pull
-  * request on every listing, so [[Merged]] keeps each piece of evidence optional and only guarantees that an [[Open]]
-  * or a [[Closed]] pull request has none of it.
+  * request on every listing, so [[PullRequestState.Merged]] keeps each piece of evidence optional and only guarantees
+  * that an [[PullRequestState.Open]] or a [[PullRequestState.Closed]] pull request has none of it.
   */
 enum PullRequestState:
 

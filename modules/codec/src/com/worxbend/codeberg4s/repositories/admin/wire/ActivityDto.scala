@@ -78,9 +78,9 @@ final case class ActivityDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, RepositoryActivity] =
     for
       identifier <- Wire.validated(at, "id", id)(ActivityId.from)
-      actor      <- Wire.nested(at, "act_user", actUser)(_.toDomainAt(_))
-      repository <- Wire.nested(at, "repo", repo)(_.toDomainAt(_))
-      remark     <- Wire.nested(at, "comment", comment)(_.toDomainAt(_))
+      actor      <- Wire.nestedModel(at, "act_user", actUser)
+      repository <- Wire.nestedModel(at, "repo", repo)
+      remark     <- Wire.nestedModel(at, "comment", comment)
     yield RepositoryActivity(
       id         = identifier,
       actor      = actor,

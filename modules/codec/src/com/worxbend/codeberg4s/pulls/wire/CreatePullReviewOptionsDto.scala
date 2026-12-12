@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.pulls.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.pulls.CreateReview
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreatePullReviewOptions` request model — the body of `POST /repos/{owner}/{repo}/pulls/{index}/reviews`.
   *
@@ -20,14 +23,10 @@ private[codeberg4s] object CreatePullReviewOptionsDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateReview): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateReview): List[(String, JsonValue)] =
-    List(
-      command.body.map(text   => "body" -> JsonValue.Str(text)),
-      command.event.map(state => "event" -> JsonValue.Str(state.wireValue)),
-      command.commit.map(sha  => "commit_id" -> JsonValue.Str(sha.value)),
-      Option.when(command.comments.nonEmpty)(
-        "comments" -> JsonValue.Arr.from(command.comments.map(NewReviewCommentDto.obj))
-      ),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, "body", command.body)
+    WireValues.appendStrOf(builder, "event", command.event)(_.wireValue)
+    WireValues.appendStrOf(builder, "commit_id", command.commit)(_.value)
+    if command.comments.nonEmpty then
+      builder.addOne("comments" -> JsonValue.Arr(command.comments.map(NewReviewCommentDto.obj))).discard
+    Json.render(JsonValue.Obj(builder.result()))

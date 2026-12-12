@@ -17,6 +17,7 @@ import scala.collection.immutable.VectorBuilder
 private[codeberg4s] object WireValues:
 
   private val EmptyArr: JsonValue = JsonValue.Arr(Vector.empty)
+  private val True: JsonValue     = JsonValue.Bool(true)
 
   /** One identifier as a JSON number. */
   def identifier(value: Long): JsonValue =
@@ -47,13 +48,48 @@ private[codeberg4s] object WireValues:
 
   /** Appends `key -> JsonValue.Str(value)` to `builder` when `value` is present. */
   def appendStr(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[String]): Unit =
-    appendField(builder, key, value)(JsonValue.Str.apply)
+    appendValue(builder, key, value)(JsonValue.Str.apply)
+
+  /** Appends `key -> JsonValue.Str(extract(value))` to `builder` when `value` is present. */
+  def appendStrOf[A](builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[A])(
+      extract: A => String
+  ): Unit =
+    value match
+      case Some(present) => builder.addOne(key -> JsonValue.Str(extract(present))).discard
+      case None          => ()
 
   /** Appends `key -> JsonValue.Bool(value)` to `builder` when `value` is present. */
   def appendBool(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Boolean]): Unit =
-    appendField(builder, key, value)(JsonValue.Bool.apply)
+    appendValue(builder, key, value)(JsonValue.Bool.apply)
 
-  private def appendField[A](
+  /** Appends `key -> JsonValue.Bool(true)` to `builder` when `flag` is `true`. */
+  def appendTrue(builder: VectorBuilder[(String, JsonValue)], key: String, flag: Boolean): Unit =
+    if flag then builder.addOne(key -> True).discard
+
+  /** Appends `key -> WireValues.whole(value)` to `builder` when `value` is present. */
+  def appendWhole(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Long]): Unit =
+    appendValue(builder, key, value)(whole)
+
+  /** Appends `key -> WireValues.stringsOf(values)(extract)` to `builder` when `values` is present. */
+  def appendStringsOf[A](builder: VectorBuilder[(String, JsonValue)], key: String, values: Option[Vector[A]])(
+      extract: A => String
+  ): Unit =
+    values match
+      case Some(items) => builder.addOne(key -> stringsOf(items)(extract)).discard
+      case None        => ()
+
+  /** Appends `key -> WireValues.strings(values)` to `builder` when `values` is non-empty. */
+  def appendNonEmptyStrings(builder: VectorBuilder[(String, JsonValue)], key: String, values: Vector[String]): Unit =
+    appendNonEmptyStringsOf(builder, key, values)(identity)
+
+  /** Appends `key -> WireValues.stringsOf(values)(extract)` to `builder` when `values` is non-empty. */
+  def appendNonEmptyStringsOf[A](builder: VectorBuilder[(String, JsonValue)], key: String, values: Vector[A])(
+      extract: A => String
+  ): Unit =
+    if values.nonEmpty then builder.addOne(key -> stringsOf(values)(extract)).discard
+
+  /** Appends `key -> encode(value)` to `builder` when `value` is present. */
+  def appendValue[A](
       builder: VectorBuilder[(String, JsonValue)],
       key: String,
       value: Option[A],

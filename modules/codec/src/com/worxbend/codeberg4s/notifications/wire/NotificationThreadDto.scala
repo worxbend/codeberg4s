@@ -53,8 +53,8 @@ final case class NotificationThreadDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, NotificationThread] =
     for
       identifier <- Wire.validated(at, "id", id)(NotificationThreadId.from)
-      about      <- Wire.nested(at, "subject", subject)(_.toDomainAt(_))
-      repo       <- Wire.nested(at, "repository", repository)(_.toDomainAt(_))
+      about      <- Wire.nestedModel(at, "subject", subject)
+      repo       <- Wire.nestedModel(at, "repository", repository)
     yield NotificationThread(
       id         = identifier,
       subject    = about,

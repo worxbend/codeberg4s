@@ -64,9 +64,8 @@ final case class PushMirror private[codeberg4s] (
   /** Whether the most recent run reported a problem.
     *
     * The honest reading of [[lastError]]: Forgejo sends `""` for "no error", which
-    * [[com.worxbend.codeberg4s.codec.JsonFields.text]] has already folded into absence by the time a value reaches
-    * here. A caller monitoring mirrors polls [[PushMirror]] and watches this, because nothing else surfaces the
-    * failure.
+    * `com.worxbend.codeberg4s.codec.JsonFields.text` has already folded into absence by the time a value reaches here.
+    * A caller monitoring mirrors polls [[PushMirror]] and watches this, because nothing else surfaces the failure.
     */
   def isFailing: Boolean = lastError.isDefined
 
@@ -77,8 +76,12 @@ final case class PushMirror private[codeberg4s] (
 object PushMirror:
 
   /** Masks any credential-bearing `remoteAddress` for `toString` rendering while leaving safe remotes intact. */
+  private[codeberg4s] def redactRemoteAddress(remoteAddress: String): String =
+    if carriesEmbeddedCredential(remoteAddress) then RemoteCredential.Redacted else remoteAddress
+
+  /** Masks any credential-bearing `remoteAddress` for `toString` rendering while leaving safe remotes intact. */
   private[codeberg4s] def redactRemoteAddress(remoteAddress: Option[String]): Option[String] =
-    remoteAddress.map(value => if carriesEmbeddedCredential(value) then RemoteCredential.Redacted else value)
+    remoteAddress.map(value => redactRemoteAddress(value))
 
   /** Whether `remoteAddress` carries HTTP(S)/`//` userinfo or an embedded `user:pass@` password before the host.
     *
@@ -112,8 +115,8 @@ object PushMirror:
   * library that guesses will eventually be wrong about a combination that works.
   *
   * @param remoteAddress
-  *   where to push. Required in practice; see the type note. Printed verbatim by `toString`, so do not embed a
-  *   credential (`https://user:token@host/...`); use [[remoteUsername]] and [[remoteCredential]]
+  *   where to push. Required in practice; see the type note. Any embedded credential (`https://user:token@host/...`) is
+  *   masked by `toString`, though callers should still prefer [[remoteUsername]] and [[remoteCredential]]
   * @param remoteUsername
   *   the account on the remote, when authenticating with a credential
   * @param remoteCredential
@@ -152,6 +155,12 @@ final case class CreatePushMirror(
 
   /** Asks Forgejo to authenticate with an SSH key it generates; read it back from [[PushMirror.publicKey]]. */
   def overSsh: CreatePushMirror = copy(useSsh = true)
+
+  /** Renders the fields with any credential-bearing `remoteAddress` masked, so logging a command cannot leak secrets. */
+  override def toString: String =
+    val safeRemoteAddress = PushMirror.redactRemoteAddress(remoteAddress)
+    s"CreatePushMirror($safeRemoteAddress,$remoteUsername,$remoteCredential,$interval,$branchFilter," +
+      s"$syncOnCommit,$useSsh)"
 
 object CreatePushMirror:
 

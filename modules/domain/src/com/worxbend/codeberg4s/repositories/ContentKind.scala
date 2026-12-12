@@ -26,6 +26,9 @@ enum ContentKind(val wireName: String) extends WireVocabulary:
 
 object ContentKind:
 
+  private val parseWire: String => Option[ContentKind] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's spelling of the `type` field.
     *
     * Note `dir`, not `directory` — the wire is abbreviated and the domain is not. Answers `None` for anything
@@ -33,4 +36,4 @@ object ContentKind:
     * other fields mean anything, so guessing it would produce a plausible and wrong entry.
     */
   def parse(value: String): Option[ContentKind] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

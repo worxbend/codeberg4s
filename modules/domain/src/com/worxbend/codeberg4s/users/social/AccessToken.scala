@@ -60,11 +60,11 @@ object AccessTokenName:
   * one segment carries two different kinds of value. Modelling the choice makes it visible at the call site — and it is
   * not a cosmetic distinction, because it decides whether the delete may be repeated:
   *
-  *   - [[ById]] names a row the instance never reuses. Repeating the request converges: the token is gone, and a second
-  *     attempt after a lost success answers `404`, which by then is true.
-  *   - [[ByName]] names something a caller can recreate. If the first attempt succeeded, its response was lost, and a
-  *     token of the same name was created in between, the retry deletes '''that''' token — a credential the caller may
-  *     have just started using. Nothing in the response distinguishes the two outcomes.
+  *   - [[AccessTokenRef.ById]] names a row the instance never reuses. Repeating the request converges: the token is
+  *     gone, and a second attempt after a lost success answers `404`, which by then is true.
+  *   - [[AccessTokenRef.ByName]] names something a caller can recreate. If the first attempt succeeded, its response
+  *     was lost, and a token of the same name was created in between, the retry deletes '''that''' token — a credential
+  *     the caller may have just started using. Nothing in the response distinguishes the two outcomes.
   *
   * `UserTokenApi.delete` reads this and chooses the retry eligibility accordingly; see its Scaladoc.
   *
@@ -72,9 +72,9 @@ object AccessTokenName:
   *
   * The instance reads the segment as a numeric id first, and falls back to a name only when it is not a number. A token
   * whose name reads as an integer, for example one made only of digits, therefore cannot be addressed safely
-  * [[ByName]]: `ByName("42")` sends the same request as `ById(42)` and targets the token with id `42`, not the token
-  * named `42`. It either deletes a different token or answers `404` and leaves the intended one live, on the first
-  * attempt. Address such a token [[ById]], using [[AccessToken.id]].
+  * [[AccessTokenRef.ByName]]: `ByName("42")` sends the same request as `ById(42)` and targets the token with id `42`,
+  * not the token named `42`. It either deletes a different token or answers `404` and leaves the intended one live, on
+  * the first attempt. Address such a token [[AccessTokenRef.ById]], using [[AccessToken.id]].
   *
   * Forgejo's handler, rather than the spec, also decides two details: the integer reading uses Go's base-prefixed
   * syntax, so forms such as `0x2a` count as numbers too, and a name matching more than one token is refused with `422`

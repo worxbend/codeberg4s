@@ -34,7 +34,7 @@ private[codeberg4s] object RepositoryFlagWire:
     * The array is emitted in the order the caller built it and is never sorted: this call replaces the whole flag set,
     * and reordering a caller's list would make a rendered body differ from what they wrote for no reason. An empty
     * vector renders as `{"flags":[]}`, which asks Forgejo to clear every flag — the same end state as
-    * [[com.worxbend.codeberg4s.repositories.hooks.RepositoryFlagApi.deleteAll]] reaches, spelled as a replacement.
+    * `com.worxbend.codeberg4s.repositories.hooks.RepositoryFlagApi.deleteAll` reaches, spelled as a replacement.
     */
   def renderReplace(flags: Vector[RepositoryFlag]): String =
     Json.render(JsonValue.Obj(FlagsKey -> WireValues.strings(flags.map(_.value))))

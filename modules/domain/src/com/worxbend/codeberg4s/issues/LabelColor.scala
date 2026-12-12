@@ -11,7 +11,7 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError, WireVocabulary}
   * only in spelling compare equal.
   *
   * Three-digit shorthand is accepted because CSS-minded callers write it and Forgejo takes it; it is '''not''' expanded
-  * to six digits, because that would make [[value]] disagree with what the instance stores.
+  * to six digits, because that would make [[LabelColor.value]] disagree with what the instance stores.
   */
 opaque type LabelColor = String
 
@@ -36,7 +36,7 @@ object LabelColor:
       .flatMap: raw =>
         val trimmed = raw.trim
         val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
-        if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
+        if isTripletLength(digits.length) && digits.forall(WireVocabulary.isAsciiHexDigit) then
           Right(WireVocabulary.asciiLowerCase(digits))
         else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
 
@@ -45,16 +45,6 @@ object LabelColor:
     length match
       case 3 | 6 => true
       case _ => false
-
-  /** Whether `digit` is one of `0`-`9`, `a`-`f` or `A`-`F`.
-    *
-    * Spelled out as range comparisons rather than delegating to `Character.digit`, which also accepts the non-ASCII
-    * decimal digits of every Unicode script — `٣` and `३` are digits to the JDK, and neither belongs in a colour.
-    */
-  private def isHexadecimalDigit(digit: Char): Boolean =
-    (digit >= '0' && digit <= '9') ||
-    (digit >= 'a' && digit <= 'f') ||
-    (digit >= 'A' && digit <= 'F')
 
   extension (color: LabelColor)
 

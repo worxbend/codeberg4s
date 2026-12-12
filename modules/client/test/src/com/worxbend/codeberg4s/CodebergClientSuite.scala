@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.client.FutureTimer
 import com.worxbend.codeberg4s.core.Telemetry
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** The published façade, end to end, mostly over a `BackendStub`.
   *
@@ -327,6 +329,176 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
     client.close()
 
     assertEquals(client.released.value, Some(Failure(boom)))
+
+  test(
+    "a backend whose close throws InterruptedException restores interrupt status and fails released rather than close"
+  ):
+    Thread.interrupted().discard
+    try
+      val boom    = InterruptedException("close interrupted")
+      val closes  = AtomicInteger(0)
+      val backend = CodebergClientSuite.FailingClose(
+        responding(200, CodebergClientSuite.VersionBody), {
+          closes.incrementAndGet().discard
+          throw boom
+        },
+      )
+      val client  = CodebergClient.owning(configFor(Auth.Anonymous), backend)
+
+      client.close()
+      val interruptedAfterClose = Thread.interrupted()
+      client.close()
+
+      assert(interruptedAfterClose, "interrupt status was not restored")
+      assertEquals(closes.get(), 1)
+      client.released.value match
+        case Some(Failure(error)) =>
+          val matches = error.eq(boom) || Option(error.getCause).exists(_.eq(boom))
+          assert(matches, s"expected InterruptedException, got $error")
+        case other                => fail(s"expected failed released, got $other")
+    finally Thread.interrupted().discard
+
+  test("a backend whose close throws a fatal Error settles released before propagating"):
+    val boom    = LinkageError("close fatal")
+    val closes  = AtomicInteger(0)
+    val backend = CodebergClientSuite.FailingClose(
+      responding(200, CodebergClientSuite.VersionBody), {
+        closes.incrementAndGet().discard
+        throw boom
+      },
+    )
+    val client  = CodebergClient.owning(configFor(Auth.Anonymous), backend)
+
+    val thrown =
+      try Right(client.close())
+      catch case error: Throwable => Left(error)
+
+    thrown match
+      case Left(error) => assert(error.eq(boom), s"expected fatal error, got $error")
+      case other       => fail(s"expected fatal error to propagate, got $other")
+
+    assertEquals(closes.get(), 1)
+    assert(client.released.isCompleted, "released was left incomplete after fatal close failure")
+    assert(client.released.value.exists(_.isFailure), s"expected failed released, got ${client.released.value}")
+
+    client.close()
+    assertEquals(closes.get(), 1)
+
+  test("buildWith closes an owned backend when timer creation fails"):
+    val boom    = IllegalStateException("timer creation failed")
+    val backend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
+
+    val outcome = Try:
+      CodebergClient.buildWith(
+        configFor(Auth.Anonymous),
+        backend,
+        Some(backend),
+        None,
+        () => throw boom,
+        identity,
+      )
+
+    assertEquals(outcome, Failure(boom))
+    assertEquals(backend.closes, 1)
+
+  test("buildWith closes both timer and owned backend when telemetry setup fails"):
+    val boom     = IllegalStateException("telemetry guard failed")
+    val backend  = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
+    val timerRef = AtomicReference[Option[FutureTimer]](None)
+
+    val outcome = Try:
+      CodebergClient.buildWith(
+        configFor(Auth.Anonymous),
+        backend,
+        Some(backend),
+        Some(Telemetry.noOp[Future]),
+        () =>
+          val timer = FutureTimer()
+          timerRef.set(Some(timer))
+          timer
+        ,
+        _  => throw boom,
+      )
+
+    assertEquals(outcome, Failure(boom))
+    assertEquals(backend.closes, 1)
+
+    val timer = timerRef.get().getOrElse(fail("timer was not created before telemetry setup failed"))
+    Await.ready(timer.sleep(1.second), CodebergClientSuite.TerminationLimit).value match
+      case Some(Failure(_: RejectedExecutionException)) => ()
+      case other                                        => fail(s"expected closed timer rejection, got $other")
+
+  test("buildWith suppresses NonFatal close errors from an owned backend without masking the primary failure"):
+    val primary = IllegalStateException("primary build failure")
+    val closes  = AtomicInteger(0)
+    val backend = CodebergClientSuite.FailingClose(
+      responding(200, CodebergClientSuite.VersionBody), {
+        closes.incrementAndGet().discard
+        throw IllegalStateException("secondary close failure")
+      },
+    )
+
+    val outcome = Try:
+      CodebergClient.buildWith(
+        configFor(Auth.Anonymous),
+        backend,
+        Some(backend),
+        Some(Telemetry.noOp[Future]),
+        () => FutureTimer(),
+        _  => throw primary,
+      )
+
+    outcome match
+      case Failure(error) => assert(error.eq(primary), s"expected primary failure, got $error")
+      case other          => fail(s"expected primary failure, got $other")
+    assertEquals(closes.get(), 1)
+
+  test("buildWith suppresses InterruptedException from an owned backend close and restores interrupt status"):
+    Thread.interrupted().discard
+    try
+      val primary = IllegalStateException("primary build failure")
+      val closes  = AtomicInteger(0)
+      val backend = CodebergClientSuite.FailingClose(
+        responding(200, CodebergClientSuite.VersionBody), {
+          closes.incrementAndGet().discard
+          throw InterruptedException("secondary close interrupt")
+        },
+      )
+
+      val outcome               = Try:
+        CodebergClient.buildWith(
+          configFor(Auth.Anonymous),
+          backend,
+          Some(backend),
+          Some(Telemetry.noOp[Future]),
+          () => FutureTimer(),
+          _  => throw primary,
+        )
+      val interruptedAfterBuild = Thread.interrupted()
+
+      assert(interruptedAfterBuild, "interrupt status was not restored")
+      outcome match
+        case Failure(error) => assert(error.eq(primary), s"expected primary failure, got $error")
+        case other          => fail(s"expected primary failure, got $other")
+      assertEquals(closes.get(), 1)
+    finally Thread.interrupted().discard
+
+  test("buildWith leaves a caller-owned backend open when setup fails"):
+    val boom    = IllegalStateException("timer creation failed")
+    val backend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
+
+    val outcome = Try:
+      CodebergClient.buildWith(
+        configFor(Auth.Anonymous),
+        backend,
+        None,
+        None,
+        () => throw boom,
+        identity,
+      )
+
+    assertEquals(outcome, Failure(boom))
+    assertEquals(backend.closes, 0)
 
   test("released completes at once for a backend the caller supplied, since there is nothing to release"):
     val client = CodebergClient.usingBackend(configFor(Auth.Anonymous), responding(200, CodebergClientSuite.VersionBody))

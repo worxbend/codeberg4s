@@ -318,7 +318,120 @@ final class MiscellaneousApiSuite extends FunSuite with ClientSuiteHarness:
         case (convenience, materialised)                          =>
           fail(s"the rails disagreed: $convenience versus $materialised")
 
+  test("attempt mirrors forward every remaining instance endpoint and match Future rail failures"):
+    val gitignore = orFail(TemplateName.from("Visual Studio"))
+    val label     = orFail(TemplateName.from("Default"))
+    val license   = orFail(TemplateName.from("GNU Affero General Public License v3.0"))
+    val markup    = MarkupRenderRequest.of("# Title", MarkupMode.Gfm)
+
+    for
+      _ <- checkAttemptSuccess(200, """{"forks_disabled":true}""", "GET", s"$Root/settings/repository")(
+             _.repositorySettings()
+           )(s => assertEquals(s.forksDisabled, true))
+      _ <- checkAttemptFailure(MiscellaneousApi.RepositorySettingsOperation)(
+             _.repositorySettings(),
+             _.repositorySettings(),
+           )
+      _ <- checkAttemptSuccess(
+             200,
+             """{"enabled":true,"allowed_types":"image/png,.pdf"}""",
+             "GET",
+             s"$Root/settings/attachment",
+           )(_.attachmentSettings())(s => assertEquals(s.allowedTypes, Vector("image/png", ".pdf")))
+      _ <- checkAttemptFailure(MiscellaneousApi.AttachmentSettingsOperation)(
+             _.attachmentSettings(),
+             _.attachmentSettings(),
+           )
+      _ <- checkAttemptSuccess(200, MiscellaneousApiSuite.ArmoredKey, "GET", s"$Root/signing-key.gpg")(
+             _.signingKey()
+           )(key => assertEquals(key, Some(SigningKey(MiscellaneousApiSuite.ArmoredKey))))
+      _ <- checkAttemptFailure(MiscellaneousApi.SigningKeyOperation)(_.signingKey(), _.signingKey())
+      _ <- checkAttemptSuccess(200, MiscellaneousApiSuite.RenderedHtml, "POST", s"$Root/markdown/raw")(
+             _.renderMarkdownRaw("# Title")
+           )(html => assertEquals(html, RenderedMarkdown(MiscellaneousApiSuite.RenderedHtml)))
+      _ <- checkAttemptFailure(MiscellaneousApi.RenderMarkdownRawOperation)(
+             _.renderMarkdownRaw("# Title"),
+             _.renderMarkdownRaw("# Title"),
+           )
+      _ <- checkAttemptSuccess(200, MiscellaneousApiSuite.UiSettingsBody, "GET", s"$Root/settings/ui")(
+             _.uiSettings()
+           )(settings => assertEquals(settings.defaultTheme, Some("forgejo-auto")))
+      _ <- checkAttemptFailure(MiscellaneousApi.UiSettingsOperation)(_.uiSettings(), _.uiSettings())
+      _ <- checkAttemptSuccess(
+             200,
+             MiscellaneousApiSuite.GitignoreTemplateBody,
+             "GET",
+             s"$Root/gitignore/templates/Visual%20Studio",
+           )(_.gitignoreTemplate(gitignore))(t => assertEquals(t.name, Some("Visual Studio")))
+      _ <- checkAttemptFailure(MiscellaneousApi.GitignoreTemplateOperation)(
+             _.gitignoreTemplate(gitignore),
+             _.gitignoreTemplate(gitignore),
+           )
+      _ <- checkAttemptSuccess(200, """["Default","Advanced"]""", "GET", s"$Root/label/templates")(
+             _.labelTemplates()
+           )(names => assertEquals(names.map(_.value), Vector("Default", "Advanced")))
+      _ <- checkAttemptFailure(MiscellaneousApi.LabelTemplatesOperation)(_.labelTemplates(), _.labelTemplates())
+      _ <- checkAttemptSuccess(
+             200,
+             MiscellaneousApiSuite.LabelTemplateBody,
+             "GET",
+             s"$Root/label/templates/Default",
+           )(_.labelTemplate(label))(labels => assertEquals(labels.map(_.name), Vector("bug", "duplicate")))
+      _ <- checkAttemptFailure(MiscellaneousApi.LabelTemplateOperation)(
+             _.labelTemplate(label),
+             _.labelTemplate(label),
+           )
+      _ <- checkAttemptSuccess(200, MiscellaneousApiSuite.LicenseListBody, "GET", s"$Root/licenses")(
+             _.licenseTemplates()
+           )(entries => assertEquals(entries.headOption.flatMap(_.key), Some("MIT")))
+      _ <- checkAttemptFailure(MiscellaneousApi.LicenseTemplatesOperation)(
+             _.licenseTemplates(),
+             _.licenseTemplates(),
+           )
+      _ <- checkAttemptSuccess(
+             200,
+             MiscellaneousApiSuite.LicenseBody,
+             "GET",
+             s"$Root/licenses/GNU%20Affero%20General%20Public%20License%20v3.0",
+           )(_.licenseTemplate(license))(t => assert(t.body.contains("[year]")))
+      _ <- checkAttemptFailure(MiscellaneousApi.LicenseTemplateOperation)(
+             _.licenseTemplate(license),
+             _.licenseTemplate(license),
+           )
+      _ <- checkAttemptSuccess(200, MiscellaneousApiSuite.RenderedHtml, "POST", s"$Root/markup")(
+             _.renderMarkup(markup)
+           )(html => assertEquals(html, RenderedMarkdown(MiscellaneousApiSuite.RenderedHtml)))
+      _ <- checkAttemptFailure(MiscellaneousApi.RenderMarkupOperation)(
+             _.renderMarkup(markup),
+             _.renderMarkup(markup),
+           )
+    yield ()
+
   // --- assertions -----------------------------------------------------------
+
+  private def checkAttemptSuccess[A](status: Int, body: String, expectedMethod: String, expectedUri: String)(
+      call: MiscellaneousApi.Attempt => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val backend = RecordingBackend(responding(status, body))
+    onApi(backend): api =>
+      call(api.attempt).map:
+        case Right(value) =>
+          check(value)
+          assertEquals(methodOf(backend), expectedMethod)
+          assertEquals(dialled(backend), expectedUri)
+        case Left(error)  => fail(s"expected Right, got Left($error)")
+
+  private def checkAttemptFailure[A](expectedOperation: String)(
+      futureCall: MiscellaneousApi => Future[A],
+      attemptCall: MiscellaneousApi.Attempt => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(404, MiscellaneousApiSuite.NotFoundBody)): api =>
+      for
+        raised <- futureCall(api).failed
+        typed  <- attemptCall(api.attempt)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
 
   /** Both rails must report the same `404`, so the choice between them is a choice of style and nothing else.
     *

@@ -56,6 +56,9 @@ enum ActionStatus:
 
 object ActionStatus:
 
+  private val parseWire: String => Option[ActionStatus] =
+    WireVocabulary.closedParser(values)(_.wireValue)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for anything outside the enumerated set rather than failing, for the reason
@@ -66,7 +69,7 @@ object ActionStatus:
     * Matching is case-insensitive and trims, because nothing but the spec guarantees the casing.
     */
   def parse(value: String): Option[ActionStatus] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    parseWire(value)
 
   extension (status: ActionStatus)
 

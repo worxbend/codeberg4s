@@ -195,5 +195,65 @@ final class IssueLabelApiSuite extends FunSuite with IssueLaneHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].id")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("IssueRequests.labelPath matches the repository label path used by get, edit, and delete"):
+    assertEquals(IssueRequests.labelPath(Handle, Name, Bug), List("repos", "Codeberg", "Community", "labels", "102"))
+
+  test("attempt mirrors forward replace, clear, delete, and match Future rail failures across all label ops"):
+    val editCmd = EditLabel.Empty.describedAs("updated")
+    val addCmd  = LabelUpdate.byId(Vector(Bug))
+    val byId    = LabelRef.ById(Bug)
+
+    for
+      _ <- onApi(RecordingBackend(responding(200, LabelListBody))): api =>
+             api.attempt.replaceOnIssue(Handle, Name, Number, addCmd).map:
+               case Right(labels) => assertEquals(labels.map(_.id), Vector(Bug))
+               case Left(error)   => fail(s"expected Right, got Left($error)")
+      _ <- onApi(RecordingBackend(responding(204, ""))): api =>
+             api.attempt.clearOnIssue(Handle, Name, Number, LabelRemoval.Empty).map:
+               case Right(())   => ()
+               case Left(error) => fail(s"expected Right, got Left($error)")
+      _ <- onApi(RecordingBackend(responding(204, ""))): api =>
+             api.attempt.delete(Handle, Name, Bug).map:
+               case Right(())   => ()
+               case Left(error) => fail(s"expected Right, got Left($error)")
+      _ <- checkAttemptFailure(IssueLabelApi.EditOperation)(
+             _.edit(Handle, Name, Bug, editCmd),
+             _.edit(Handle, Name, Bug, editCmd),
+           )
+      _ <- checkAttemptFailure(IssueLabelApi.DeleteOperation)(_.delete(Handle, Name, Bug), _.delete(Handle, Name, Bug))
+      _ <- checkAttemptFailure(IssueLabelApi.ListOnIssueOperation)(
+             _.listOnIssue(Handle, Name, Number),
+             _.listOnIssue(Handle, Name, Number),
+           )
+      _ <- checkAttemptFailure(IssueLabelApi.AddToIssueOperation)(
+             _.addToIssue(Handle, Name, Number, addCmd),
+             _.addToIssue(Handle, Name, Number, addCmd),
+           )
+      _ <- checkAttemptFailure(IssueLabelApi.ReplaceOnIssueOperation)(
+             _.replaceOnIssue(Handle, Name, Number, addCmd),
+             _.replaceOnIssue(Handle, Name, Number, addCmd),
+           )
+      _ <- checkAttemptFailure(IssueLabelApi.RemoveFromIssueOperation)(
+             _.removeFromIssue(Handle, Name, Number, byId, LabelRemoval.Empty),
+             _.removeFromIssue(Handle, Name, Number, byId, LabelRemoval.Empty),
+           )
+      _ <- checkAttemptFailure(IssueLabelApi.ClearOnIssueOperation)(
+             _.clearOnIssue(Handle, Name, Number, LabelRemoval.Empty),
+             _.clearOnIssue(Handle, Name, Number, LabelRemoval.Empty),
+           )
+    yield ()
+
+  private def checkAttemptFailure[A](expectedOperation: String)(
+      futureCall: IssueLabelApi => Future[A],
+      attemptCall: IssueLabelApi.Attempt => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(404, IssueLaneHarness.NotFoundBody)): api =>
+      for
+        raised <- futureCall(api).failed
+        typed  <- attemptCall(api.attempt)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
+
   private def onApi[A](backend: Backend[Future])(use: IssueLabelApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueLabelApi(pipeline)))

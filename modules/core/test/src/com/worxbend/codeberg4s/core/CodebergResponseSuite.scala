@@ -122,6 +122,19 @@ final class CodebergResponseSuite extends FunSuite:
 
     val nonAscii = CodebergResponse(200, Map("X-CafÉ" -> List("espresso")), ResponseBody.Empty)
     assertEquals(nonAscii.headers, Map("x-café" -> List("espresso")))
+    assertEquals(nonAscii.header("x-café"), Some("espresso"))
+    assertEquals(nonAscii.header("x-cafÉ"), Some("espresso"))
+    assertEquals(nonAscii.header("X-CAFÉ"), Some("espresso"))
+
+    val nonAsciiLower = Map("x-café" -> List("espresso"))
+    val reused        = CodebergResponse(200, nonAsciiLower, ResponseBody.Empty)
+    assert(reused.headers.eq(nonAsciiLower))
+    assertEquals(reused.header("x-café"), Some("espresso"))
+    assertEquals(reused.header("X-CAFÉ"), Some("espresso"))
+
+    val nonAsciiTailUpper = CodebergResponse(200, Map("x-cafÉ" -> List("espresso")), ResponseBody.Empty)
+    assertEquals(nonAsciiTailUpper.headers, Map("x-café" -> List("espresso")))
+    assertEquals(nonAsciiTailUpper.header("x-cafÉ"), Some("espresso"))
 
   test("slow-path lowercasing returns a TreeMap and preserves multi-value order across case variants"):
     val raw      = Map(
@@ -151,6 +164,42 @@ final class CodebergResponseSuite extends FunSuite:
     assertEquals(absent.links, Map.empty[String, String])
     assertEquals(empty.links, Map.empty[String, String])
     assertEquals(multi.links, Map("next" -> "a?page=2", "last" -> "a?page=9"))
+
+  test("toString masks sensitive headers across apply and direct construction while preserving status and body"):
+    val sensitiveEntries = Map(
+      "Set-Cookie"          -> List("s1=secret-cookie-1", "s2=secret-cookie-2"),
+      "Authorization"       -> List("token secret-auth"),
+      "Proxy-Authorization" -> List("Basic secret-proxy"),
+      "Cookie"              -> List("session=secret-session"),
+      "Sudo"                -> List("secret-sudo-user"),
+      "X-Forgejo-OTP"       -> List("secret-forgejo-otp"),
+      "X-Gitea-OTP"         -> List("secret-gitea-otp"),
+      "X-Request-Id"        -> List("req-99"),
+    )
+    val secrets          = List(
+      "secret-cookie-1",
+      "secret-cookie-2",
+      "secret-auth",
+      "secret-proxy",
+      "secret-session",
+      "secret-sudo-user",
+      "secret-forgejo-otp",
+      "secret-gitea-otp",
+      "secret-body-payload",
+    )
+    val body             = ResponseBody.utf8("secret-body-payload")
+    val normalized       = CodebergResponse(200, sensitiveEntries, body)
+    val unnormalized     = new CodebergResponse(200, sensitiveEntries, body)
+
+    List(normalized.toString, unnormalized.toString).foreach: rendered =>
+      assert(rendered.startsWith("CodebergResponse(200,"), rendered)
+      assert(rendered.contains("req-99"), rendered)
+      assert(rendered.contains(body.toString), rendered)
+      assert(rendered.contains(Redaction.Mask), rendered)
+      secrets.foreach(secret => assert(!rendered.contains(secret), s"secret leaked in: $rendered"))
+
+    assert(normalized.toString.contains(s"set-cookie -> List(${Redaction.Mask}, ${Redaction.Mask})"))
+    assert(unnormalized.toString.contains(s"Set-Cookie -> List(${Redaction.Mask}, ${Redaction.Mask})"))
 
   private def headers(entries: (String, String)*): CodebergResponse =
     CodebergResponse(200, entries.map((name, value) => (name, List(value))).toMap, ResponseBody.Empty)

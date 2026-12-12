@@ -70,16 +70,16 @@ final case class TimelineCommentDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, TimelineEvent] =
     for
       identifier <- Wire.validated(at, "id", id)(CommentId.from)
-      actor      <- Wire.nested(at, "user", user)(_.toDomainAt(_))
-      assigned   <- Wire.nested(at, "assignee", assignee)(_.toDomainAt(_))
-      resolver   <- Wire.nested(at, "resolve_doer", resolveDoer)(_.toDomainAt(_))
-      tag        <- Wire.nested(at, "label", label)(_.toDomainAt(_))
-      target     <- Wire.nested(at, "milestone", milestone)(_.toDomainAt(_))
-      previous   <- Wire.nested(at, "old_milestone", oldMilestone)(_.toDomainAt(_))
-      referring  <- Wire.nested(at, "ref_issue", refIssue)(_.toDomainAt(_))
-      dependent  <- Wire.nested(at, "dependent_issue", dependentIssue)(_.toDomainAt(_))
-      quoted     <- Wire.nested(at, "ref_comment", refComment)(_.toDomainAt(_))
-      logged     <- Wire.nested(at, "tracked_time", trackedTime)(_.toDomainAt(_))
+      actor      <- Wire.nestedModel(at, "user", user)
+      assigned   <- Wire.nestedModel(at, "assignee", assignee)
+      resolver   <- Wire.nestedModel(at, "resolve_doer", resolveDoer)
+      tag        <- Wire.nestedModel(at, "label", label)
+      target     <- Wire.nestedModel(at, "milestone", milestone)
+      previous   <- Wire.nestedModel(at, "old_milestone", oldMilestone)
+      referring  <- Wire.nestedModel(at, "ref_issue", refIssue)
+      dependent  <- Wire.nestedModel(at, "dependent_issue", dependentIssue)
+      quoted     <- Wire.nestedModel(at, "ref_comment", refComment)
+      logged     <- Wire.nestedModel(at, "tracked_time", trackedTime)
     yield TimelineEvent(
       id              = identifier,
       eventType       = commentType,
@@ -131,33 +131,34 @@ object TimelineCommentDto:
     * written twice.
     */
   def fromFields(fields: JsonFields): TimelineCommentDto =
-    TimelineCommentDto(
-      id              = fields.number("id"),
-      commentType     = fields.text("type"),
-      body            = fields.text("body"),
-      user            = fields.nested("user").map(UserDto.fromFields),
-      assignee        = fields.nested("assignee").map(UserDto.fromFields),
-      removedAssignee = fields.boolean("removed_assignee"),
-      label           = fields.nested("label").map(LabelDto.fromFields),
-      milestone       = fields.nested("milestone").map(MilestoneDto.fromFields),
-      oldMilestone    = fields.nested("old_milestone").map(MilestoneDto.fromFields),
-      oldTitle        = fields.text("old_title"),
-      newTitle        = fields.text("new_title"),
-      oldRef          = fields.text("old_ref"),
-      newRef          = fields.text("new_ref"),
-      refAction       = fields.text("ref_action"),
-      refCommitSha    = fields.text("ref_commit_sha"),
-      refIssue        = fields.nested("ref_issue").map(IssueDto.fromFields),
-      refComment      = fields.nested("ref_comment").map(CommentDto.fromFields),
-      dependentIssue  = fields.nested("dependent_issue").map(IssueDto.fromFields),
-      resolveDoer     = fields.nested("resolve_doer").map(UserDto.fromFields),
-      reviewId        = fields.number("review_id"),
-      projectId       = fields.number("project_id"),
-      oldProjectId    = fields.number("old_project_id"),
-      trackedTime     = fields.nested("tracked_time").map(TrackedTimeDto.fromFields),
-      htmlUrl         = fields.text("html_url"),
-      issueUrl        = fields.text("issue_url"),
-      pullRequestUrl  = fields.text("pull_request_url"),
-      createdAt       = fields.text("created_at"),
-      updatedAt       = fields.text("updated_at"),
-    )
+    CommentDto.projectCommonFields(fields): (htmlUrl, issueUrl, pullRequestUrl, createdAt, updatedAt, id, body, user) =>
+      TimelineCommentDto(
+        id              = id,
+        commentType     = fields.text("type"),
+        body            = body,
+        user            = user,
+        assignee        = fields.nested("assignee").map(UserDto.fromFields),
+        removedAssignee = fields.boolean("removed_assignee"),
+        label           = fields.nested("label").map(LabelDto.fromFields),
+        milestone       = fields.nested("milestone").map(MilestoneDto.fromFields),
+        oldMilestone    = fields.nested("old_milestone").map(MilestoneDto.fromFields),
+        oldTitle        = fields.text("old_title"),
+        newTitle        = fields.text("new_title"),
+        oldRef          = fields.text("old_ref"),
+        newRef          = fields.text("new_ref"),
+        refAction       = fields.text("ref_action"),
+        refCommitSha    = fields.text("ref_commit_sha"),
+        refIssue        = fields.nested("ref_issue").map(IssueDto.fromFields),
+        refComment      = fields.nested("ref_comment").map(CommentDto.fromFields),
+        dependentIssue  = fields.nested("dependent_issue").map(IssueDto.fromFields),
+        resolveDoer     = fields.nested("resolve_doer").map(UserDto.fromFields),
+        reviewId        = fields.number("review_id"),
+        projectId       = fields.number("project_id"),
+        oldProjectId    = fields.number("old_project_id"),
+        trackedTime     = fields.nested("tracked_time").map(TrackedTimeDto.fromFields),
+        htmlUrl         = htmlUrl,
+        issueUrl        = issueUrl,
+        pullRequestUrl  = pullRequestUrl,
+        createdAt       = createdAt,
+        updatedAt       = updatedAt,
+      )

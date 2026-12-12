@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s
 
 import munit.FunSuite
 
+import java.util.concurrent.atomic.AtomicInteger
+
 /** [[SecretHash]]: the one `hashCode` every credential type routes through.
   *
   * Two properties matter and they pull in opposite directions. Equal material must hash alike, or a credential cannot
@@ -29,3 +31,16 @@ final class SecretHashSuite extends FunSuite:
 
   test("the material is digested as UTF-8"):
     assertEquals(SecretHash.of("é"), 0x4A99557E)
+
+  test("reusing the thread-local digest resets state across varying inputs and threads"):
+    val longInput = "0123456789abcdef".repeat(10)
+    val expected  = SecretHash.of(longInput)
+    assertEquals(SecretHash.of("abc"), 0xBA7816BF)
+    assertEquals(SecretHash.of(""), 0xE3B0C442)
+    assertEquals(SecretHash.of(longInput), expected)
+
+    val workerResult = AtomicInteger(0)
+    val worker       = Thread(() => workerResult.set(SecretHash.of(longInput)))
+    worker.start()
+    worker.join()
+    assertEquals(workerResult.get(), expected)

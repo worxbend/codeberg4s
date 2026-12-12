@@ -79,15 +79,16 @@ object PayloadCommitDto:
 
   /** Projects an already-decoded object, for the branch DTO that embeds this one. */
   def fromFields(fields: JsonFields): PayloadCommitDto =
-    PayloadCommitDto(
-      id           = fields.text("id"),
-      message      = fields.text("message"),
-      url          = fields.text("url"),
-      author       = fields.nested("author").map(GitIdentityDto.fromFields),
-      committer    = fields.nested("committer").map(GitIdentityDto.fromFields),
-      verification = fields.nested("verification").map(VerificationDto.fromFields),
-      timestamp    = fields.text("timestamp"),
-      added        = fields.texts("added"),
-      removed      = fields.texts("removed"),
-      modified     = fields.texts("modified"),
-    )
+    RepoCommitDto.projectCommonFields(fields): (url, author, committer, message, verification) =>
+      PayloadCommitDto(
+        id           = fields.text("id"),
+        message      = message,
+        url          = url,
+        author       = author,
+        committer    = committer,
+        verification = verification,
+        timestamp    = fields.text("timestamp"),
+        added        = fields.texts("added"),
+        removed      = fields.texts("removed"),
+        modified     = fields.texts("modified"),
+      )

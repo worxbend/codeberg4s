@@ -43,7 +43,7 @@ final case class TagDto(
     for
       tagName   <- Wire.validated(at, "name", name)(TagName.from)
       target    <- Wire.validated(at, "id", id)(CommitSha.from)
-      reference <- Wire.nested(at, "commit", commit)(_.toDomainAt(_))
+      reference <- Wire.nestedModel(at, "commit", commit)
     yield Tag(
       name             = tagName,
       message          = message,

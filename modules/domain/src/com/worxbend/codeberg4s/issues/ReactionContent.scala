@@ -15,8 +15,8 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
   * path-free wire value actually needs.
   *
   * The consequence a caller has to know: '''nothing here checks that the instance accepts the reaction.''' A content
-  * the instance does not offer comes back as a `403` or a `404` from
-  * [[com.worxbend.codeberg4s.issues.IssueReactionApi]], not as a [[ValidationError]] here.
+  * the instance does not offer comes back as a `403` or a `404` from `com.worxbend.codeberg4s.issues.IssueReactionApi`,
+  * not as a [[ValidationError]] here.
   *
   * ==Error contract==
   *

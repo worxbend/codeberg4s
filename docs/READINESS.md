@@ -21,7 +21,7 @@ rather than guessing.
 | Gap | Why it matters |
 | --- | --- |
 | **The site has never been observed deployed.** `.github/workflows/site.yml` builds with `scripts/site.sh` and publishes `out/site/html`, and the guides' snippets are compiled against the real sources on every pull request. But the workflow depends on a repository setting (Settings → Pages → Source must be "GitHub Actions") that cannot be verified from a clone. Until someone confirms the page is served, treat hosted documentation as unproven rather than done. |
-| **Duplication is tracked debt, not a clean result.** `./verify.sh --with-slow` passes, but it passes against a *recorded baseline* of 151 groups in `verify.sh` (lowered from earlier 363/159 baselines after `groupedImports = Merge`, promoting `ArrayElements` and `PagingQuery`, and collapsing duplicated domain models). The gate fails on any increase, which is the useful property; it does not mean the code is free of duplication. `docs/LEDGER.md` names the promoted helpers and remaining ownership rules. |
+| **Duplication is tracked debt, not a clean result.** `./verify.sh --with-slow` passes, but it passes against a *recorded baseline* of 118 groups in `verify.sh` (lowered from earlier 363/159/151 baselines after `groupedImports = Merge`, promoting `ArrayElements` and `PagingQuery`, collapsing duplicated domain models, and extracting shared codec DTO helpers). The gate fails on any increase, which is the useful property; it does not mean the code is free of duplication. `docs/LEDGER.md` names the promoted helpers and remaining ownership rules. |
 | **Property coverage has one open area.** ScalaCheck suites carry the `Property` tag and are excluded from the default gate. They now cover domain identifiers, secrets, pagination value types, codec round-trip/totality laws (`JsonProps`, `ApiErrorBodyCodecProps`), and retry bounds (`RetryEngineProps`); `PageWalk` still relies on example-based tests (`docs/ROADMAP.md` §"Phase 2"). |
 
 ## Resolved since this document was first written
@@ -35,7 +35,7 @@ Checked, not assumed:
 - **Binary-compatibility policy** — MIMA is wired on the shared publish trait via `mill-mima` 0.2.2 and armed with `Publish.binaryCompatibleWith = Seq("0.1.1")` in `build.mill`. `RELEASING.md` carries the measured filter needed for the static forwarders on response models.
 - **Worked examples that compile** — `modules/examples` is inside the gate, so an example that stops compiling fails the build. `verify.sh` step 3 exists specifically to stop a source tree drifting outside the build.
 - **Task-oriented documentation** — ten guides under `site/src/guides/`, with mdoc compiling their snippets.
-- **`--with-slow` is green** — `verify.sh` tracks the `151` CPD baseline (`ArrayElements`, `PagingQuery`, and `PathSegment` promoted; duplicate domain models collapsed) and enforces the CRAP ≤ 30 gate.
+- **`--with-slow` is green** — `verify.sh` tracks the `118` CPD baseline (`ArrayElements`, `PagingQuery`, and `PathSegment` promoted; duplicate domain models collapsed; shared codec helpers extracted) and enforces the CRAP ≤ 30 gate.
 
 ## Nice to have — post-0.1.1
 

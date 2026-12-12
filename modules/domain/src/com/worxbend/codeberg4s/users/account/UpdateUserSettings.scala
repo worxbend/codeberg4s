@@ -17,7 +17,7 @@ package com.worxbend.codeberg4s.users.account
   *
   * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Setting a
   * value twice is setting it once, which is what makes the call idempotent and therefore safe to retry — see
-  * [[com.worxbend.codeberg4s.users.account.UserAccountApi.updateSettings]], which states the argument.
+  * `com.worxbend.codeberg4s.users.account.UserAccountApi.updateSettings`, which states the argument.
   *
   * @param fullName
   *   the display name to store

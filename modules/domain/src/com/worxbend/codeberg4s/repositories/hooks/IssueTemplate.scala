@@ -52,7 +52,7 @@ final case class IssueTemplate private[codeberg4s] (
   * `spec/swagger.v1.json` declares both as `type: object` with `additionalProperties: {}` — an object whose values may
   * be '''anything''', with no schema at all. There is nothing to model, and the `domain` module depends on nothing but
   * the standard library and so cannot hold a JSON tree. Each value is therefore kept as text under this rule, applied
-  * by [[com.worxbend.codeberg4s.repositories.hooks.wire.IssueFormFieldDto]]:
+  * by `com.worxbend.codeberg4s.repositories.hooks.wire.IssueFormFieldDto`:
   *
   *   - a value that is a JSON string is unwrapped, so `label` reads as `Bug report` and not as `"Bug report"`;
   *   - any other value keeps its compact JSON rendering, so `options` reads as `["v1","v2"]` and `required` as `true`.

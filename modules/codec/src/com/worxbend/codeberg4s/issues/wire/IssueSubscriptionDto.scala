@@ -26,7 +26,7 @@ final case class IssueSubscriptionDto(
     * '''Cannot fail, and there is no `toDomainAt`.''' Nothing is required: the two flags default to `false`, which is
     * the honest reading of "the instance did not say this account is subscribed", and no endpoint returns this object
     * inside an array, so there is no nested path a failure could be reported at. The `Either` is kept so the DTO
-    * composes with [[com.worxbend.codeberg4s.client.WireDecode]] exactly like every other one.
+    * composes with `com.worxbend.codeberg4s.client.WireDecode` exactly like every other one.
     */
   def toDomain: Either[DecodeFailure, IssueSubscription] =
     Right(

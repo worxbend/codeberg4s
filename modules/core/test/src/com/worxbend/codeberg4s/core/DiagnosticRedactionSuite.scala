@@ -165,3 +165,21 @@ final class DiagnosticRedactionSuite extends FunSuite:
 
     // Saturates maxChars + maxSecretLength at Int.MaxValue without overflow
     assertEquals(redaction.excerpt(ResponseBody.utf8("hello secret-tok"), Int.MaxValue), s"hello ${Redaction.Mask}")
+
+  test("indexOf slice scrubbing preserves clean slices, overlapping spans, adjacent spans, and limit boundaries"):
+    val password = "aba"
+    val wire     = Base64.getEncoder.encodeToString(s"u:$password".getBytes(StandardCharsets.UTF_8))
+    val red      = basic("u", password)
+    val prefix   = "clean-" * 20
+    val suffix   = "-tail" * 20
+    assertEquals(
+      red.text(s"${prefix}ababa-${wire}aba-$password$password$suffix"),
+      s"$prefix${Redaction.Mask}-${Redaction.Mask}${Redaction.Mask}-${Redaction.Mask}${Redaction.Mask}$suffix",
+    )
+
+    val tok = token("aba")
+    assertEquals(tok.excerpt(ResponseBody.utf8("xababatail"), 4), s"x${Redaction.Mask}")
+    assertEquals(tok.excerpt(ResponseBody.utf8("xabatail"), 4), s"x${Redaction.Mask}")
+    assertEquals(tok.excerpt(ResponseBody.utf8("xaabatail"), 3), "xa*")
+    assertEquals(tok.excerpt(ResponseBody.utf8("xxabatail"), 5), s"xx${Redaction.Mask}")
+    assertEquals(tok.excerpt(ResponseBody.utf8("xaaabatail"), 3), "xaa")

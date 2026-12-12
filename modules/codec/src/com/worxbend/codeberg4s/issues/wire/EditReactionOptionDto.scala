@@ -12,7 +12,7 @@ import com.worxbend.codeberg4s.issues.ReactionContent
   *
   * `DELETE /repos/{owner}/{repo}/issues/{index}/reactions` takes this same object, because "which reaction" is not in
   * the URL. That is unusual — RFC 9110 permits a body on `DELETE` but gives it no defined semantics — and it is why
-  * [[com.worxbend.codeberg4s.issues.IssueReactionApi]]'s removal methods build a request with a body where every other
+  * `com.worxbend.codeberg4s.issues.IssueReactionApi`'s removal methods build a request with a body where every other
   * `DELETE` in this library builds one without.
   *
   * The model declares one optional property, `content`, and it is always emitted: a reaction call that names no

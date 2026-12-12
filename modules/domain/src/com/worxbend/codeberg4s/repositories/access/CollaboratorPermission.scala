@@ -39,6 +39,9 @@ enum CollaboratorPermission(val wireName: String) extends WireVocabulary:
 
 object CollaboratorPermission:
 
+  private val parseWire: String => Option[CollaboratorPermission] =
+    WireVocabulary.closedVocabularyParser(values)
+
   /** Parses Forgejo's lowercase spelling.
     *
     * Answers `None` for anything outside the three declared values rather than failing. Matching is case-insensitive
@@ -48,4 +51,4 @@ object CollaboratorPermission:
     * because no response model carries this narrow enum — see the type's own note on the read side.
     */
   def parse(value: String): Option[CollaboratorPermission] =
-    WireVocabulary.parse(values, value)
+    parseWire(value)

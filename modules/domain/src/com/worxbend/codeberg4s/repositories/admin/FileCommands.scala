@@ -155,8 +155,8 @@ object CreateFile:
   * about it, and wrote it back would silently discard whatever landed in between.
   *
   * It is also what makes the retry decision defensible. `RepositoryContentApi.updateFile` is
-  * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]: after a lost success the file's sha has already changed, so
-  * a repeat cannot overwrite anything — it fails with a `409`. That is the right failure, but it is still a failure a
+  * `com.worxbend.codeberg4s.core.RetryEligibility.Never`: after a lost success the file's sha has already changed, so a
+  * repeat cannot overwrite anything — it fails with a `409`. That is the right failure, but it is still a failure a
   * caller would be told about for a call that in fact succeeded, which is exactly the case the retry rules say not to
   * repeat.
   *

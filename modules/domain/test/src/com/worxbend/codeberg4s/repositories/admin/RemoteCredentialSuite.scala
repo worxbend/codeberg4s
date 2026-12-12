@@ -4,8 +4,13 @@ import com.worxbend.codeberg4s.CallContext
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.repositories.RepoSlug
+import com.worxbend.codeberg4s.repositories.Repository
+import com.worxbend.codeberg4s.repositories.RepositoryId
+import com.worxbend.codeberg4s.users.User
 
 import munit.FunSuite
 
@@ -106,6 +111,100 @@ final class RemoteCredentialSuite extends FunSuite:
 
     assert(!command.toString.contains("SECRET"), s"the generated toString leaked the credential: $command")
 
+  test("CreatePushMirror.toString masks credential-bearing remoteAddress while keeping the field intact"):
+    Vector(
+      "https://bot:SECRET@example.test/a/b.git" -> Vector("bot:", "SECRET"),
+      "https://TOKEN@example.test/a/b.git"      -> Vector("TOKEN@"),
+      "//bot:SECRET@example.test/a/b.git"       -> Vector("bot:", "SECRET"),
+      "ssh://git:SECRET@example.test/a/b.git"   -> Vector("git:", "SECRET"),
+      "git:SECRET@example.test:a/b.git"         -> Vector("git:", "SECRET"),
+    ).foreach: (remote, leakedMarkers) =>
+      val command  = CreatePushMirror.to(remote)
+      val rendered = command.toString
+      assertEquals(command.remoteAddress, remote)
+      assert(rendered.contains(RemoteCredential.Redacted), s"expected mask in '$rendered'")
+      leakedMarkers.foreach: marker =>
+        assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
+
+  test("CreatePushMirror.toString leaves credential-free SSH and HTTPS remotes readable"):
+    Vector(
+      "ssh://git@example.test/a/b.git",
+      "git@example.test:a/b.git",
+      "https://example.test/a/b.git",
+    ).foreach: remote =>
+      val rendered = CreatePushMirror.to(remote).toString
+      assert(rendered.contains(remote), s"expected safe remote '$remote' in '$rendered'")
+
+  test("MigrateRepository.toString masks credential-bearing cloneAddress and lfsEndpoint while keeping fields intact"):
+    val cloneUrl = "https://octocat:CLONESECRET@github.com/a/b.git"
+    val lfsUrl   = "https://lfsuser:LFSSECRET@lfs.example/a/b.git"
+    val command  = MigrateRepository.from(cloneUrl, repo("b")).withLfsFrom(lfsUrl)
+    val rendered = command.toString
+
+    assertEquals(command.cloneAddress, cloneUrl)
+    assertEquals(command.lfsEndpoint, Some(lfsUrl))
+    assert(rendered.contains(s"MigrateRepository(${RemoteCredential.Redacted},"), rendered)
+    assert(rendered.contains(s"Some(${RemoteCredential.Redacted})"), rendered)
+    Vector("octocat:", "CLONESECRET", "lfsuser:", "LFSSECRET").foreach: marker =>
+      assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
+
+  test("MigrateRepository.toString leaves credential-free SSH remotes readable"):
+    Vector(
+      "ssh://git@github.com/a/b.git",
+      "git@github.com:a/b.git",
+    ).foreach: remote =>
+      val lfs      = "https://lfs.example/a/b.git"
+      val rendered = MigrateRepository.from(remote, repo("b")).withLfsFrom(lfs).toString
+      assert(rendered.contains(remote), s"expected safe remote '$remote' in '$rendered'")
+      assert(rendered.contains(lfs), s"expected safe lfsEndpoint '$lfs' in '$rendered'")
+
+  test("Repository.toString masks credential-bearing cloneUrl and originalUrl across parents while keeping fields"):
+    val parentClone    = "ssh://git:PARENTSECRET@upstream.test/a/parent.git"
+    val parentOriginal = "//mirror:PARENTTOKEN@upstream.test/a/origin.git"
+    val parentRepo     =
+      sampleRepository(
+        id          = 1L,
+        cloneUrl    = Some(parentClone),
+        sshUrl      = Some("ssh://git@upstream.test/a/parent.git"),
+        originalUrl = Some(parentOriginal),
+        parent      = None,
+      )
+    val childClone     = "https://bot:CHILDSECRET@codeberg.org/a/b.git"
+    val childOriginal  = "https://CHILDTOKEN@github.com/a/b.git"
+    val childRepo      =
+      sampleRepository(
+        id          = 2L,
+        cloneUrl    = Some(childClone),
+        sshUrl      = Some("git@codeberg.org:a/b.git"),
+        originalUrl = Some(childOriginal),
+        parent      = Some(parentRepo),
+      )
+
+    val rendered = childRepo.toString
+    assertEquals(childRepo.cloneUrl, Some(childClone))
+    assertEquals(childRepo.originalUrl, Some(childOriginal))
+    assertEquals(childRepo.parent.flatMap(_.cloneUrl), Some(parentClone))
+    assert(rendered.contains(RemoteCredential.Redacted), rendered)
+    assert(rendered.contains("git@codeberg.org:a/b.git"), rendered)
+    assert(rendered.contains("ssh://git@upstream.test/a/parent.git"), rendered)
+    Vector("bot:", "CHILDSECRET", "CHILDTOKEN@", "PARENTSECRET", "PARENTTOKEN").foreach: marker =>
+      assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
+
+  test("Repository.toString leaves credential-free SSH remotes in cloneUrl and originalUrl readable"):
+    val repoModel =
+      sampleRepository(
+        id          = 3L,
+        cloneUrl    = Some("ssh://git@codeberg.org/a/b.git"),
+        sshUrl      = Some("git@codeberg.org:a/b.git"),
+        originalUrl = Some("git@github.com:a/b.git"),
+        parent      = None,
+      )
+    val rendered  = repoModel.toString
+
+    assert(rendered.contains("ssh://git@codeberg.org/a/b.git"), rendered)
+    assert(rendered.contains("git@codeberg.org:a/b.git"), rendered)
+    assert(rendered.contains("git@github.com:a/b.git"), rendered)
+
   private def credential(value: String): RemoteCredential =
     RemoteCredential.from(value) match
       case Right(secret) => secret
@@ -115,6 +214,92 @@ final class RemoteCredentialSuite extends FunSuite:
     RepoName.from(value) match
       case Right(name) => name
       case Left(error) => fail(s"invalid fixture: ${error.field} ${error.message}")
+
+  private def owner(value: String): Owner =
+    Owner.from(value) match
+      case Right(handle) => handle
+      case Left(error)   => fail(s"invalid fixture: ${error.field} ${error.message}")
+
+  private def repoId(value: Long): RepositoryId =
+    RepositoryId.from(value) match
+      case Right(id)   => id
+      case Left(error) => fail(s"invalid fixture: ${error.field} ${error.message}")
+
+  private def sampleRepository(
+      id: Long,
+      cloneUrl: Option[String],
+      sshUrl: Option[String],
+      originalUrl: Option[String],
+      parent: Option[Repository],
+  ): Repository =
+    val account                   = owner("a")
+    val name                      = repo("b")
+    val user                      =
+      User(
+        id                       = 10L,
+        login                    = account,
+        fullName                 = None,
+        email                    = None,
+        avatarUrl                = None,
+        htmlUrl                  = None,
+        language                 = None,
+        location                 = None,
+        pronouns                 = None,
+        website                  = None,
+        description              = None,
+        visibility               = None,
+        isAdmin                  = false,
+        isActive                 = true,
+        isRestricted             = false,
+        isProhibitedFromLogin    = false,
+        followersCount           = 0L,
+        followingCount           = 0L,
+        starredRepositoriesCount = 0L,
+        createdAt                = None,
+        lastLoginAt              = None,
+      )
+    Repository(
+      id                   = repoId(id),
+      slug                 = RepoSlug(account, name),
+      fullName             = s"${account.value}/${name.value}",
+      owner                = user,
+      description          = None,
+      htmlUrl              = None,
+      cloneUrl             = cloneUrl,
+      sshUrl               = sshUrl,
+      originalUrl          = originalUrl,
+      website              = None,
+      defaultBranch        = None,
+      language             = None,
+      avatarUrl            = None,
+      topics               = Vector.empty,
+      sizeKb               = 0L,
+      starsCount           = 0L,
+      forksCount           = 0L,
+      watchersCount        = 0L,
+      openIssuesCount      = 0L,
+      openPullRequestCount = 0L,
+      releaseCount         = 0L,
+      isPrivate            = false,
+      isInternal           = false,
+      isFork               = parent.isDefined,
+      isTemplate           = false,
+      isMirror             = false,
+      isArchived           = false,
+      isEmpty              = false,
+      hasIssues            = true,
+      hasWiki              = true,
+      hasPullRequests      = true,
+      hasProjects          = false,
+      hasReleases          = true,
+      hasPackages          = false,
+      hasActions           = false,
+      permissions          = None,
+      parent               = parent,
+      createdAt            = None,
+      updatedAt            = None,
+      archivedAt           = None,
+    )
 
   test("a validation error from this type names only its own field"):
     val failure: Option[ValidationError] = RemoteCredential.from("").swap.toOption

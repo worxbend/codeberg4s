@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.actions.RegisterRunner
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `RegisterRunnerOptions` request model — the body of `POST /repos/{owner}/{repo}/actions/runners`.
   *
@@ -16,11 +19,8 @@ private[codeberg4s] object RegisterRunnerOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: RegisterRunner): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: RegisterRunner): List[(String, JsonValue)] =
-    List(
-      Some("name" -> JsonValue.Str(command.name)),
-      command.description.map(text => "description" -> JsonValue.Str(text)),
-      Option.when(command.isEphemeral)("ephemeral" -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("name" -> JsonValue.Str(command.name)).discard
+    WireValues.appendStr(builder, "description", command.description)
+    WireValues.appendTrue(builder, "ephemeral", command.isEphemeral)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -7,6 +7,7 @@ import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
 import java.io.{ByteArrayOutputStream, InputStream}
+import java.util.Arrays
 
 /** The adapter's incremental decoded-byte allocation boundary. */
 private[transport] object BoundedResponseBody:
@@ -61,9 +62,10 @@ private[transport] object BoundedResponseBody:
           case Right(_) => stream.close()
         result
 
-  private def isFatal(error: Throwable): Boolean =
+  /** Whether `error` is a fatal VM throwable rather than a transport or interrupt failure. */
+  private[transport] def isFatal(error: Throwable): Boolean =
     error match
-      case _: InterruptedException => false
+      case _: InterruptedException => false // intentional transport classification, not VM failure
       case other                   => !NonFatal(other)
 
   private def hasFatalCause(error: Throwable): Boolean =
@@ -84,27 +86,75 @@ private[transport] object BoundedResponseBody:
       val effectiveLimit = math.min(limit, MaxArrayBytes)
       if effectiveLimit <= 0L then readAtLimit(stream, effectiveLimit, Array.emptyByteArray)
       else
-        val output = ByteArrayOutputStream()
         val buffer = new Array[Byte](math.min(effectiveLimit, BufferSize.toLong).toInt)
-        @tailrec
-        def readLoop(remaining: Long): Either[TransportFailure, Array[Byte]] =
-          if remaining <= 0L then readAtLimit(stream, effectiveLimit, output.toByteArray)
+        readIntoBuffer(stream, buffer, effectiveLimit)
+
+  private def readIntoBuffer(
+      stream: InputStream,
+      buffer: Array[Byte],
+      effectiveLimit: Long,
+  ): Either[TransportFailure, Array[Byte]] =
+    @tailrec
+    def loop(filled: Int): Either[TransportFailure, Array[Byte]] =
+      if filled >= buffer.length then
+        if effectiveLimit <= buffer.length.toLong then readAtLimit(stream, effectiveLimit, buffer)
+        else overflow(stream, buffer, effectiveLimit)
+      else
+        val requested = buffer.length - filled
+        val count     = stream.read(buffer, filled, requested)
+        if count < 0 then Right(exactSlice(buffer, filled))
+        else if count > requested then unexpectedReadCount(count, requested)
+        else if count > 0 then loop(filled + count)
+        else
+          // Defensive progress for foreign streams returning zero on a read.
+          val byte = stream.read()
+          if byte < 0 then Right(exactSlice(buffer, filled))
           else
-            val requested = math.min(remaining, buffer.length.toLong).toInt
-            val count     = stream.read(buffer, 0, requested)
-            if count < 0 then Right(output.toByteArray)
-            else if count > requested then
-              Left(
-                TransportFailure(
-                  TransportCause.Unknown(s"decoded stream returned $count bytes for a $requested-byte read")
-                )
-              )
-            else if count > 0 then
-              output.write(buffer, 0, count)
-              readLoop(remaining - count.toLong)
-            else if readSingleByte(stream, output) then readLoop(remaining - 1L)
-            else Right(output.toByteArray)
-        readLoop(effectiveLimit)
+            buffer(filled) = byte.toByte
+            loop(filled + 1)
+    loop(0)
+
+  private def overflow(
+      stream: InputStream,
+      buffer: Array[Byte],
+      effectiveLimit: Long,
+  ): Either[TransportFailure, Array[Byte]] =
+    val next = stream.read()
+    if next < 0 then Right(buffer)
+    else
+      val initialCapacity = math.min(effectiveLimit, (BufferSize * 2).toLong).toInt
+      val output          = ByteArrayOutputStream(initialCapacity)
+      output.write(buffer, 0, buffer.length)
+      output.write(next)
+      readRemaining(stream, buffer, output, effectiveLimit, effectiveLimit - buffer.length.toLong - 1L)
+
+  @tailrec
+  private def readRemaining(
+      stream: InputStream,
+      buffer: Array[Byte],
+      output: ByteArrayOutputStream,
+      effectiveLimit: Long,
+      remaining: Long,
+  ): Either[TransportFailure, Array[Byte]] =
+    if remaining <= 0L then readAtLimit(stream, effectiveLimit, output.toByteArray)
+    else
+      val requested = math.min(remaining, buffer.length.toLong).toInt
+      val count     = stream.read(buffer, 0, requested)
+      if count < 0 then Right(output.toByteArray)
+      else if count > requested then unexpectedReadCount(count, requested)
+      else if count > 0 then
+        output.write(buffer, 0, count)
+        readRemaining(stream, buffer, output, effectiveLimit, remaining - count.toLong)
+      else if readSingleByte(stream, output) then
+        readRemaining(stream, buffer, output, effectiveLimit, remaining - 1L)
+      else Right(output.toByteArray)
+
+  private def exactSlice(buffer: Array[Byte], total: Int): Array[Byte] =
+    if total <= 0 then Array.emptyByteArray
+    else Arrays.copyOf(buffer, total)
+
+  private def unexpectedReadCount(count: Int, requested: Int): Either[TransportFailure, Array[Byte]] =
+    Left(TransportFailure(TransportCause.Unknown(s"decoded stream returned $count bytes for a $requested-byte read")))
 
   private def readAtLimit(
       stream: InputStream,

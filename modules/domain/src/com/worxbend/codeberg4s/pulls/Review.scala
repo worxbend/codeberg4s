@@ -14,7 +14,7 @@ import java.time.Instant
   *
   * Forgejo's `PullReview` also carries a `team` — a review requested from a whole team rather than an account. That
   * field is `null` on all three fixture rows and its payload is the organisation wave's `Team` model, so it is kept on
-  * [[com.worxbend.codeberg4s.pulls.wire.ReviewDto]] and not modelled here.
+  * `com.worxbend.codeberg4s.pulls.wire.ReviewDto` and not modelled here.
   *
   * @param id
   *   the instance-wide identifier; see [[ReviewId]]
@@ -23,7 +23,7 @@ import java.time.Instant
   *   it sends for a stateless row. See [[ReviewState.parse]]
   * @param body
   *   the review's summary text, absent when the reviewer left none. Empty on every row of the fixture, which
-  *   [[com.worxbend.codeberg4s.codec.JsonFields.text]] reads as absence
+  *   `com.worxbend.codeberg4s.codec.JsonFields.text` reads as absence
   * @param author
   *   the account that reviewed, or whose review was requested
   * @param commit

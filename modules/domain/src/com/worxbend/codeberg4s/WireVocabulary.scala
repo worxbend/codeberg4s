@@ -69,6 +69,26 @@ object WireVocabulary:
         else loop(at + 1)
     loop(0)
 
+  /** Builds a closed-set parser that captures `values` and each member's `spelling` once.
+    *
+    * Each lookup trims `value` and folds ASCII case only, returning a pre-allocated `Some(member)` or `None` without
+    * cloning `values` or allocating per-call closures.
+    */
+  private[codeberg4s] def closedParser[A](values: Array[A])(spelling: A => String): String => Option[A] =
+    val spellings = Array.tabulate(values.length)(at => spelling(values(at)))
+    val options   = Array.tabulate[Option[A]](values.length)(at => Some(values(at)))
+    value =>
+      val trimmed                           = value.trim
+      @tailrec def loop(at: Int): Option[A] =
+        if at >= spellings.length then None
+        else if asciiEqualsIgnoreCase(spellings(at), trimmed) then options(at)
+        else loop(at + 1)
+      loop(0)
+
+  /** [[closedParser]] specialized for [[WireVocabulary]] members. */
+  private[codeberg4s] def closedVocabularyParser[A <: WireVocabulary](values: Array[A]): String => Option[A] =
+    closedParser(values)(_.wireName)
+
   /** Builds a total parser for an open enum whose unknown values are preserved verbatim (trimmed) in `other`.
     *
     * Known spellings are normalized with [[asciiLowerCase]] once when the parser is built, so incoming values only need
@@ -108,6 +128,16 @@ object WireVocabulary:
           builder.append(asciiLowerChar(value.charAt(at))).discard
           lower(at + 1)
       lower(upperAt)
+
+  /** Whether `char` is one of `0`-`9`, `a`-`f` or `A`-`F`.
+    *
+    * Spelled out as range comparisons rather than delegating to `Character.digit`, which also accepts non-ASCII decimal
+    * digits of other Unicode scripts.
+    */
+  private[codeberg4s] def isAsciiHexDigit(char: Char): Boolean =
+    (char >= '0' && char <= '9') ||
+    (char >= 'a' && char <= 'f') ||
+    (char >= 'A' && char <= 'F')
 
   private def asciiLowerChar(char: Char): Char =
     if char >= 'A' && char <= 'Z' then (char + ('a' - 'A')).toChar else char

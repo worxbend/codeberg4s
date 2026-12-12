@@ -469,7 +469,159 @@ final class RepositoryGitApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals((ctx.operation, status), (RepositoryGitApi.ApplyDiffPatchOperation, 423))
         case other                                      => fail(s"expected an Api failure, got $other")
 
+  test("git, statuses, and files attempt mirrors forward remaining operations and match Future rail failures"):
+    val base   = "https://forge.example/api/v1/repos/worxbend/codeberg4s"
+    val main   = ref("main")
+    val readme = path("README.md")
+    val range  = CompareRange.between(ref("v1.0"), ref("renovate/deps"))
+
+    for
+      _ <- checkAttempt(
+             200,
+             s"[${RepositoryGitApiSuite.BlobBody}]",
+             "GET",
+             s"$base/git/blobs",
+             RepositoryGitApi.GetBlobsOperation
+           )(
+             _.getBlobs(Handle, Name, Vector(Sha))
+           )(_.attempt.getBlobs(Handle, Name, Vector(Sha)))(b => assertEquals(b.size, 1))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.CommitBody,
+             "GET",
+             s"$base/git/commits/${Sha.value}",
+             RepositoryGitApi.GetCommitOperation
+           )(
+             _.getCommit(Handle, Name, Sha, CommitInclude.Default)
+           )(_.attempt.getCommit(Handle, Name, Sha, CommitInclude.Default))(c => assertEquals(c.sha, Sha))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.DiffBody,
+             "GET",
+             s"$base/git/commits/${Sha.value}.diff",
+             RepositoryGitApi.GetCommitDiffOperation
+           )(
+             _.getCommitDiff(Handle, Name, Sha, DiffType.Diff)
+           )(_.attempt.getCommitDiff(Handle, Name, Sha, DiffType.Diff))(d =>
+             assertEquals(d, RepositoryGitApiSuite.DiffBody)
+           )
+      _ <- checkAttempt(
+             200,
+             """{"message":"seen"}""",
+             "GET",
+             s"$base/git/notes/${Sha.value}",
+             RepositoryGitApi.GetNoteOperation
+           )(
+             _.getNote(Handle, Name, Sha, CommitInclude.Minimal)
+           )(_.attempt.getNote(Handle, Name, Sha, CommitInclude.Minimal))(n => assertEquals(n.message, Some("seen")))
+      _ <-
+        checkAttempt(200, RepositoryGitApiSuite.RefsBody, "GET", s"$base/git/refs", RepositoryGitApi.ListRefsOperation)(
+          _.refs(Handle, Name)
+        )(_.attempt.refs(Handle, Name))(r => assertEquals(r.map(_.name.value), Vector("refs/heads/main")))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.RefsBody,
+             "GET",
+             s"$base/git/refs/refs/heads/main",
+             RepositoryGitApi.ListMatchingRefsOperation
+           )(
+             _.matchingRefs(Handle, Name, ref("refs/heads/main"))
+           )(_.attempt.matchingRefs(Handle, Name, ref("refs/heads/main")))(r => assertEquals(r.size, 1))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.AnnotatedTagBody,
+             "GET",
+             s"$base/git/tags/${Sha.value}",
+             RepositoryGitApi.GetAnnotatedTagOperation
+           )(
+             _.getAnnotatedTag(Handle, Name, Sha)
+           )(_.attempt.getAnnotatedTag(Handle, Name, Sha))(t => assertEquals(t.name.value, "v1.0"))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.CompareBody,
+             "GET",
+             s"$base/compare/v1.0...renovate/deps",
+             RepositoryGitApi.CompareOperation
+           )(
+             _.compare(Handle, Name, range)
+           )(_.attempt.compare(Handle, Name, range))(c => assertEquals(c.totalCommits, 3L))
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.CombinedStatusBody,
+             "GET",
+             s"$base/commits/main/status",
+             CommitStatusApi.GetCombinedStatusOperation
+           )(
+             _.statuses.getCombinedStatus(Handle, Name, main, PageParams.First)
+           )(_.statuses.attempt.getCombinedStatus(Handle, Name, main, PageParams.First))(s =>
+             assertEquals(s.totalCount, 2L)
+           )
+      _ <- checkAttempt(200, "[]", "GET", s"$base/commits/main/statuses", CommitStatusApi.ListStatusesOperation)(
+             _.statuses.statuses(Handle, Name, main, CommitStatusQuery.Empty, PageParams.First)
+           )(_.statuses.attempt.statuses(Handle, Name, main, CommitStatusQuery.Empty, PageParams.First))(p =>
+             assert(p.items.isEmpty)
+           )
+      _ <- checkAttempt(
+             200,
+             RepositoryGitApiSuite.PullRequestBody,
+             "GET",
+             s"$base/commits/${Sha.value}/pull",
+             CommitStatusApi.GetCommitPullRequestOperation
+           )(
+             _.statuses.getCommitPullRequest(Handle, Name, Sha)
+           )(_.statuses.attempt.getCommitPullRequest(Handle, Name, Sha))(pr => assertEquals(pr.number.value, 42L))
+      _ <- checkAttempt(
+             200,
+             """{"indent_style":"space"}""",
+             "GET",
+             s"$base/editorconfig/README.md",
+             RepositoryFileApi.GetEditorConfigOperation
+           )(
+             _.files.getEditorConfig(Handle, Name, readme, None)
+           )(_.files.attempt.getEditorConfig(Handle, Name, readme, None))(ec =>
+             assertEquals(ec.valueOf("indent_style"), Some("space"))
+           )
+      _ <- checkAttempt(200, "# codeberg4s\n", "GET", s"$base/raw/README.md", RepositoryFileApi.GetRawFileOperation)(
+             _.files.getRawFile(Handle, Name, readme, None)
+           )(_.files.attempt.getRawFile(Handle, Name, readme, None))(raw => assertEquals(raw, "# codeberg4s\n"))
+      _ <- checkAttempt(200, "raw", "GET", s"$base/raw/README.md", RepositoryFileApi.GetRawFileBytesOperation)(
+             _.files.getRawFileBytes(Handle, Name, readme, None)
+           )(_.files.attempt.getRawFileBytes(Handle, Name, readme, None))(r => assertEquals(r.body.text, "raw"))
+      _ <- checkAttempt(200, "media", "GET", s"$base/media/README.md", RepositoryFileApi.GetMediaFileOperation)(
+             _.files.getMediaFile(Handle, Name, readme, None)
+           )(_.files.attempt.getMediaFile(Handle, Name, readme, None))(r => assertEquals(r.body.text, "media"))
+    yield ()
+
   // --- harness --------------------------------------------------------------
+
+  private def checkAttempt[A](
+      status: Int,
+      body: String,
+      expectedMethod: String,
+      expectedPath: String,
+      expectedOperation: String,
+  )(
+      futureCall: RepositoryGitApi => Future[A]
+  )(
+      attemptCall: RepositoryGitApi => Future[Either[CodebergError, A]]
+  )(check: A => Unit): Future[Unit] =
+    val okBackend = RecordingBackend(responding(status, body))
+    for
+      _ <- onApi(okBackend): api =>
+             attemptCall(api).map:
+               case Right(value) =>
+                 check(value)
+                 assertEquals(methodOf(okBackend), expectedMethod)
+                 assertEquals(pathOf(okBackend), expectedPath)
+               case Left(error)  => fail(s"expected Right, got Left($error)")
+      _ <- onApi(responding(404, RepositoryGitApiSuite.NotFoundBody)): api =>
+             for
+               raised <- futureCall(api).failed
+               typed  <- attemptCall(api)
+             yield
+               assertEquals(operationOf(typed), expectedOperation)
+               assertRailsAgree(raised, typed)
+    yield ()
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: RepositoryGitApi => Future[A]): Future[A] =

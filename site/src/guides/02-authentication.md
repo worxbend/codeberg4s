@@ -192,7 +192,7 @@ This is a guarantee with tests behind it, not an intention.
   is therefore safe to log in full.
 - `Password` behaves identically.
 - No `CodebergError` can contain a credential. The URI inside a `CallContext` is
-  redacted by the transport *before* the context is built, and
+  redacted by `ApiPipeline` (`core`) *before* the context is built, and
   `CodebergException`'s message is `CodebergError.describe`, which is assembled
   only from that redacted context and from server-supplied text.
 - The `Telemetry` callbacks receive the same already-redacted values, so an

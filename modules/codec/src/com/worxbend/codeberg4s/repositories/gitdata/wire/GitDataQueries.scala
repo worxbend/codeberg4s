@@ -1,15 +1,12 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
-import com.worxbend.codeberg4s.codec.PagingQuery
+import com.worxbend.codeberg4s.codec.{PagingQuery, QueryValues}
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.gitdata.{CommitInclude, CommitStatusQuery, RefName}
 import com.worxbend.codeberg4s.syntax.discard
 
-import scala.annotation.tailrec
 import scala.collection.mutable.Builder
-
-import java.lang.StringBuilder as JStringBuilder
 
 /** The query strings the raw-git endpoints send.
   *
@@ -24,24 +21,9 @@ import java.lang.StringBuilder as JStringBuilder
   */
 private[codeberg4s] object GitDataQueries:
 
-  /** The separator Forgejo's multi-blob read expects between object ids in its `shas` parameter. */
-  private val ShaSeparator: String = ","
-
   /** The `shas` parameter of `GET /repos/{owner}/{repo}/git/blobs`. */
   def blobs(shas: Vector[CommitSha]): List[(String, String)] =
-    val joined = shas.size match
-      case 0 => ""
-      case 1 => shas(0).value
-      case _ =>
-        val builder                         = JStringBuilder()
-        builder.append(shas(0).value).discard
-        @tailrec def loop(index: Int): Unit =
-          if index < shas.size then
-            builder.append(ShaSeparator).append(shas(index).value).discard
-            loop(index + 1)
-        loop(1)
-        builder.toString
-    List("shas" -> joined)
+    List("shas" -> QueryValues.commaJoined(shas)(_.value))
 
   /** The window of `GET /repos/{owner}/{repo}/git/trees/{sha}`, which spells the size `per_page`.
     *

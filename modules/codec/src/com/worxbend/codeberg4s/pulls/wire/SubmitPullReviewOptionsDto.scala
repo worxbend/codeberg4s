@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.pulls.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.pulls.SubmitReview
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `SubmitPullReviewOptions` request model — the body of
   * `POST /repos/{owner}/{repo}/pulls/{index}/reviews/{id}`.
@@ -14,10 +17,7 @@ private[codeberg4s] object SubmitPullReviewOptionsDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: SubmitReview): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: SubmitReview): List[(String, JsonValue)] =
-    List(
-      Some("event" -> JsonValue.Str(command.event.wireValue)),
-      command.body.map(text => "body" -> JsonValue.Str(text)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne("event" -> JsonValue.Str(command.event.wireValue)).discard
+    WireValues.appendStr(builder, "body", command.body)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -27,7 +27,7 @@ import com.worxbend.codeberg4s.users.UserVisibility
   *
   * ==Nothing here can be trusted to survive==
   *
-  * [[OrganizationApi.rename]] exists, so the handle chosen here is not an identifier. Code that stores the created
+  * `OrganizationApi.rename` exists, so the handle chosen here is not an identifier. Code that stores the created
   * organisation should store [[Organization.id]] alongside it.
   *
   * @param name
