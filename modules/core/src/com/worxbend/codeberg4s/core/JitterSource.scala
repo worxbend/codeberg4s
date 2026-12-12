@@ -33,7 +33,7 @@ object JitterSource:
 
     override def upTo(boundInclusive: Long): Long =
       if boundInclusive <= 0L then 0L
-      else if boundInclusive.equals(Long.MaxValue) then
+      else if boundInclusive >= Long.MaxValue then
         val random = ThreadLocalRandom.current()
         val high   = random.nextLong(Long.MaxValue / 2L + 1L)
         val bit    = random.nextLong(2L)

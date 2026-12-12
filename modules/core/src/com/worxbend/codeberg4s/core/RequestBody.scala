@@ -28,7 +28,8 @@ sealed trait RequestBody
 object RequestBody:
 
   /** A serialised JSON document, sent with `Content-Type: application/json`. */
-  final case class Json(value: String) extends RequestBody
+  final case class Json(value: String) extends RequestBody:
+    override def toString: String = s"RequestBody.Json(${value.length} chars)"
 
   /** A text body sent verbatim under `mediaType`, for endpoints that consume `text/plain` rather than JSON.
     *
@@ -37,7 +38,8 @@ object RequestBody:
     * @param mediaType
     *   the full `Content-Type` value, for example `text/plain; charset=utf-8`
     */
-  final case class Text(value: String, mediaType: String) extends RequestBody
+  final case class Text(value: String, mediaType: String) extends RequestBody:
+    override def toString: String = s"RequestBody.Text(${value.length} chars, $mediaType)"
 
   /** Raw bytes sent under `mediaType`, for endpoints that consume a file body directly.
     *
@@ -61,6 +63,8 @@ object RequestBody:
         case _            => false
 
     override def hashCode(): Int = 31 * mediaType.hashCode + Arrays.hashCode(bytes)
+
+    override def toString: String = s"RequestBody.Binary(${bytes.length} B, $mediaType)"
 
   /** A single-file `multipart/form-data` body, which is how Forgejo accepts release assets and avatars.
     *
@@ -91,6 +95,8 @@ object RequestBody:
 
     override def hashCode(): Int =
       31 * (31 * (31 * fieldName.hashCode + fileName.hashCode) + mediaType.hashCode) + Arrays.hashCode(bytes)
+
+    override def toString: String = s"RequestBody.Multipart($fieldName, $fileName, ${bytes.length} B, $mediaType)"
 
   /** A request with a body that is deliberately empty, as some Forgejo `PUT` endpoints require. */
   case object Empty extends RequestBody

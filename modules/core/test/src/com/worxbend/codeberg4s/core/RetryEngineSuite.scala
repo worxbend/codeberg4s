@@ -334,16 +334,53 @@ final class RetryEngineSuite extends FunSuite:
     assertEquals(timer.sleeps, Vector(250.millis, 500.millis))
 
   test("negative baseDelay or maxDelay clamps to zero without overflowing into Long.MinValue"):
-    val timer  = FakeTimer(0L)
-    val policy = RetryPolicy.Default.copy(maxAttempts = 100, baseDelay = -1.millis, jitter = Jitter.None)
+    val baseTimer  = FakeTimer(0L)
+    val basePolicy = RetryPolicy.Default.copy(maxAttempts = 100, baseDelay = -1.millis, jitter = Jitter.None)
 
-    engine(policy, timer, JitterSource.Deterministic)
+    engine(basePolicy, baseTimer, JitterSource.Deterministic)
       .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
         Right(AttemptOutcome[String](Left(apiFailure(503)), None))
       )
       .discard
 
-    assert(timer.sleeps.forall(_ == 0.millis))
+    assertEquals(baseTimer.sleeps, Vector.fill(99)(0.millis))
+
+    val maxTimer  = FakeTimer(0L)
+    val maxPolicy = RetryPolicy.Default.copy(maxAttempts = 100, maxDelay = -1.millis, jitter = Jitter.None)
+
+    engine(maxPolicy, maxTimer, JitterSource.Deterministic)
+      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome[String](Left(apiFailure(503)), None))
+      )
+      .discard
+
+    assertEquals(maxTimer.sleeps, Vector.fill(99)(0.millis))
+
+  test("negative Retry-After clamps to zero"):
+    val timer  = FakeTimer(0L)
+    val policy = RetryPolicy.Default.copy(maxAttempts = 2, jitter = Jitter.None)
+
+    engine(policy, timer, JitterSource.Deterministic)
+      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome[String](Left(apiFailure(429)), Some(-5.seconds)))
+      )
+      .discard
+
+    assertEquals(timer.sleeps, Vector(0.millis))
+
+  test("out-of-range custom JitterSource values are clamped to [0, bound]"):
+    val timer    = FakeTimer(0L)
+    val policy   = RetryPolicy.Default.copy(maxAttempts = 2, baseDelay = 100.millis, jitter = Jitter.Full)
+    val overflow = new JitterSource:
+      override def upTo(boundInclusive: Long): Long = Long.MaxValue
+
+    engine(policy, timer, overflow)
+      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome[String](Left(apiFailure(503)), None))
+      )
+      .discard
+
+    assertEquals(timer.sleeps, Vector(100.millis))
 
   private def engine(policy: RetryPolicy, timer: FakeTimer, jitter: JitterSource): RetryEngine[Exec.Result] =
     new RetryEngine[Exec.Result](policy, timer)(using Exec.eitherExec)(using jitter)

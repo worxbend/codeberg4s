@@ -5,7 +5,8 @@ package com.worxbend.codeberg4s.core
   * '''Failure contract.''' A `Left` means no complete response was produced: DNS, TLS, connection, timeout, or a body
   * that passed the bound the caller asked for and was abandoned part-read. Every HTTP status, including `4xx` and
   * `5xx`, arrives as a `Right`; deciding what a status means belongs to [[StatusMapping]], not to the adapter. An
-  * implementation must therefore not throw and must not translate a status into a failure.
+  * implementation must therefore not throw for non-fatal transport failures (fatal errors and unsafe cleanup graphs
+  * still propagate) and must not translate a status into a failure.
   *
   * '''Security contract.''' `redactedUri` is what gets recorded in a [[com.worxbend.codeberg4s.CallContext]], so an
   * implementation must log or report that value and never the URI it actually dialled — see [[Redaction.uri]]. Adding
@@ -27,7 +28,8 @@ trait HttpPort[F[_]]:
   /** Sends `request` and returns the response, or the classified reason no response arrived.
     *
     * @param request
-    *   the call to make, with unencoded path segments and no credentials
+    *   the call to make, with unencoded path segments and no client `Authorization` header (note that `request.body`
+    *   may still carry credential material)
     * @param redactedUri
     *   the URI as it may be shown to a human, already percent-encoded and stripped of credential material
     * @param maxBodyBytes

@@ -139,25 +139,29 @@ final class SttpHttpPort(
       redactedUri: String,
       maxBodyBytes: Long,
   ): Future[Either[TransportFailure, CodebergResponse]] =
-    bounded(dispatch(request, maxBodyBytes))
+    preflight(request, maxBodyBytes) match
+      case Left(failure) => Future.successful(Left(failure))
+      case Right(built)  => bounded(dispatch(built))
 
   /** Deliberately opaque: this object holds the configured credentials, so it renders nothing about its state. */
   override def toString: String = "SttpHttpPort"
 
-  /** Guard request construction and backend invocation, then adapt their outcome once. Preflight refusals, including a
-    * negative body bound, never dial.
+  /** Preflight checks — negative body bound, base URI parse, header/body validation — run before arming a timer or
+    * dialing so invalid requests never leak a deadline task or get masked by a timeout.
     */
-  private def dispatch(
+  private def preflight(
       request: CodebergRequest,
       maxBodyBytes: Long,
+  ): Either[TransportFailure, Request[Either[TransportFailure, Array[Byte]]]] =
+    if maxBodyBytes < 0L then Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit)))
+    else root.flatMap(uri => build(request, uri, maxBodyBytes))
+
+  /** Guard backend invocation, then adapt its outcome once. */
+  private def dispatch(
+      built: Request[Either[TransportFailure, Array[Byte]]],
   ): Future[Either[TransportFailure, CodebergResponse]] =
     val sending = SttpHttpPort.guarded:
-      if maxBodyBytes < 0L then
-        Future.successful(Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit))))
-      else
-        root.flatMap(uri => build(request, uri, maxBodyBytes)) match
-          case Left(failure) => Future.successful(Left(failure))
-          case Right(built)  => built.send(backend).map(SttpHttpPort.succeed)(using ExecutionContext.parasitic)
+      built.send(backend).map(SttpHttpPort.succeed)(using ExecutionContext.parasitic)
     sending.transform(result => SttpHttpPort.adapt(result, redaction))(using ExecutionContext.parasitic)
 
   /** Required deadlines are armed before admission. Timeout abandons the physical Future; failure propagates as a
@@ -208,12 +212,12 @@ final class SttpHttpPort(
       uri: Uri,
       maxBodyBytes: Long,
   ): Either[TransportFailure, Request[Either[TransportFailure, Array[Byte]]]] =
-    SttpHttpPort
-      .withBody(request.body, template)
-      .map: carrying =>
-        withAuth(carrying.headers(SttpHttpPort.callerHeaders(request.headers)*))
-          .method(Method(request.method.wireName), SttpHttpPort.target(uri, request))
-          .response(asInputStreamAlwaysUnsafe.map(stream => BoundedResponseBody.read(stream, maxBodyBytes)))
+    for
+      headers  <- SttpHttpPort.callerHeaders(request.headers)
+      carrying <- SttpHttpPort.withBody(request.body, template)
+    yield withAuth(carrying.headers(headers*))
+      .method(Method(request.method.wireName), SttpHttpPort.target(uri, request))
+      .response(asInputStreamAlwaysUnsafe.map(stream => BoundedResponseBody.read(stream, maxBodyBytes)))
 
   /** The sanctioned wire-header call site of reveal. Configured auth goes on last so it cannot be overwritten. */
   private def withAuth(request: PartialRequest[Either[String, String]]): PartialRequest[Either[String, String]] =
@@ -377,21 +381,30 @@ object SttpHttpPort:
         finished()
         Future.failed(RejectedExecutionException("HTTP backend is closed"))
       else
-        val attached = AtomicBoolean(false)
+        val finishedOnce       = AtomicBoolean(false)
+        val attached           = AtomicBoolean(false)
+        def finishOnce(): Unit =
+          if finishedOnce.compareAndSet(false, true) then finished()
         try
           val sending = guarded(delegate.send(request))
-          sending.onComplete(_ => finished())(using ExecutionContext.parasitic)
+          sending.onComplete(_ => finishOnce())(using ExecutionContext.parasitic)
           attached.set(true)
           sending
-        finally if !attached.get() then finished()
+        finally if !attached.get() then finishOnce()
 
     override def close(): Future[Unit] =
       if closed.compareAndSet(false, true) then
-        val closing = guarded:
-          client.shutdown()
-          delegate.close()
-        closing.onComplete(result => released.tryComplete(result).discard)(using ExecutionContext.parasitic)
-        releaseIdleIo()
+        val attached = AtomicBoolean(false)
+        try
+          val closing = guarded:
+            client.shutdown()
+            delegate.close()
+          closing.onComplete(result => released.tryComplete(result).discard)(using ExecutionContext.parasitic)
+          attached.set(true)
+        finally
+          if !attached.get() then
+            released.tryFailure(RejectedExecutionException("HTTP backend close aborted")).discard
+          releaseIdleIo()
       released.future
 
     private def finished(): Unit =
@@ -439,9 +452,28 @@ object SttpHttpPort:
     *
     * Every other name passes through untouched.
     */
-  private def callerHeaders(headers: List[(String, String)]): List[Header] =
-    headers.collect:
-      case (name, value) if !PortOwnedHeaders.contains(name.toLowerCase(Locale.ROOT)) => Header(name, value)
+  private val UnsafeHeader: String =
+    "a request header name or value is invalid or contains a control character"
+
+  private def callerHeaders(headers: List[(String, String)]): Either[TransportFailure, List[Header]] =
+    @scala.annotation.tailrec
+    def loop(remaining: List[(String, String)], acc: List[Header]): Either[TransportFailure, List[Header]] =
+      remaining match
+        case Nil                   => Right(acc.reverse)
+        case (name, value) :: rest =>
+          if isInvalidHeader(name, value) then Left(TransportFailure(TransportCause.Unknown(UnsafeHeader)))
+          else if PortOwnedHeaders.contains(name.toLowerCase(Locale.ROOT)) then loop(rest, acc)
+          else loop(rest, Header(name, value) :: acc)
+    loop(headers, Nil)
+
+  private def isInvalidHeader(name: String, value: String): Boolean =
+    name.isBlank || name.exists(isInvalidHeaderNameChar) || value.exists(_.isControl)
+
+  private def isInvalidHeaderNameChar(char: Char): Boolean =
+    char.isControl || char.isWhitespace ||
+    (char match
+      case ':' => true
+      case _   => false)
 
   /** Attaches the body, unless the body carries a media type or part name that must not become a header.
     *
@@ -504,14 +536,12 @@ object SttpHttpPort:
       val body = ResponseBody.of(bytes, ResponseBody.charsetOf(response.contentType))
       CodebergResponse(response.code.code, grouped(response.headers), body)
 
-  /** Response headers keyed by the name they arrived under. A header the instance repeated keeps every value, in the
-    * order it sent them. Codeberg sends names lowercase over HTTP/2 and mixed-case elsewhere; lowercasing them is
-    * [[com.worxbend.codeberg4s.core.CodebergResponse.apply]]'s job, done once for every adapter, so it is not repeated
-    * here.
+  /** Response headers keyed by their lowercase name, preserving wire order across mixed-case duplicates and hitting
+    * [[com.worxbend.codeberg4s.core.CodebergResponse.apply]]'s fast path.
     */
   private def grouped(headers: Seq[Header]): Map[String, List[String]] =
     headers
-      .groupMap(_.name)(_.value)
+      .groupMap(_.name.toLowerCase(Locale.ROOT))(_.value)
       .map((name, values) => (name, values.toList))
 
   /** Obtaining a Future can itself fail at a foreign API boundary. Direct fatal throws remain fatal; already boxed

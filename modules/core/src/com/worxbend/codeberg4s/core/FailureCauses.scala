@@ -42,4 +42,4 @@ private[codeberg4s] object FailureCauses:
     * boxed in a nonfatal wrapper), or a graph too large or too odd to inspect fully. Interrupts count as fatal here.
     */
   def mustPropagate(error: Throwable): Boolean =
-    inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))
+    !NonFatal(error) || inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))

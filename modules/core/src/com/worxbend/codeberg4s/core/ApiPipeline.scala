@@ -269,7 +269,7 @@ final class ApiPipeline[F[_]](
       observe(telemetry.onRequest(contextOf(plan, None, 0L))).flatMap: _ =>
         http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
           timer.nowMillis.flatMap: finished =>
-            settle(plan, math.max(0L, finished - started), sent)
+            settle(plan, ApiPipeline.elapsedMillis(started, finished), sent)
 
   private def settle[A](
       plan: ApiPipeline.Plan[A],
@@ -370,6 +370,15 @@ final class ApiPipeline[F[_]](
       )
 
 object ApiPipeline:
+
+  /** Elapsed milliseconds between two `Timer.nowMillis` readings, clamped to `[0, Long.MaxValue]` against wall-clock
+    * jumps and signed subtraction wraparound.
+    */
+  private[core] def elapsedMillis(started: Long, finished: Long): Long =
+    if finished <= started then 0L
+    else
+      val diff = finished - started
+      if diff < 0L then Long.MaxValue else diff
 
   /** The largest non-2xx body decoded and handed whole to the error-body parser: 64 KiB.
     *

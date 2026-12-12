@@ -111,3 +111,8 @@ final class DiagnosticRedactionSuite extends FunSuite:
     )
     constructors.foreach: construct =>
       assertEquals(redaction.cause(construct(detail)), construct(safe))
+
+  test("percent-encoded forms of a secret are scrubbed in both uppercase and lowercase hex"):
+    val redaction = token("secret/value+1")
+    assertEquals(redaction.text("echo secret%2Fvalue%2B1"), s"echo ${Redaction.Mask}")
+    assertEquals(redaction.text("echo secret%2fvalue%2b1"), s"echo ${Redaction.Mask}")

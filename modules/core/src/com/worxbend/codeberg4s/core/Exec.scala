@@ -61,14 +61,10 @@ object Exec:
     override def raise[A](error: CodebergError): Result[A] = Left(error)
 
     override def map[A, B](fa: Result[A])(f: A => B): Result[B] =
-      fa match
-        case Right(value) => Right(f(value))
-        case Left(error)  => Left(error)
+      fa.map(f)
 
     override def flatMap[A, B](fa: Result[A])(f: A => Result[B]): Result[B] =
-      fa match
-        case Right(value) => f(value)
-        case Left(error)  => Left(error)
+      fa.flatMap(f)
 
     override def attempt[A](fa: Result[A]): Result[Either[CodebergError, A]] = Right(fa)
 

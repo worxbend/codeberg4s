@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.retry.{Jitter, RetryPolicy}
 import com.worxbend.codeberg4s.{CallContext, CodebergError, HttpMethod, TransportCause}
 
 import scala.annotation.tailrec
-import scala.concurrent.duration.{DurationLong, FiniteDuration}
+import scala.concurrent.duration.{Duration, DurationLong, FiniteDuration}
 
 /** Repeats a failed call according to a [[com.worxbend.codeberg4s.retry.RetryPolicy]].
   *
@@ -108,7 +108,8 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
     */
   private def delayAfter(failedAttempts: Int, hint: Option[FiniteDuration]): FiniteDuration =
     hint match
-      case Some(retryAfter) if policy.respectRetryAfter => retryAfter
+      case Some(retryAfter) if policy.respectRetryAfter =>
+        if retryAfter <= Duration.Zero then Duration.Zero else retryAfter
       case _                                            => jittered(backoff(failedAttempts))
 
   private def backoff(failedAttempts: Int): FiniteDuration =
@@ -122,10 +123,20 @@ final class RetryEngine[F[_]](policy: RetryPolicy, timer: Timer[F])(using exec: 
     policy.jitter match
       case Jitter.None => delay
       case Jitter.Full =>
-        if (delay.toNanos % 1L.milli.toNanos).equals(0L) then jitter.upTo(delay.toMillis).millis
-        else jitter.upTo(delay.toNanos).nanos
+        val nanos = delay.toNanos
+        nanos % RetryEngine.NanosPerMilli match
+          case 0L =>
+            val bound = nanos / RetryEngine.NanosPerMilli
+            RetryEngine.clamped(jitter.upTo(bound), bound).millis
+          case _  =>
+            RetryEngine.clamped(jitter.upTo(nanos), nanos).nanos
 
 object RetryEngine:
+
+  private val NanosPerMilli: Long = 1_000_000L
+
+  private def clamped(value: Long, bound: Long): Long =
+    math.max(0L, math.min(value, bound))
 
   /** Stands in for the URI when the failure that ended a retry loop carried no call context of its own. */
   val UnknownUri: String = "(uri unknown)"

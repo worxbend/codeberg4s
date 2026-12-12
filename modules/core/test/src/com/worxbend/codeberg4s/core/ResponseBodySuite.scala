@@ -203,3 +203,11 @@ final class ResponseBodySuite extends FunSuite:
     assert(!rendered.contains("s3cret"), s"a body must not render its payload, got $rendered")
     assert(rendered.contains("12 B"), rendered)
     assert(rendered.contains("UTF-8"), rendered)
+
+  test("isBlank does not mistake UTF-16BE non-whitespace whose bytes equal 0x20 for blank"):
+    val dagger = ResponseBody.of("†".getBytes(StandardCharsets.UTF_16BE), StandardCharsets.UTF_16BE)
+    assert(!dagger.isBlank, "U+2020 in UTF-16BE is [0x20, 0x20] and is not blank")
+
+  test("charsetOf ignores a quoted semicolon-charset inside another parameter"):
+    val header = Some("""multipart/mixed; boundary="a;charset=us-ascii"; charset = "iso-8859-1"""")
+    assertEquals(ResponseBody.charsetOf(header), StandardCharsets.ISO_8859_1)

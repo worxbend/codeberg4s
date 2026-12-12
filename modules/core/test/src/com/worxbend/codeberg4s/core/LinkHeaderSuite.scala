@@ -18,7 +18,13 @@ final class LinkHeaderSuite extends FunSuite:
     )
 
   test("elements separated by a comma with no following space are still separate"):
-    assertEquals(LinkHeader.parse("<a?page=2>;rel=\"next\",<a?page=9>;rel=\"last\"").size, 2)
+    assertEquals(
+      LinkHeader.parse("<a?page=2>;rel=\"next\",<a?page=9>;rel=\"last\""),
+      Map("next" -> "a?page=2", "last" -> "a?page=9"),
+    )
+
+  test("an unquoted parameter containing an angle bracket does not swallow rel"):
+    assertEquals(LinkHeader.parse("<https://x?page=2>; ext=a<b; rel=\"next\""), Map("next" -> "https://x?page=2"))
 
   test("an unquoted rel value is read exactly like a quoted one"):
     assertEquals(LinkHeader.parse("<a?page=2>; rel=next"), Map("next" -> "a?page=2"))

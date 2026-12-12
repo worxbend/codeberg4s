@@ -80,33 +80,33 @@ object LinkHeader:
       withoutFragment
         .substring(start + 1)
         .split('&')
-        .toList
-        .flatMap(part => pairOf(part).toList)
+        .iterator
+        .flatMap(pairOf)
         .collectFirst { case (key, value) if key.equalsIgnoreCase(name) => value }
 
   private def stripFragment(uri: String): String =
     val fragment = uri.indexOf('#')
-    if fragment < 0 then uri else uri.take(fragment)
+    if fragment < 0 then uri else uri.substring(0, fragment)
 
   private def pairOf(part: String): Option[(String, String)] =
     val separator = part.indexOf('=')
-    if separator < 0 then None else Some((part.take(separator).trim, part.drop(separator + 1).trim))
+    if separator < 0 then None else Some((part.substring(0, separator).trim, part.substring(separator + 1).trim))
 
   /** Splits on the commas that separate elements, ignoring any comma inside an angle-bracketed target URI or inside a
     * quoted parameter value.
     */
   private def elementsOf(value: String): List[String] =
-    outsideQuotes(value, ',')
+    outsideQuotes(value, ',', trackTarget = true)
 
-  /** `value` split at every `separator` that stands outside a `<…>` target and outside a `"…"` quoted string, trimmed,
-    * with empty pieces dropped.
+  /** `value` split at every `separator` that stands outside a `<…>` target (when `trackTarget` is true) and outside a
+    * `"…"` quoted string, trimmed, with empty pieces dropped.
     *
     * One splitter serves both the comma between elements and the semicolon between an element's parameters, so the
     * quoting rule cannot be honoured by one and forgotten by the other. A backslash inside a quoted string escapes the
     * character after it, as RFC 9110 §5.6.4's `quoted-pair` allows, so an escaped quote does not end the string.
     */
-  private def outsideQuotes(value: String, separator: Char): List[String] =
-    split(value, separator, 0, 0, Scan.Plain, Nil).reverse.map(_.trim).filter(_.nonEmpty)
+  private def outsideQuotes(value: String, separator: Char, trackTarget: Boolean): List[String] =
+    split(value, separator, trackTarget, 0, 0, Scan.Plain, Nil).reverse.map(_.trim).filter(_.nonEmpty)
 
   /** The pieces of `value`, '''in reverse order''' — [[outsideQuotes]] puts them back.
     *
@@ -118,6 +118,7 @@ object LinkHeader:
   private def split(
       value: String,
       separator: Char,
+      trackTarget: Boolean,
       from: Int,
       at: Int,
       scan: Scan,
@@ -126,14 +127,15 @@ object LinkHeader:
     if at >= value.length then value.substring(from) :: reversed
     else
       (value.charAt(at), scan) match
-        case ('\\', Scan.InQuotes) => split(value, separator, from, at + 2, scan, reversed)
-        case ('"', Scan.Plain)     => split(value, separator, from, at + 1, Scan.InQuotes, reversed)
-        case ('"', Scan.InQuotes)  => split(value, separator, from, at + 1, Scan.Plain, reversed)
-        case ('<', Scan.Plain)     => split(value, separator, from, at + 1, Scan.InTarget, reversed)
-        case ('>', Scan.InTarget)  => split(value, separator, from, at + 1, Scan.Plain, reversed)
+        case ('\\', Scan.InQuotes) => split(value, separator, trackTarget, from, at + 2, scan, reversed)
+        case ('"', Scan.Plain)     => split(value, separator, trackTarget, from, at + 1, Scan.InQuotes, reversed)
+        case ('"', Scan.InQuotes)  => split(value, separator, trackTarget, from, at + 1, Scan.Plain, reversed)
+        case ('<', Scan.Plain) if trackTarget =>
+          split(value, separator, trackTarget, from, at + 1, Scan.InTarget, reversed)
+        case ('>', Scan.InTarget) => split(value, separator, trackTarget, from, at + 1, Scan.Plain, reversed)
         case (found, Scan.Plain) if found.equals(separator) =>
-          split(value, separator, at + 1, at + 1, Scan.Plain, value.substring(from, at) :: reversed)
-        case _                                              => split(value, separator, from, at + 1, scan, reversed)
+          split(value, separator, trackTarget, at + 1, at + 1, Scan.Plain, value.substring(from, at) :: reversed)
+        case _ => split(value, separator, trackTarget, from, at + 1, scan, reversed)
 
   /** Where [[split]] stands: outside both, inside a `<…>` target, or inside a `"…"` quoted string — never both. */
   private enum Scan:
@@ -165,7 +167,7 @@ object LinkHeader:
 
   /** The `name=value` parameters after the target, split on the semicolons that stand outside quoted values. */
   private def parametersOf(paramsRaw: String): List[(String, String)] =
-    outsideQuotes(paramsRaw, ';').flatMap(part => pairOf(part).toList)
+    outsideQuotes(paramsRaw, ';', trackTarget = false).flatMap(part => pairOf(part).toList)
 
   private def unquote(value: String): String =
     if value.length >= 2 && value.startsWith("\"") && value.endsWith("\"") then value.substring(1, value.length - 1)

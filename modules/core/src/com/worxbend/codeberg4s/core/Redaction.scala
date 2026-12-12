@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.core
 
 import com.worxbend.codeberg4s.syntax.discard
 
+import scala.annotation.tailrec
+
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -131,11 +133,23 @@ object Redaction:
     * is character-for-character what a per-octet `map(...).mkString` produces; only the allocation count differs, and
     * this runs on every path segment and every query value of every attempt of every call.
     */
-  private def percentEncode(value: String): String =
-    val octets  = value.getBytes(StandardCharsets.UTF_8)
-    val encoded = StringBuilder(octets.length)
-    octets.foreach(byte => appendEncoded(encoded, byte))
-    encoded.toString
+  private[core] def percentEncode(value: String): String =
+    if allUnreserved(value, 0) then value
+    else
+      val octets                          = value.getBytes(StandardCharsets.UTF_8)
+      val encoded                         = StringBuilder(octets.length)
+      @tailrec def loop(index: Int): Unit =
+        if index < octets.length then
+          appendEncoded(encoded, octets(index))
+          loop(index + 1)
+      loop(0)
+      encoded.toString
+
+  @tailrec
+  private def allUnreserved(value: String, index: Int): Boolean =
+    if index >= value.length then true
+    else if isUnreserved(value.charAt(index)) then allUnreserved(value, index + 1)
+    else false
 
   /** Appends one UTF-8 octet: literally when it is unreserved, otherwise as `%` and two uppercase hex digits. */
   private def appendEncoded(target: StringBuilder, byte: Byte): Unit =

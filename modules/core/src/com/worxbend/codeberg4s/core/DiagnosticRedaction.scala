@@ -7,26 +7,30 @@ import com.worxbend.codeberg4s.syntax.discard
 import scala.annotation.tailrec
 
 import java.nio.charset.StandardCharsets
-import java.util.Base64
+import java.util.{Base64, Locale}
 
 /** Scrubs configured credentials from diagnostics, never from response data handed to a decoder. */
 private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[String], headerSecrets: Vector[String]):
 
+  private val maxSecretLength: Int =
+    secrets.foldLeft(0)((acc, secret) => math.max(acc, secret.length))
+
   /** Masks the union of all matching spans, including overlapping and repeated occurrences. */
-  def text(value: String): String = scrub(value, secrets)
+  def text(value: String): String = scrub(value, secrets, value.length)
 
   /** Header adapters can remove credential-edge whitespace before core sees a value. Keep those representations
     * confined to header diagnostics, and scrub the complete value before normalization or clipping.
     */
   private[core] def prefixHeader(value: String, maxChars: Int): Option[String] =
-    Option(scrub(value, headerSecrets).trim.take(math.max(0, maxChars))).filter(_.nonEmpty)
+    Option(scrub(value, headerSecrets, value.length).trim.take(math.max(0, maxChars))).filter(_.nonEmpty)
 
-  private def scrub(value: String, matches: Vector[String]): String =
-    if matches.isEmpty || value.isEmpty || !matches.exists(secret => value.contains(secret)) then value
+  private def scrub(value: String, matches: Vector[String], emitUntil: Int): String =
+    val limit = math.min(value.length, math.max(0, emitUntil))
+    if matches.isEmpty || limit <= 0 || !matches.exists(secret => value.contains(secret)) then value.take(limit)
     else
-      val result                                                = StringBuilder(value.length)
+      val result                                                = StringBuilder(limit)
       @tailrec def append(index: Int, withheldUntil: Int): Unit =
-        if index < value.length then
+        if index < limit then
           val matchedUntil = matches.foldLeft(index): (end, secret) =>
             if value.startsWith(secret, index) then math.max(end, index + secret.length) else end
           if matchedUntil > index && index >= withheldUntil then result.append(Redaction.Mask).discard
@@ -42,7 +46,13 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
   def prefix(value: String, maxChars: Int): String = text(value).take(math.max(0, maxChars))
 
   private[core] def excerpt(body: ResponseBody, maxChars: Int): String =
-    if secrets.isEmpty then body.excerpt(maxChars) else prefix(body.text, maxChars)
+    if maxChars <= 0 || body.isEmpty then ""
+    else if secrets.isEmpty then body.excerpt(maxChars)
+    else
+      val windowChars = math.min(Int.MaxValue.toLong, maxChars.toLong + maxSecretLength.toLong).toInt
+      val window      = body.excerpt(windowChars)
+      if window.length < windowChars then prefix(window, maxChars)
+      else scrub(window, secrets, maxChars).take(maxChars)
 
   /** Keeps the transport category while scrubbing and bounding its free-form detail. */
   def cause(value: TransportCause): TransportCause =
@@ -65,14 +75,38 @@ private[codeberg4s] object DiagnosticRedaction:
   val MaxCauseDetailLength: Int = 200
 
   def apply(auth: Auth): DiagnosticRedaction =
-    val (secrets, headerEdges) = auth match
+    val (rawSecrets, headerEdges) = auth match
       case Auth.Anonymous                 => (Vector.empty[String], Vector.empty[String])
       case Auth.Token(token)              => (Vector(token.reveal), Vector.empty[String])
       case Auth.Basic(username, password) =>
         val raw  = password.reveal
         val wire = Base64.getEncoder.encodeToString(s"$username:$raw".getBytes(StandardCharsets.UTF_8))
         (Vector(raw, wire), Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim))
+    val secrets                   = rawSecrets.filter(_.nonEmpty).flatMap(withPercentEncoded).distinct
     new DiagnosticRedaction(
-      secrets.filter(_.nonEmpty).distinct,
-      (secrets ++ headerEdges).filter(_.nonEmpty).distinct,
+      secrets,
+      (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
+
+  private def withPercentEncoded(secret: String): Vector[String] =
+    val upper = Redaction.percentEncode(secret)
+    if upper.contentEquals(secret) then Vector(secret)
+    else
+      val lower = lowerPercentHex(upper)
+      if lower.contentEquals(upper) then Vector(secret, upper)
+      else Vector(secret, upper, lower)
+
+  private def lowerPercentHex(encoded: String): String =
+    val builder                         = StringBuilder(encoded.length)
+    @tailrec def loop(index: Int): Unit =
+      if index < encoded.length then
+        val char = encoded.charAt(index)
+        if char.equals('%') && index + 2 < encoded.length then
+          builder.append('%').discard
+          builder.append(encoded.substring(index + 1, index + 3).toLowerCase(Locale.ROOT)).discard
+          loop(index + 3)
+        else
+          builder.append(char).discard
+          loop(index + 1)
+    loop(0)
+    builder.toString

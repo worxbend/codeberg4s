@@ -223,6 +223,16 @@ final class BoundedResponseBodySuite extends FunSuite:
       super.close()
       throw closing
 
+  test("a foreign stream returning more bytes than requested is rejected as Unknown"):
+    val lying = new InputStream:
+      override def read(): Int                                   = -1
+      override def read(b: Array[Byte], off: Int, len: Int): Int = len + 1
+    BoundedResponseBody.read(lying, 8L) match
+      case Left(TransportFailure(TransportCause.Unknown(detail))) =>
+        assert(detail.contains("returned 9 bytes for a 8-byte read"), detail)
+      case other                                                  =>
+        fail(s"expected Unknown refusal for oversized read count, got $other")
+
   private def assertTooLarge(result: Either[TransportFailure, Array[Byte]]): Unit =
     result match
       case Left(TransportFailure(_: TransportCause.ResponseTooLarge)) => ()

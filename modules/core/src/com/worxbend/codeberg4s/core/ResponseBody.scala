@@ -4,7 +4,7 @@ import scala.annotation.tailrec
 import scala.util.Try
 
 import java.nio.charset.{Charset, StandardCharsets}
-import java.util.{Arrays, Locale}
+import java.util.Arrays
 
 /** A response body exactly as it came off the socket — the bytes, and the charset the response declared for them.
   *
@@ -65,7 +65,9 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
     * consequence of that difference is that such a body is handed to the parser and fails there, rather than being
     * silently treated as absent — the safe direction, and no server this library talks to has ever sent one.
     */
-  def isBlank: Boolean = ResponseBody.allWhitespace(raw, 0)
+  def isBlank: Boolean =
+    if ResponseBody.isAsciiCompatible(charset) then ResponseBody.allWhitespace(raw, 0)
+    else raw.isEmpty || text.isBlank
 
   /** The whole body decoded with [[charset]].
     *
@@ -132,7 +134,8 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
     if maxChars <= 0 || raw.isEmpty then ""
     else
       val enough = math.min(raw.length.toLong, (maxChars.toLong + 1L) * widestCharInBytes).toInt
-      String(raw, 0, enough, charset).take(maxChars)
+      if enough >= raw.length then text.take(maxChars)
+      else String(raw, 0, enough, charset).take(maxChars)
 
   /** Structural, on the bytes and the charset. Two bodies holding equal bytes decode to the same text only if they
     * declare the same charset, so both halves count. Written out because the array's own `equals` is identity, which
@@ -157,7 +160,11 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
     * encode at all reports nothing, and 4 is above every charset in the JDK.
     */
   private def widestCharInBytes: Int =
-    if charset.canEncode then math.max(1, math.ceil(charset.newEncoder().maxBytesPerChar().toDouble).toInt)
+    if charset.equals(StandardCharsets.UTF_8) then 3
+    else if charset.equals(StandardCharsets.US_ASCII) || charset.equals(StandardCharsets.ISO_8859_1) then 1
+    else if charset.equals(StandardCharsets.UTF_16BE) || charset.equals(StandardCharsets.UTF_16LE) then 2
+    else if charset.equals(StandardCharsets.UTF_16) then 4
+    else if charset.canEncode then math.max(1, math.ceil(charset.newEncoder().maxBytesPerChar().toDouble).toInt)
     else ResponseBody.WidestCharFallback
 
 /** How a [[ResponseBody]] is built, and how a declared charset is read. */
@@ -194,19 +201,39 @@ object ResponseBody:
   /** Above every `maxBytesPerChar` in the JDK, used when a charset cannot encode and so reports none. */
   private val WidestCharFallback: Int = 4
 
-  private val CharsetParameter: String = "charset="
+  private val CharsetName: String = "charset"
 
   private val Quote: String = "\""
 
   private def declaredCharset(contentType: String): Option[String] =
-    contentType
-      .split(';')
-      .iterator
+    splitParameters(contentType)
       .drop(1)
-      .map(_.trim)
-      .find(_.toLowerCase(Locale.ROOT).startsWith(CharsetParameter))
-      .map(parameter => unquoted(parameter.drop(CharsetParameter.length).trim))
+      .iterator
+      .flatMap(parameterPair)
+      .collectFirst { case (name, value) if name.equalsIgnoreCase(CharsetName) => unquoted(value) }
       .filter(_.nonEmpty)
+
+  private def parameterPair(parameter: String): Option[(String, String)] =
+    val separator = parameter.indexOf('=')
+    if separator < 0 then None
+    else Some((parameter.substring(0, separator).trim, parameter.substring(separator + 1).trim))
+
+  private def splitParameters(value: String): List[String] =
+    @tailrec def loop(from: Int, at: Int, inQuotes: Boolean, reversed: List[String]): List[String] =
+      if at >= value.length then (value.substring(from).trim :: reversed).reverse
+      else
+        (value.charAt(at), inQuotes) match
+          case ('\\', true) => loop(from, at + 2, true, reversed)
+          case ('"', false) => loop(from, at + 1, true, reversed)
+          case ('"', true)  => loop(from, at + 1, false, reversed)
+          case (';', false) => loop(at + 1, at + 1, false, value.substring(from, at).trim :: reversed)
+          case _            => loop(from, at + 1, inQuotes, reversed)
+    loop(0, 0, false, Nil)
+
+  private def isAsciiCompatible(charset: Charset): Boolean =
+    charset.equals(StandardCharsets.UTF_8) ||
+    charset.equals(StandardCharsets.US_ASCII) ||
+    charset.equals(StandardCharsets.ISO_8859_1)
 
   private def unquoted(value: String): String =
     if value.length >= 2 && value.startsWith(Quote) && value.endsWith(Quote) then

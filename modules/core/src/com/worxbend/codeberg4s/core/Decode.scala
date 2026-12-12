@@ -42,7 +42,9 @@ object Decode:
     * decoding itself is untouched; only [[Decode.sensitive]] differs.
     */
   def sensitive[A](decode: Decode[A]): Decode[A] =
-    new Decode[A]:
-      def apply(body: ResponseBody): Either[DecodeFailure, A] = decode(body)
+    if decode.sensitive then decode
+    else
+      new Decode[A]:
+        def apply(body: ResponseBody): Either[DecodeFailure, A] = decode(body)
 
-      override def sensitive: Boolean = true
+        override def sensitive: Boolean = true
