@@ -84,8 +84,6 @@ object CodebergError:
     */
   val MaxSnippetLength: Int = 512
 
-  private val Ellipsis: String = "..."
-
   extension (error: CodebergError)
 
     /** A human-readable rendering with bounded diagnostic fragments.
@@ -158,4 +156,4 @@ object CodebergError:
         sb.toString
 
   private def bound(value: String): String =
-    if value.length <= MaxSnippetLength then value else s"${value.take(MaxSnippetLength)}$Ellipsis"
+    DiagnosticText.bound(value, MaxSnippetLength)

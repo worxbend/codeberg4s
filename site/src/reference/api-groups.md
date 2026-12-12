@@ -1,8 +1,8 @@
 # API groups
 
-For anyone looking for where an endpoint lives. Nine accessors hang off
-`CodebergClient`; five of them nest further groups, for **52 API classes** in
-total.
+For anyone looking for where an endpoint lives. Eight accessors hang off
+`CodebergClient`; five of them nest further groups, for **51 API classes** in
+total (8 top-level groups and 43 nested groups).
 
 Every class listed here has the same two-rail shape: the methods on the class
 itself return `Future[A]` and fail with `CodebergException`, and the identical
@@ -20,11 +20,11 @@ guessable from the HTTP method, so read it before assuming.
 | Accessor | Class | Operations | Nested groups |
 | --- | --- | ---: | ---: |
 | `client.version` | `com.worxbend.codeberg4s.VersionApi` | 1 | — |
-| `client.repos` | `com.worxbend.codeberg4s.repositories.RepositoryApi` | 11 | 9 |
+| `client.repos` | `com.worxbend.codeberg4s.repositories.RepositoryApi` | 11 | 18 |
 | `client.users` | `com.worxbend.codeberg4s.users.UserApi` | 8 | 8 |
 | `client.issues` | `com.worxbend.codeberg4s.issues.IssueApi` | 14 | 9 |
-| `client.pulls` | `com.worxbend.codeberg4s.pulls.PullRequestApi` | 13 | 1 |
-| `client.organizations` | `com.worxbend.codeberg4s.organizations.OrganizationApi` | 16 | 6 |
+| `client.pulls` | `com.worxbend.codeberg4s.pulls.PullRequestApi` | 13 | 2 |
+| `client.organizations` | `com.worxbend.codeberg4s.organizations.OrganizationApi` | 15 | 6 |
 | `client.notifications` | `com.worxbend.codeberg4s.notifications.NotificationApi` | 7 | — |
 | `client.misc` | `com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi` | 17 | — |
 
@@ -46,7 +46,7 @@ base URI really points at an API root.
 repository, or that reaches into a specialised corner of one, is in a nested
 group.
 
-**11 operations:** `get`, `search`, `branches`, `getBranch`, `tags`,
+**11 operations** (13 methods including `commits` and `getContents` overloads): `get`, `search`, `branches`, `getBranch`, `tags`,
 `commits`, `releases`, `getRelease`, `topics`, `getContents`,
 `forks`
 
@@ -216,7 +216,7 @@ operation — the listing — on `OrganizationApi`.
 
 ## `client.notifications` — the inbox
 
-**7 operations:** `list`, `markAllRead`, `unreadCount`, `getThread`,
+**7 operations** (10 methods including `markAllRead`, `markThreadRead`, and `markRepositoryRead` overloads): `list`, `markAllRead`, `unreadCount`, `getThread`,
 `markThreadRead`, `listRepository`, `markRepositoryRead`
 
 All of them require a token; there is no anonymous inbox.
@@ -256,7 +256,7 @@ checklist and the honest percentage.
 No group carries its own `listAll`. Walking every page of any listing is
 `com.worxbend.codeberg4s.paging.PageWalk`, which takes the listing operation as
 an argument — see [Pagination](../guides/04-pagination.md) for why the rule lives
-in one place rather than thirty-eight.
+in one place rather than fifty-one.
 
 ## Reading the Scaladoc
 

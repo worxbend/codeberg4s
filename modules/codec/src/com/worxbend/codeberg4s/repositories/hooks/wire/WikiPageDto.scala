@@ -203,9 +203,6 @@ object WikiCommitListDto:
 
   /** Reads a `WikiCommitList` envelope. A missing or `null` `commits` key is an empty listing, not a failure. */
   given JsonDecoder[WikiCommitListDto] =
-    JsonDecoder.checkedObjectOf(fields =>
-      WikiCommitListDto(
-        entries = fields.nestedAll(EntriesKey).map(WikiCommitDto.fromFields),
-        count   = fields.number("count"),
-      )
-    )(validateMembers)
+    JsonDecoder.envelopeOf[WikiCommitDto, WikiCommitListDto](EntriesKey)((fields, decoded) =>
+      WikiCommitListDto(entries = decoded, count = fields.number("count"))
+    )

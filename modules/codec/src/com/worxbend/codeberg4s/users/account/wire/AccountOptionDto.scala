@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.users.account.wire
 
+import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.wire.RepositoryOptionDto
 import com.worxbend.codeberg4s.users.account.{
@@ -8,7 +9,6 @@ import com.worxbend.codeberg4s.users.account.{
   OAuth2ApplicationDefinition,
   UpdateUserSettings
 }
-import com.worxbend.codeberg4s.{AvatarImage, RepoName}
 
 /** Every request body the `/user` account endpoints send, rendered in one place.
   *
@@ -174,19 +174,20 @@ private[codeberg4s] object AccountOptionDto:
     * [[com.worxbend.codeberg4s.users.account.CreateRepository]].
     */
   def renderRepository(command: CreateRepository): String =
-    val fields = List(
-      Some(RepositoryOptionDto.NameKey -> JsonValue.Str(command.name.value)),
-      command.description.map(value => RepositoryOptionDto.DescriptionKey -> JsonValue.Str(value)),
-      Some(RepositoryOptionDto.PrivateKey  -> JsonValue.Bool(command.isPrivate)),
-      Some(RepositoryOptionDto.TemplateKey -> JsonValue.Bool(command.isTemplate)),
-      Some(RepositoryOptionDto.AutoInitKey -> JsonValue.Bool(command.autoInit)),
-      command.defaultBranch.map(branch  => RepositoryOptionDto.DefaultBranchKey -> JsonValue.Str(branch.value)),
-      command.gitignores.map(value      => RepositoryOptionDto.GitignoresKey -> JsonValue.Str(value)),
-      command.license.map(value         => RepositoryOptionDto.LicenseKey -> JsonValue.Str(value)),
-      command.readme.map(value          => RepositoryOptionDto.ReadmeKey -> JsonValue.Str(value)),
-      command.issueLabels.map(value     => RepositoryOptionDto.IssueLabelsKey -> JsonValue.Str(value)),
-      command.objectFormat.map(format   => RepositoryOptionDto.ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
-      command.trustModel.map(trustModel => RepositoryOptionDto.TrustModelKey -> JsonValue.Str(trustModel.wireValue)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    RepositoryOptionDto.renderCreateOption(
+      RepositoryOptionDto.CreateRepoOption(
+        name          = command.name,
+        description   = command.description,
+        isPrivate     = command.isPrivate,
+        autoInit      = command.autoInit,
+        isTemplate    = command.isTemplate,
+        defaultBranch = command.defaultBranch,
+        readme        = command.readme,
+        gitignores    = command.gitignores,
+        license       = command.license,
+        issueLabels   = command.issueLabels,
+        objectFormat  = command.objectFormat,
+        trustModel    = command.trustModel,
+      ),
+      RepositoryOptionDto.CreateRepoFieldOrder.Account,
+    )

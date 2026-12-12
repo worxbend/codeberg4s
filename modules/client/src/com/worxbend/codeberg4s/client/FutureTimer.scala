@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.client
 
-import com.worxbend.codeberg4s.core.Timer
+import com.worxbend.codeberg4s.core.CancelableTimer
 import com.worxbend.codeberg4s.syntax.discard
 
 import scala.collection.mutable
@@ -8,10 +8,11 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 import scala.concurrent.{Future, Promise}
 import scala.util.{Failure, Success, Try}
 
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.concurrent.{
   CancellationException,
   RejectedExecutionException,
+  ScheduledFuture,
   ScheduledThreadPoolExecutor,
   ThreadFactory,
   TimeUnit
@@ -29,14 +30,17 @@ import java.util.concurrent.{
   * process — which is why [[com.worxbend.codeberg4s.CodebergClient.close]] releases it.
   *
   * '''Every sleep ends.''' Pending promises belong to the timer independently of the scheduler's queue. A sleep
-  * succeeds when its completion wins, fails with the scheduling error if admission fails, or fails when [[close]]
-  * claims it first. Dequeueing or internally cancelling a scheduled task cannot hide its promise from close.
+  * succeeds when its completion wins, fails with the scheduling error if admission fails, fails when cancelled via
+  * [[com.worxbend.codeberg4s.core.CancelableTimer]], or fails when [[close]] claims it first. Dequeueing or internally
+  * cancelling a scheduled task cannot hide its promise from close.
   *
   * '''Ownership.''' Whoever calls [[FutureTimer.apply]] owns the result and must [[close]] it. A
   * [[com.worxbend.codeberg4s.CodebergClient]] creates its own and closes it, so an application that only uses the
   * client never touches this type.
   */
-final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends Timer[Future]:
+final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends CancelableTimer[Future]:
+
+  scheduler.setRemoveOnCancelPolicy(true)
 
   // This short monitor coordinates ownership only. Neither scheduler admission/shutdown nor promise publication
   // runs inside it: a scheduler may hold admission, and a parasitic callback may reenter from another thread.
@@ -58,21 +62,45 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
     * admission is in progress. Scheduling failures are delivered unchanged unless close already claimed the sleep.
     */
   override def sleep(duration: FiniteDuration): Future[Unit] =
-    if duration <= Duration.Zero then Future.unit
+    sleepCancelable(duration).effect
+
+  override private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[Future] =
+    if duration <= Duration.Zero then CancelableTimer.Armed(Future.unit, CancelableTimer.NoOpCancel)
     else
       val promise    = Promise[Unit]()
       val registered = pending.synchronized:
         if closed.get() then false
         else pending.add(promise)
-      if !registered then Future.failed(RejectedExecutionException("codeberg4s timer is closed"))
+      if !registered then
+        CancelableTimer.Armed(
+          Future.failed(RejectedExecutionException("codeberg4s timer is closed")),
+          CancelableTimer.NoOpCancel,
+        )
       else
-        val completing: Runnable = () => finish(promise, Success(()))
+        val cancelled            = AtomicBoolean(false)
+        val completed            = AtomicBoolean(false)
+        val taskRef              = AtomicReference[Option[ScheduledFuture[?]]](None)
+        val completing: Runnable = () =>
+          completed.set(true)
+          taskRef.set(None)
+          finish(promise, Success(()))
+        val cancel: () => Unit   = () =>
+          if cancelled.compareAndSet(false, true) then
+            taskRef.getAndSet(None).foreach(_.cancel(false).discard)
+            finish(promise, Failure(CancellationException("codeberg4s timer sleep cancelled")))
         Try(scheduler.schedule(completing, duration.toNanos, TimeUnit.NANOSECONDS)) match
-          // Close may have drained the scheduler before a held admission returned its handle. Clean up that late
-          // handle too; the promise was already registered and close owns its outcome independently of this task.
-          case Success(task)   => if closed.get() then task.cancel(false).discard
+          // Close or cancel may have run before a held admission returned its handle. Clean up that late
+          // handle too; the promise was already registered and finish/close owns its outcome independently.
+          case Success(task)   =>
+            if closed.get() || cancelled.get() then task.cancel(false).discard
+            else if !completed.get() then
+              taskRef.set(Some(task))
+              if closed.get() || cancelled.get() then
+                taskRef.getAndSet(None).foreach(_.cancel(false).discard)
+              else if completed.get() then
+                taskRef.set(None)
           case Failure(reason) => finish(promise, Failure(reason))
-        promise.future
+        CancelableTimer.Armed(promise.future, cancel)
 
   /** Releases the scheduler thread and fails every sleep whose outstanding ownership close wins. Idempotent, and safe
     * to call from any thread.
@@ -99,7 +127,7 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
   /** Claim an outcome under the monitor, then publish it without holding the monitor. Close uses the same ownership
     * boundary, so late completion or rejection cannot change a sleep it already claimed.
     */
-  private def finish(promise: Promise[Unit], outcome: Try[Unit]): Unit =
+  private def finish(promise: Promise[Unit], outcome: => Try[Unit]): Unit =
     val owned = pending.synchronized(pending.remove(promise))
     if owned then promise.tryComplete(outcome).discard
 

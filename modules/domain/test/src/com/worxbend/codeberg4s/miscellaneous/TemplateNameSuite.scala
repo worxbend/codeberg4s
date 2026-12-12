@@ -50,9 +50,15 @@ final class TemplateNameSuite extends FunSuite:
   test("a traversal hidden inside a slashed name is rejected too"):
     assert(TemplateName.from("Global/../../admin").isLeft)
     assert(TemplateName.from("./Ada").isLeft)
+    assert(TemplateName.from("Global/.").isLeft)
+    assert(TemplateName.from("Global/..").isLeft)
+    assert(TemplateName.from("/..").isLeft)
+    assert(TemplateName.from("a//./b").isLeft)
 
   test("a dot inside a name is not a traversal and is accepted"):
     assertEquals(TemplateName.from("Apache-2.0").map(_.value), Right("Apache-2.0"))
+    assertEquals(TemplateName.from("a..b").map(_.value), Right("a..b"))
+    assertEquals(TemplateName.from("..a").map(_.value), Right("..a"))
 
   test("two names that differ only in surrounding whitespace compare equal after parsing"):
     assertEquals(TemplateName.from(" MIT ").map(_.value), TemplateName.from("MIT").map(_.value))

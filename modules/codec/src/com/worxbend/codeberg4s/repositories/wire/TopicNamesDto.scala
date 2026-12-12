@@ -32,8 +32,7 @@ final case class TopicNamesDto(topics: Vector[String]):
     * a `{"topics": [...]}` envelope rather than in a bare array, the failure reads `$.topics[2]` and not `$[2]`.
     */
   def toDomain: Either[DecodeFailure, Vector[Topic]] =
-    ArrayElements.convert(JsonPath.Root.field(TopicNamesDto.EntriesKey), topics): (name, path) =>
-      Topic.from(name).left.map(error => DecodeFailure(path, error.message))
+    ArrayElements.validate(JsonPath.Root.field(TopicNamesDto.EntriesKey), topics)(Topic.from)
 
 object TopicNamesDto:
 

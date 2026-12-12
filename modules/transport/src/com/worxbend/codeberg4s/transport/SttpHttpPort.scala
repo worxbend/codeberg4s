@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.transport
 
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.core.{
+  CancelableTimer,
   CodebergRequest,
   CodebergResponse,
   DiagnosticRedaction,
@@ -13,7 +14,7 @@ import com.worxbend.codeberg4s.core.{
   TransportFailure
 }
 import com.worxbend.codeberg4s.syntax.discard
-import com.worxbend.codeberg4s.{CodebergConfig, ContentType, TransportCause}
+import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, TransportCause}
 
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.httpclient.HttpClientFutureBackend
@@ -31,6 +32,7 @@ import sttp.client4.{
 }
 import sttp.model.{Header, HeaderNames, Method, Uri}
 
+import scala.collection.mutable
 import scala.concurrent.duration.{FiniteDuration, MILLISECONDS}
 import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.jdk.DurationConverters.ScalaDurationOps
@@ -68,11 +70,11 @@ import java.util.concurrent.{Executor, Executors, RejectedExecutionException, Ti
   * independently of the caller pool. The original logical duration is exact; the native header timeout is rounded up to
   * millisecond resolution (saturated at FiniteDuration's extreme representability edge). Native timeouts can abort a
   * header wait, but the logical timeout '''abandons, does not cancel''' the underlying Future/body read. An abandoned
-  * read retains its connection and owned I/O worker until eventual reader exit. Completed sends also leave their unused
-  * timer sleep armed until it elapses: Timer has no cancellation capability. That armed sleep no longer retains the
-  * completed response. Connect timeout is backend-wide and therefore applies only to defaultBackend or a correctly
-  * configured injection. This is a per-exchange bound, not a total call/walk deadline or aggregate outstanding-send
-  * budget.
+  * read retains its connection and owned I/O worker until eventual reader exit. Completed sends cancel an armed
+  * [[com.worxbend.codeberg4s.core.CancelableTimer]] sleep immediately; plain [[com.worxbend.codeberg4s.core.Timer]]
+  * implementations without cancellation leave the sleep armed until it elapses, without retaining the completed
+  * response. Connect timeout is backend-wide and therefore applies only to defaultBackend or a correctly configured
+  * injection. This is a per-exchange bound, not a total call/walk deadline or aggregate outstanding-send budget.
   *
   * '''Response size.''' Every status uses InputStream acquisition after decompression and a response-description map.
   * The reader owns decoded-stream closure, avoiding a native callback finalizer that could replace a primary failure.
@@ -169,14 +171,14 @@ final class SttpHttpPort(
     */
   private def bounded[A](sending: => Future[Either[TransportFailure, A]]): Future[Either[TransportFailure, A]] =
     val outcome = Promise[Either[TransportFailure, A]]()
-    // Whichever side settles first takes the promise out of the slot, so the
-    // still-armed sleep's callback no longer reaches a completed response.
+    // Whichever side settles first takes the promise out of the slot, so a late
+    // completion from either side cannot alter or retain the settled outcome.
     val slot    = AtomicReference[Option[Promise[Either[TransportFailure, A]]]](Some(outcome))
     def settle(result: Try[Either[TransportFailure, A]]): Unit =
       slot.getAndSet(None).foreach(_.tryComplete(result).discard)
 
-    val deadline = SttpHttpPort.guarded(timer.sleep(config.readTimeout))
-    deadline.onComplete {
+    val armed = armDeadline()
+    armed.effect.onComplete {
       case Success(())    => settle(Success(Left(TransportFailure(SttpHttpPort.exchangeTimedOut(config)))))
       case Failure(error) => settle(Failure(error))
     }(using ExecutionContext.parasitic)
@@ -185,8 +187,25 @@ final class SttpHttpPort(
     // Refusal concurrent with admission can still abandon a physical Future; it
     // always settles the logical wrapper, and never becomes a retryable failure.
     if !outcome.isCompleted then
-      sending.onComplete(settle)(using ExecutionContext.parasitic)
+      val attached = AtomicBoolean(false)
+      try
+        sending.onComplete { result =>
+          settle(result)
+          armed.cancel()
+        }(using ExecutionContext.parasitic)
+        attached.set(true)
+      finally if !attached.get() then armed.cancel()
+    else armed.cancel()
     outcome.future
+
+  private def armDeadline(): CancelableTimer.Armed[Future] =
+    timer match
+      case cancelable: CancelableTimer[Future] =>
+        SttpHttpPort.guardedEither(cancelable.sleepCancelable(config.readTimeout)) match
+          case Right(armed) => armed
+          case Left(error)  => CancelableTimer.Armed(Future.failed(error), CancelableTimer.NoOpCancel)
+      case _                                   =>
+        CancelableTimer.Armed(SttpHttpPort.guarded(timer.sleep(config.readTimeout)), CancelableTimer.NoOpCancel)
 
   /** Builds the sttp request, reading '''every''' response body as bytes, or refuses to build it at all.
     *
@@ -264,8 +283,6 @@ object SttpHttpPort:
     */
   val MaxDetailLength: Int = DiagnosticRedaction.MaxCauseDetailLength
 
-  private val TruncationMarker: String = "..."
-
   /** The cause reported when the whole exchange — headers and body — did not finish within `config.readTimeout`.
     *
     * Internal, so a test can assert the exact value; the detail names the bound that fired and nothing about the
@@ -337,6 +354,10 @@ object SttpHttpPort:
   private[codeberg4s] def owning(client: HttpClient, executionContext: ExecutionContext): Backend[Future] =
     OwnedClientBackend(HttpClientFutureBackend.usingClient(client)(using executionContext), client, None)
 
+  /** Internal lifecycle-test seam with an explicit delegate backend. */
+  private[transport] def owning(delegate: Backend[Future], client: HttpClient): Backend[Future] =
+    OwnedClientBackend(delegate, client, None)
+
   /** Points the builder at a proxy, and answers that proxy's authentication challenge when it has credentials. */
   private def proxied(builder: HttpClient.Builder, proxy: BackendOptions.Proxy): HttpClient.Builder =
     val routed = builder.proxy(proxy.asJavaProxySelector)
@@ -394,17 +415,43 @@ object SttpHttpPort:
 
     override def close(): Future[Unit] =
       if closed.compareAndSet(false, true) then
-        val attached = AtomicBoolean(false)
+        val attached                      = AtomicBoolean(false)
+        val delegateCalled                = AtomicBoolean(false)
+        val shutdownError                 = AtomicReference[Option[Throwable]](None)
+        def closeDelegate(): Future[Unit] =
+          if delegateCalled.compareAndSet(false, true) then guarded(delegate.close())
+          else Future.unit
         try
-          val closing = guarded:
-            client.shutdown()
-            delegate.close()
-          closing.onComplete(result => released.tryComplete(result).discard)(using ExecutionContext.parasitic)
+          val primary =
+            try
+              client.shutdown()
+              None
+            catch
+              case error: InterruptedException =>
+                Thread.currentThread().interrupt()
+                Some(error)
+              case NonFatal(error)             =>
+                Some(error)
+          shutdownError.set(primary)
+          val closing = closeDelegate()
+          closing.onComplete { result =>
+            val outcome = primary.fold(result)(Failure(_))
+            released.tryComplete(outcome).discard
+          }(using ExecutionContext.parasitic)
           attached.set(true)
         finally
-          if !attached.get() then
-            released.tryFailure(RejectedExecutionException("HTTP backend close aborted")).discard
-          releaseIdleIo()
+          try
+            if !delegateCalled.get() then
+              // client.shutdown() threw a fatal Throwable; close delegate without masking the primary fatal.
+              try closeDelegate().discard
+              catch
+                case _: InterruptedException => Thread.currentThread().interrupt()
+                case _: Throwable            => ()
+          finally
+            if !attached.get() then
+              val fallback = shutdownError.get().getOrElse(RejectedExecutionException("HTTP backend close aborted"))
+              released.tryFailure(fallback).discard
+            releaseIdleIo()
       released.future
 
     private def finished(): Unit =
@@ -540,20 +587,30 @@ object SttpHttpPort:
     * [[com.worxbend.codeberg4s.core.CodebergResponse.apply]]'s fast path.
     */
   private def grouped(headers: Seq[Header]): Map[String, List[String]] =
-    headers
-      .groupMap(_.name.toLowerCase(Locale.ROOT))(_.value)
-      .map((name, values) => (name, values.toList))
+    if headers.isEmpty then Map.empty
+    else
+      val acc     = mutable.HashMap.empty[String, mutable.ListBuffer[String]]
+      headers.foreach: header =>
+        val key = header.name.toLowerCase(Locale.ROOT)
+        (acc.getOrElseUpdate(key, mutable.ListBuffer.empty) += header.value).discard
+      val builder = Map.newBuilder[String, List[String]]
+      builder.sizeHint(acc.size)
+      acc.foreachEntry((name, values) => builder.addOne((name, values.toList)).discard)
+      builder.result()
 
   /** Obtaining a Future can itself fail at a foreign API boundary. Direct fatal throws remain fatal; already boxed
     * fatal failures are preserved by [[adapt]]. A caught interrupt restores the caller thread's interrupt status.
     */
   private def guarded[A](effect: => Future[A]): Future[A] =
-    try effect
+    guardedEither(effect).fold(Future.failed, identity)
+
+  private def guardedEither[A](effect: => A): Either[Throwable, A] =
+    try Right(effect)
     catch
       case error: InterruptedException =>
         Thread.currentThread().interrupt()
-        Future.failed(error)
-      case NonFatal(error)             => Future.failed(error)
+        Left(error)
+      case NonFatal(error)             => Left(error)
 
   private def adapt[A](
       result: Try[Either[TransportFailure, A]],
@@ -566,6 +623,10 @@ object SttpHttpPort:
             Success(Left(TransportFailure(classify(graph.primary, error, redaction))))
           case _ => failure // fatal/unsafe cleanup or an unseen tail is never a retryable library failure
       case success                  => success
+
+  /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to [[FailureCauses.mustPropagate]]. */
+  private[transport] def mustPropagateCleanupFailure(error: Throwable): Boolean =
+    FailureCauses.mustPropagate(error)
 
   private def isFatal(error: Throwable): Boolean =
     error match
@@ -608,12 +669,11 @@ object SttpHttpPort:
     make.map(_(detail(error, redaction)))
 
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =
-    val message = Option(error.getMessage).filter(_.trim.nonEmpty).getOrElse(error.getClass.getName)
+    val message = DiagnosticText.nonBlankMessage(error)
     // Redact the complete message before clipping; a secret straddling the
     // excerpt boundary must not leave its unmatched prefix in diagnostics.
     val safe    = redaction.text(message).trim
-    if safe.length <= MaxDetailLength then safe
-    else s"${safe.take(MaxDetailLength - TruncationMarker.length)}$TruncationMarker"
+    DiagnosticText.boundTotal(safe, MaxDetailLength)
 
   /** Pinned sttp converts toMillis with truncation. Preserve the exact logical timer duration, rounding only the native
     * option up. FiniteDuration cannot represent the final partial millisecond at Long.MaxValue nanoseconds; that edge

@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.core
 
+import com.worxbend.codeberg4s.DiagnosticText
+
 import org.scalacheck.Gen
 import org.scalacheck.Prop
 import org.scalacheck.Prop.AnyOperators
@@ -8,8 +10,8 @@ import org.scalacheck.Prop.forAll
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 
-/** [[ResponseBody.excerpt]] against its oracle: the first `max(0, n)` characters of the fully decoded
-  * [[ResponseBody.text]].
+/** [[ResponseBody.excerpt]] against its oracle: the leading `max(0, n)` characters of the fully decoded
+  * [[ResponseBody.text]], stepping back one code unit when a UTF-16 surrogate pair would be split.
   *
   * The excerpt decodes a generous byte slice instead of the whole body, so the property is that the slice never shows:
   * not a split surrogate pair, not a replacement character the full decode would not produce, not a character short.
@@ -36,7 +38,7 @@ final class ResponseBodyProps extends PropertyBase:
 
   private def matchesOracle(bytes: Array[Byte], charset: Charset, n: Int): Prop =
     val body = ResponseBody.of(bytes, charset)
-    body.excerpt(n) ?= body.text.take(math.max(0, n))
+    body.excerpt(n) ?= DiagnosticText.prefix(body.text, n)
 
   property("a UTF-8 excerpt is the leading characters of the decoded text"):
     forAll(unicodeText, maxChars)((text, n) =>

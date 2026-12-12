@@ -120,3 +120,32 @@ final class ByteEqualitySuite extends FunSuite:
       RequestBody.Text("# heading", "text/plain; charset=utf-8"),
     )
     assertEquals[RequestBody, RequestBody](RequestBody.Empty, RequestBody.Empty)
+
+  test("RequestBody toString never discloses payload text or bytes"):
+    val json      = RequestBody.Json("""{"token":"s3cret-json"}""")
+    val text      = RequestBody.Text("s3cret-text", RequestBody.TextMediaType)
+    val binary    = RequestBody.Binary(bytes("s3cret-bin"), RequestBody.BinaryMediaType)
+    val multipart = RequestBody.Multipart("file", "note.txt", bytes("s3cret-part"), "text/plain")
+
+    Vector(json, text, binary, multipart, RequestBody.Empty).foreach: body =>
+      assert(!body.toString.contains("s3cret"), body.toString)
+
+    assertEquals(json.toString, "RequestBody.Json(23 chars)")
+    assertEquals(text.toString, "RequestBody.Text(11 chars, text/plain; charset=utf-8)")
+    assertEquals(binary.toString, "RequestBody.Binary(10 B, application/octet-stream)")
+    assertEquals(multipart.toString, "RequestBody.Multipart(file, note.txt, 11 B, text/plain)")
+
+  test("Decode.sensitive wraps non-sensitive decoders and is idempotent"):
+    val base: Decode[String] = body => Right(body.text)
+    assert(!base.sensitive)
+
+    val wrapped = Decode.sensitive(base)
+    assert(wrapped.sensitive)
+    assertEquals(wrapped(ResponseBody.utf8("payload")), Right("payload"))
+    assert(Decode.sensitive(wrapped).eq(wrapped))
+
+    val alreadySensitive = new Decode[String]:
+      def apply(body: ResponseBody): Either[DecodeFailure, String] = Right(body.text)
+      override def sensitive: Boolean                              = true
+
+    assert(Decode.sensitive(alreadySensitive).eq(alreadySensitive))

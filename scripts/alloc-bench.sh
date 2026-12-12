@@ -45,7 +45,7 @@ command -v scala-cli >/dev/null 2>&1 || {
 }
 
 # `show` prints a JSON array whose entries are Mill path references, e.g.
-#   "qref:v1:3cca3705:/home/…/jsoniter-scala-core_3-2.39.1.jar"
+#   "qref:v1:3cca3705:/home/…/jsoniter-scala-core_3-2.40.1.jar"
 # so the path is everything from the first slash. Mill's progress output goes to
 # stderr and is kept: if the build fails, its message is what explains why.
 classpath=$(

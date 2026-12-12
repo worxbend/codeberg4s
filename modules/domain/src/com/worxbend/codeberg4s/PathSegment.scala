@@ -73,7 +73,8 @@ private[codeberg4s] object PathSegment:
     else if hasTraversalSegment(candidate) then Left(ValidationError(field, "must not contain a '.' or '..' segment"))
     else Right(candidate)
 
-  private def hasTraversalSegment(candidate: String): Boolean =
+  /** Whether any `/`-separated segment of `candidate` is `.` or `..`. */
+  private[codeberg4s] def hasTraversalSegment(candidate: String): Boolean =
     val length = candidate.length
 
     def isDot(char: Char): Boolean =

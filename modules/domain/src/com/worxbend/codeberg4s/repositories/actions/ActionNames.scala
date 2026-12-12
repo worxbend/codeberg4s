@@ -190,11 +190,7 @@ object RunnerLabel:
     *   the label, or a [[ValidationError]] on the `"runnerLabel"` field
     */
   def from(value: String): Either[ValidationError, RunnerLabel] =
-    TrimmedText
-      .nonBlank("runnerLabel", value)
-      .flatMap: trimmed =>
-        if trimmed.contains(',') then Left(ValidationError("runnerLabel", "must not contain a comma"))
-        else TrimmedText.rejectControl("runnerLabel", trimmed)
+    TrimmedText.commaFreeToken("runnerLabel", value)
 
   extension (label: RunnerLabel)
 

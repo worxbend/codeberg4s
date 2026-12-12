@@ -30,7 +30,7 @@ object Timestamps:
     * a genuine pre-1970 timestamp. Git metadata therefore uses [[parseGit]] instead; service consumers keep this legacy
     * sentinel policy.
     *
-    * Two parsers sit behind this. [[fixedLayout]] reads the one shape Forgejo actually sends, character by character,
+    * Two parsers sit behind this. `fixedLayout` reads the one shape Forgejo actually sends, character by character,
     * with no formatter and no intermediate date objects. Anything it does not recognise — a lowercase `t`, an offset
     * carrying seconds, a year outside four digits, or a value that is simply not a timestamp — falls through to
     * `java.time.OffsetDateTime.parse`, so the set of strings this accepts is exactly what it has always been, and only

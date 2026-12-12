@@ -100,6 +100,10 @@ final class ActionIdentifiersSuite extends FunSuite:
 
   test("a runner label rejects a control character"):
     assertEquals(field(RunnerLabel.from("dock\ner")), Some("runnerLabel"))
+    assertEquals(RunnerLabel.from("\u0001docker").left.map(_.message), Left("must not contain a control character"))
+
+  test("a runner label rejects a comma before reporting interior control characters"):
+    assertEquals(RunnerLabel.from("a,b\n").left.map(_.message), Left("must not contain a comma"))
 
   private def field[A](result: Either[ValidationError, A]): Option[String] =
     result.swap.toOption.map(_.field)

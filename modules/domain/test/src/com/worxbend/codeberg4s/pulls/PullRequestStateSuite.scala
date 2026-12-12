@@ -78,7 +78,7 @@ final class PullRequestStateSuite extends FunSuite:
     )
 
   test("an unrecognised state with no merge evidence is a validation failure on the state field"):
-    assertEquals(reassemble("draft"), Left(ValidationError("state", "must be 'open' or 'closed', not 'draft'")))
+    assertEquals(reassemble("draft"), Left(ValidationError("state", "must be 'open' or 'closed'")))
 
   test("Open is open, Closed and Merged are not"):
     assertEquals(PullRequestState.Open.isOpen, true)

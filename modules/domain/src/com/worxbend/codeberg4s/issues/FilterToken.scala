@@ -36,11 +36,4 @@ private[issues] object FilterToken:
     *   the field name to report in a [[ValidationError]]
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    TrimmedText.nonBlank(field, value).flatMap(fromTrimmed(field, _))
-
-  private def fromTrimmed(field: String, trimmed: String): Either[ValidationError, String] =
-    if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
-    else
-      TrimmedText
-        .rejectControl(field, trimmed)
-        .flatMap(PathSegment.rejectTraversal(field, _))
+    TrimmedText.commaFreeToken(field, value).flatMap(PathSegment.rejectTraversal(field, _))

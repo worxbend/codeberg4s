@@ -86,10 +86,18 @@ final class JsonFieldsSuite extends FunSuite:
       assertEquals(wide.number("absent"), None)
 
   test("Forgejo's empty string for unset text is folded into absence"):
-    val blank = fieldsOf("""{"login_name":"","language":"   "}""")
+    val blank = fieldsOf("""{"login_name":"","language":"   ","ctrl":"\t\n\r ","nbsp":"\u00A0","padded":" a "}""")
 
     assertEquals(blank.text("login_name"), None)
     assertEquals(blank.text("language"), None)
+    assertEquals(blank.text("ctrl"), None)
+    assertEquals(blank.text("nbsp"), Some("\u00A0"))
+    assertEquals(blank.text("padded"), Some(" a "))
+
+  test("mapObjects projects object array elements in a single pass and drops non-objects"):
+    val nested = fieldsOf("""{"items":[{"k":"a"},null,7,{"k":"b"}]}""")
+    assertEquals(nested.mapObjects("items")(_.text("k")), Vector(Some("a"), Some("b")))
+    assertEquals(nested.mapObjects("missing")(_.text("k")), Vector.empty)
 
   test("rawText keeps the empty string for a caller that needs the wire value"):
     val blank = fieldsOf("""{"login_name":""}""")
@@ -174,3 +182,42 @@ final class JsonFieldsSuite extends FunSuite:
     assertEquals(Json.decode[Probe]("""{}"""), Right(Probe(None)))
     assert(Json.decode[Probe]("""["a"]""").isLeft, "an array must not decode as an object")
     assert(Json.decode[Probe]("""7""").isLeft, "a number must not decode as an object")
+
+  test("stringMap keeps string-valued entries in a nested object and drops all else"):
+    val fields = fieldsOf(
+      """{"cfg":{"a":"one","empty":"","num":42,"flag":true,"nil":null,"obj":{}},"bad_num":7,"bad_null":null,"empty_obj":{}}"""
+    )
+
+    assertEquals(fields.stringMap("cfg"), Map("a" -> "one", "empty" -> ""))
+    assertEquals(fields.stringMap("empty_obj"), Map.empty[String, String])
+    assertEquals(fields.stringMap("missing"), Map.empty[String, String])
+    assertEquals(fields.stringMap("bad_num"), Map.empty[String, String])
+    assertEquals(fields.stringMap("bad_null"), Map.empty[String, String])
+
+  test("firstDuplicate detects repeated keys on narrow objects without building a FieldIndex"):
+    assertEquals(JsonFields.Empty.firstDuplicate, -1)
+    assertEquals(JsonFields(Vector("a" -> JsonValue.Int64(1L))).firstDuplicate, -1)
+    assertEquals(
+      JsonFields(Vector(
+        "a" -> JsonValue.Int64(1L),
+        "b" -> JsonValue.Int64(2L),
+        "c" -> JsonValue.Int64(3L)
+      )).firstDuplicate,
+      -1,
+    )
+    assertEquals(
+      JsonFields(Vector(
+        "a" -> JsonValue.Int64(1L),
+        "b" -> JsonValue.Int64(2L),
+        "a" -> JsonValue.Int64(3L)
+      )).firstDuplicate,
+      2,
+    )
+    assertEquals(
+      JsonFields(Vector(
+        "a" -> JsonValue.Int64(1L),
+        "b" -> JsonValue.Int64(2L),
+        "b" -> JsonValue.Int64(3L)
+      )).firstDuplicate,
+      2,
+    )

@@ -32,5 +32,4 @@ object TemplateNamesDto:
     *   the decoded strings, in wire order
     */
   def toDomainAll(base: JsonPath, names: Vector[String]): Either[DecodeFailure, Vector[TemplateName]] =
-    ArrayElements.convert(base, names): (name, path) =>
-      TemplateName.from(name).left.map(error => DecodeFailure(path, error.message))
+    ArrayElements.validate(base, names)(TemplateName.from)

@@ -417,6 +417,10 @@ object RepositoryActionConfigApi:
     ): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(owner, name, variableName))
 
+  /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to [[ActionRetries.updateVariable]]. */
+  private[actions] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
+    ActionRetries.updateVariable(command)
+
   private def runnersRequest(
       owner: Owner,
       name: RepoName,

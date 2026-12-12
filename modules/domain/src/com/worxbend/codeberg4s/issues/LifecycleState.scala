@@ -60,4 +60,4 @@ object LifecycleState:
     WireVocabulary.asciiLowerCase(state.trim) match
       case OpenWire   => Right(Open)
       case ClosedWire => Right(Closed(closedAt))
-      case other      => Left(ValidationError("state", s"must be '$OpenWire' or '$ClosedWire', not '$other'"))
+      case _          => Left(ValidationError("state", s"must be '$OpenWire' or '$ClosedWire'"))

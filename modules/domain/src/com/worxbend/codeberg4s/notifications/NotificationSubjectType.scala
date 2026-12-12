@@ -57,10 +57,8 @@ enum NotificationSubjectType:
 
 object NotificationSubjectType:
 
-  private val ByLowercaseName: Map[String, NotificationSubjectType] =
-    Vector(Issue, Pull, Commit, Repository).map(subject =>
-      WireVocabulary.asciiLowerCase(subject.wireValue) -> subject
-    ).toMap
+  private val parseWire: String => NotificationSubjectType =
+    WireVocabulary.openParser(Vector(Issue, Pull, Commit, Repository))(_.wireValue)(Other.apply)
 
   /** Reads a `subject.type` value.
     *
@@ -68,7 +66,4 @@ object NotificationSubjectType:
     * Matching ignores case: the observed spelling is capitalised (`"Issue"`), the query filter's spelling is not
     * (`"issue"`), and neither is verified against a live instance.
     */
-  def from(value: String): NotificationSubjectType =
-    val trimmed = value.trim
-
-    ByLowercaseName.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
+  def from(value: String): NotificationSubjectType = parseWire(value)

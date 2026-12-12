@@ -41,7 +41,6 @@ object WorkflowRunsEnvelopeDto:
     * list body has. Original member indexes are reported below `workflow_runs`, including checked DTO child paths.
     */
   given [A](using JsonDecoder[A]): JsonDecoder[WorkflowRunsEnvelopeDto[A]] =
-    JsonDecoder.objectOfEitherAt: (fields, at) =>
-      JsonDecoder.allAt(at.field(EntriesKey), fields.values(EntriesKey)).map(decoded =>
-        WorkflowRunsEnvelopeDto(totalCount = fields.number("total_count"), entries = decoded)
-      )
+    JsonDecoder.envelopeOf[A, WorkflowRunsEnvelopeDto[A]](EntriesKey)((fields, decoded) =>
+      WorkflowRunsEnvelopeDto(totalCount = fields.number("total_count"), entries = decoded)
+    )

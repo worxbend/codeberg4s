@@ -88,3 +88,72 @@ final class JsonDecoderPublicContractSuite extends FunSuite:
       Left(DecodeFailure(JsonPath.Root, "expected a string but found a boolean"))
     )
     assertEquals(JsonDecoder.all[String](Vector.empty), Right(Vector.empty))
+
+  test("arrayOf preserves nested field paths from objectOfEither and custom decoders"):
+    val elementReader =
+      JsonDecoder.objectOfEither(fields =>
+        fields.text("name").toRight(DecodeFailure(JsonPath.Root.field("name"), "name is absent"))
+      )
+    val arrayReader   = JsonDecoder.arrayOf(elementReader)
+    val valid         = JsonValue.Obj(Vector("name" -> JsonValue.Str("ok")))
+    val missingName   = JsonValue.Obj(Vector.empty)
+
+    assertEquals(
+      arrayReader.decode(JsonValue.Arr(Vector(valid, missingName))),
+      Left(DecodeFailure(JsonPath.Root.index(1).field("name"), "name is absent"))
+    )
+    assertEquals(
+      arrayReader.decode(JsonValue.Arr(Vector(valid, JsonValue.Null))),
+      Left(DecodeFailure(JsonPath.Root.index(1), "expected an object but found null"))
+    )
+
+    val customReader: JsonDecoder[String] = _ =>
+      Left(DecodeFailure(JsonPath.of("nested", "field"), "bad nested field"))
+    assertEquals(
+      JsonDecoder.vector(using customReader).decode(JsonValue.Arr(Vector(JsonValue.Null, JsonValue.Null))),
+      Left(DecodeFailure(JsonPath.Root.index(0).field("nested").field("field"), "bad nested field"))
+    )
+    assertEquals(
+      elementReader.decodeAt(missingName, JsonPath.Root),
+      Left(DecodeFailure(JsonPath.Root.field("name"), "name is absent"))
+    )
+
+  test("mapped contextual and non-contextual array element readers preserve path behavior"):
+    val mappedLeaf    = JsonDecoder[String].map(_.toUpperCase)
+    val mappedChecked =
+      JsonDecoder.checkedObjectOf(_.text("k"))((fields, at) => NestedMembers.strings(fields, at, "tags")).map(identity)
+
+    assert(!mappedLeaf.needsPath)
+    assert(mappedChecked.needsPath)
+    assertEquals(
+      JsonDecoder.arrayOf(mappedLeaf).decode(JsonValue.Arr(JsonValue.Str("a"), JsonValue.Bool(true))),
+      Left(DecodeFailure(JsonPath.Root.index(1), "expected a string but found a boolean"))
+    )
+    assertEquals(
+      JsonDecoder.arrayOf(mappedChecked).decode(
+        JsonValue.Arr(JsonValue.Obj("k" -> JsonValue.Str("ok"), "tags" -> JsonValue.Arr(JsonValue.Int64(1))))
+      ),
+      Left(DecodeFailure(JsonPath.Root.index(0).field("tags").index(0), "expected a string but found a number"))
+    )
+
+  test("envelopeOf preserves container leniency, object checking, and composed element paths"):
+    final case class Envelope(count: Option[Long], items: Vector[String])
+    val reader = JsonDecoder.envelopeOf[String, Envelope]("items")((fields, decoded) =>
+      Envelope(fields.number("count"), decoded)
+    )
+
+    assert(reader.needsPath)
+    assertEquals(reader.decode(JsonValue.Null), Left(DecodeFailure(JsonPath.Root, "expected an object but found null")))
+    assertEquals(
+      reader.decode(JsonValue.Obj("count" -> JsonValue.Int64(2), "items" -> JsonValue.Null)),
+      Right(Envelope(Some(2L), Vector.empty))
+    )
+    assertEquals(
+      JsonDecoder.arrayOf(reader).decode(
+        JsonValue.Arr(
+          JsonValue.Obj("items" -> JsonValue.Arr(JsonValue.Str("ok"))),
+          JsonValue.Obj("items" -> JsonValue.Arr(JsonValue.Str("ok"), JsonValue.Bool(true))),
+        )
+      ),
+      Left(DecodeFailure(JsonPath.Root.index(1).field("items").index(1), "expected a string but found a boolean")),
+    )

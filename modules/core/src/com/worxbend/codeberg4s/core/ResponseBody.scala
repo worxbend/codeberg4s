@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.core
 
+import com.worxbend.codeberg4s.DiagnosticText
+
 import scala.annotation.tailrec
 import scala.util.Try
 
@@ -133,9 +135,11 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
   def excerpt(maxChars: Int): String =
     if maxChars <= 0 || raw.isEmpty then ""
     else
-      val enough = math.min(raw.length.toLong, (maxChars.toLong + 1L) * widestCharInBytes).toInt
-      if enough >= raw.length then text.take(maxChars)
-      else String(raw, 0, enough, charset).take(maxChars)
+      val enough  = math.min(raw.length.toLong, (maxChars.toLong + 1L) * widestCharInBytes).toInt
+      val decoded =
+        if enough >= raw.length then text
+        else String(raw, 0, enough, charset)
+      DiagnosticText.prefix(decoded, maxChars)
 
   /** Structural, on the bytes and the charset. Two bodies holding equal bytes decode to the same text only if they
     * declare the same charset, so both halves count. Written out because the array's own `equals` is identity, which
@@ -203,42 +207,15 @@ object ResponseBody:
 
   private val CharsetName: String = "charset"
 
-  private val Quote: String = "\""
-
   private def declaredCharset(contentType: String): Option[String] =
-    splitParameters(contentType)
-      .drop(1)
-      .iterator
-      .flatMap(parameterPair)
-      .collectFirst { case (name, value) if name.equalsIgnoreCase(CharsetName) => unquoted(value) }
-      .filter(_.nonEmpty)
-
-  private def parameterPair(parameter: String): Option[(String, String)] =
-    val separator = parameter.indexOf('=')
-    if separator < 0 then None
-    else Some((parameter.substring(0, separator).trim, parameter.substring(separator + 1).trim))
-
-  private def splitParameters(value: String): List[String] =
-    @tailrec def loop(from: Int, at: Int, inQuotes: Boolean, reversed: List[String]): List[String] =
-      if at >= value.length then (value.substring(from).trim :: reversed).reverse
-      else
-        (value.charAt(at), inQuotes) match
-          case ('\\', true) => loop(from, at + 2, true, reversed)
-          case ('"', false) => loop(from, at + 1, true, reversed)
-          case ('"', true)  => loop(from, at + 1, false, reversed)
-          case (';', false) => loop(at + 1, at + 1, false, value.substring(from, at).trim :: reversed)
-          case _            => loop(from, at + 1, inQuotes, reversed)
-    loop(0, 0, false, Nil)
+    val semi = contentType.indexOf(';')
+    if semi < 0 then None
+    else HeaderParameters.findParameterFrom(contentType, semi + 1, CharsetName).filter(_.nonEmpty)
 
   private def isAsciiCompatible(charset: Charset): Boolean =
     charset.equals(StandardCharsets.UTF_8) ||
     charset.equals(StandardCharsets.US_ASCII) ||
     charset.equals(StandardCharsets.ISO_8859_1)
-
-  private def unquoted(value: String): String =
-    if value.length >= 2 && value.startsWith(Quote) && value.endsWith(Quote) then
-      value.substring(1, value.length - 1)
-    else value
 
   private def supported(name: String): Option[Charset] = Try(Charset.forName(name)).toOption
 

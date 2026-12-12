@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories.gitdata.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.Json
-import com.worxbend.codeberg4s.codec.JsonDecoder
+import com.worxbend.codeberg4s.codec.{Json, JsonDecoder, JsonFields, JsonValue}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.ArchiveDownloadCount
 import com.worxbend.codeberg4s.repositories.ContentKind
@@ -11,6 +10,8 @@ import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusState
 import com.worxbend.codeberg4s.repositories.gitdata.GitObjectKind
 
 import munit.FunSuite
+
+import scala.collection.immutable.TreeMap
 
 import java.time.Instant
 
@@ -279,6 +280,41 @@ final class GitDataDtoSuite extends FunSuite:
 
   test("a path with no properties decodes to an empty set of definitions"):
     assertEquals(decode[EditorConfigDto]("{}").toDomain.isEmpty, true)
+
+  test("a whole number with a huge exponent falls back to its decimal string without overflowing"):
+    val fields = JsonFields(
+      Vector(
+        "huge_pos"   -> JsonValue.Decimal(BigDecimal("1e1000000000")),
+        "huge_neg"   -> JsonValue.Decimal(BigDecimal("-1e1000000000")),
+        "past_bound" -> JsonValue.Decimal(BigDecimal("1e1001")),
+        "within"     -> JsonValue.Decimal(BigDecimal("1e3")),
+      ),
+    )
+    val values = EditorConfigDto.fromFields(fields).values
+
+    assertEquals(values.get("huge_pos"), Some("1E+1000000000"))
+    assertEquals(values.get("huge_neg"), Some("-1E+1000000000"))
+    assertEquals(values.get("past_bound"), Some("1E+1001"))
+    assertEquals(values.get("within"), Some("1000"))
+
+  test("editorconfig projections keep colliding keys in a collision-safe ordered map"):
+    val family = (0 until 12).foldLeft(Vector(""))((prefixes, _) =>
+      prefixes.flatMap(prefix => Vector(s"${prefix}Aa", s"${prefix}BB")),
+    )
+    assertEquals(family.distinct.size, 4096)
+    assertEquals(family.map(_.hashCode).distinct.size, 1)
+
+    val entries = family.dropRight(1).zipWithIndex.map((key, index) => key -> JsonValue.Int64(index.toLong)) :+
+      (family.last -> JsonValue.Null)
+    val values  = decode[EditorConfigDto](Json.render(JsonValue.Obj(entries))).values
+
+    assert(values.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+    assertEquals(values.size, 4095)
+    assertEquals(values.get(family.head), Some("0"))
+    assertEquals(values.get(family.last), None)
+    assertEquals(values.keysIterator.toVector, family.dropRight(1).sorted)
 
   // --- helpers --------------------------------------------------------------
 

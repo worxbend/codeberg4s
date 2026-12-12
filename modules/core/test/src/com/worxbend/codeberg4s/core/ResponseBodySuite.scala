@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.core
 
 import munit.FunSuite
 
-import java.nio.charset.StandardCharsets
+import java.nio.charset.{Charset, StandardCharsets}
 
 /** [[ResponseBody]] is where the library stopped turning every response into text.
   *
@@ -167,6 +167,15 @@ final class ResponseBodySuite extends FunSuite:
     assertEquals(excerpt, grin.repeat(256))
     assert(!excerpt.contains(replacement))
 
+  test("excerpt never splits a UTF-16 surrogate pair at the cut boundary"):
+    assertEquals(utf8(grin).excerpt(1), "")
+    assertEquals(utf8(s"a${grin}b").excerpt(2), "a")
+    assertEquals(utf8(grin.repeat(10)).excerpt(3), grin)
+    assertEquals(utf8("x".repeat(511) + grin + "tail").excerpt(512), "x".repeat(511))
+    val utf16Bytes = ("x".repeat(511) + grin + "tail").getBytes(StandardCharsets.UTF_16)
+    val utf16      = ResponseBody.of(utf16Bytes, StandardCharsets.UTF_16)
+    assertEquals(utf16.excerpt(512), "x".repeat(511))
+
   test("a bound of zero or less yields nothing"):
     assertEquals(utf8("payload").excerpt(0), "")
     assertEquals(utf8("payload").excerpt(-1), "")
@@ -178,6 +187,29 @@ final class ResponseBodySuite extends FunSuite:
     val utf16 = ResponseBody.of("x".repeat(2000).getBytes(StandardCharsets.UTF_16), StandardCharsets.UTF_16)
 
     assertEquals(utf16.excerpt(512), "x".repeat(512))
+
+  test("excerpt handles single-byte, UTF-16 endian, encodable multi-byte, and unencodable charsets"):
+    val ascii = ResponseBody.of("x".repeat(2000).getBytes(StandardCharsets.US_ASCII), StandardCharsets.US_ASCII)
+    assertEquals(ascii.excerpt(512), "x".repeat(512))
+
+    val latin1 = ResponseBody.of("é".repeat(2000).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.ISO_8859_1)
+    assertEquals(latin1.excerpt(512), "é".repeat(512))
+
+    val utf16Be = ResponseBody.of("x".repeat(2000).getBytes(StandardCharsets.UTF_16BE), StandardCharsets.UTF_16BE)
+    assertEquals(utf16Be.excerpt(512), "x".repeat(512))
+
+    val utf16Le = ResponseBody.of("x".repeat(2000).getBytes(StandardCharsets.UTF_16LE), StandardCharsets.UTF_16LE)
+    assertEquals(utf16Le.excerpt(512), "x".repeat(512))
+
+    val shiftJis = Charset.forName("Shift_JIS")
+    assert(shiftJis.canEncode)
+    val jpBody   = ResponseBody.of("あ".repeat(100).getBytes(shiftJis), shiftJis)
+    assertEquals(jpBody.excerpt(12), "あ".repeat(12))
+
+    val unencodable = Charset.forName("ISO-2022-CN")
+    assert(!unencodable.canEncode)
+    val asciiBytes  = "abcdef".getBytes(StandardCharsets.US_ASCII)
+    assertEquals(ResponseBody.of(asciiBytes, unencodable).excerpt(4), "abcd")
 
   // --- value semantics ------------------------------------------------------
 
@@ -211,3 +243,33 @@ final class ResponseBodySuite extends FunSuite:
   test("charsetOf ignores a quoted semicolon-charset inside another parameter"):
     val header = Some("""multipart/mixed; boundary="a;charset=us-ascii"; charset = "iso-8859-1"""")
     assertEquals(ResponseBody.charsetOf(header), StandardCharsets.ISO_8859_1)
+
+  test("charsetOf handles escaped quotes inside a preceding parameter"):
+    val header = Some("""multipart/mixed; boundary="a\";charset=us-ascii"; charset="iso-8859-1"""")
+    assertEquals(ResponseBody.charsetOf(header), StandardCharsets.ISO_8859_1)
+
+  test("charsetOf and HeaderParameters handle backslash escapes and valueless parameters"):
+    assertEquals(
+      ResponseBody.charsetOf(Some("""multipart/mixed; boundary="a\\"; charset="iso-8859-1"""")),
+      StandardCharsets.ISO_8859_1,
+    )
+    assertEquals(
+      ResponseBody.charsetOf(Some("""multipart/mixed; boundary="unclosed\""")),
+      StandardCharsets.UTF_8,
+    )
+    assertEquals(
+      ResponseBody.charsetOf(Some("text/plain; flag; ; charset=us-ascii")),
+      StandardCharsets.US_ASCII,
+    )
+    assertEquals(
+      ResponseBody.charsetOf(Some("text/plain; charset=iso-8859-1; boundary=x")),
+      StandardCharsets.ISO_8859_1,
+    )
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; charset")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain;")), StandardCharsets.UTF_8)
+
+    assertEquals(HeaderParameters.findParameter("flag; charset=utf-8", "charset"), Some("utf-8"))
+    assertEquals(HeaderParameters.findParameter("charset=utf-8; boundary=x", "charset"), Some("utf-8"))
+    assertEquals(HeaderParameters.findParameter("flag", "charset"), None)
+    assertEquals(HeaderParameters.splitElements(""""a\\",b"""), List(""""a\\"""", "b"))
+    assertEquals(HeaderParameters.splitElements(""""unclosed\"""), List(""""unclosed\"""))

@@ -9,12 +9,14 @@ import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.auth.Password
+import com.worxbend.codeberg4s.core.CancelableTimer
 import com.worxbend.codeberg4s.core.CodebergRequest
 import com.worxbend.codeberg4s.core.CodebergResponse
 import com.worxbend.codeberg4s.core.RequestBody
 import com.worxbend.codeberg4s.core.ResponseBody
 import com.worxbend.codeberg4s.core.Timer
 import com.worxbend.codeberg4s.core.TransportFailure
+import com.worxbend.codeberg4s.syntax.discard
 
 import sttp.capabilities.Effect
 import sttp.capabilities.StreamMaxLengthExceededException
@@ -34,6 +36,7 @@ import sttp.model.Uri
 
 import munit.FunSuite
 
+import scala.collection.mutable
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
@@ -42,7 +45,7 @@ import scala.concurrent.Promise
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.FiniteDuration
 
-import java.io.{ByteArrayInputStream, EOFException}
+import java.io.{ByteArrayInputStream, EOFException, IOException}
 import java.lang.ref.WeakReference
 import java.net.ConnectException
 import java.net.SocketException
@@ -50,9 +53,11 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.http.HttpTimeoutException
 import java.nio.channels.ClosedChannelException
+import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Request-shape and failure-classification tests for [[SttpHttpPort]].
   *
@@ -89,6 +94,34 @@ final class SttpHttpPortSuite extends FunSuite:
 
     /** Elapses every armed deadline. */
     def fire(): Unit = armed.foreach((_, pending) => pending.trySuccess(()))
+
+  /** A [[CancelableTimer]] spy whose sleeps register into a pending set and remove themselves when cancelled. */
+  private final class ManualCancelableTimer extends CancelableTimer[Future]:
+    private val armed     = ListBuffer.empty[(FiniteDuration, Promise[Unit])]
+    private val pending   = mutable.HashSet.empty[Promise[Unit]]
+    private val cancelled = AtomicInteger(0)
+
+    override def nowMillis: Future[Long] = Future.successful(0L)
+
+    override def sleep(duration: FiniteDuration): Future[Unit] =
+      sleepCancelable(duration).effect
+
+    override private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[Future] =
+      val promise            = Promise[Unit]()
+      armed.append((duration, promise))
+      pending.add(promise).discard
+      val cancel: () => Unit = () =>
+        if pending.remove(promise) then
+          cancelled.incrementAndGet().discard
+          promise.tryFailure(CancellationException("cancelled")).discard
+      CancelableTimer.Armed(promise.future, cancel)
+
+    def pendingCount: Int               = pending.size
+    def cancelCount: Int                = cancelled.get()
+    def requested: List[FiniteDuration] = armed.toList.map((duration, _) => duration)
+
+    def fire(): Unit =
+      armed.foreach((_, promise) => if pending.remove(promise) then promise.trySuccess(()).discard)
 
   /** A timer that has been closed: every sleep is refused, as `FutureTimer.sleep` refuses one after `close()`. */
   private object ClosedTimer extends Timer[Future]:
@@ -221,13 +254,18 @@ final class SttpHttpPortSuite extends FunSuite:
       assertEquals(result, Right(CodebergResponse(500, Map.empty, ResponseBody.utf8("upstream exploded"))))
 
   test("response header names are lowercased and repeated values are kept in order"):
-    val headers = List(Header("X-Total-Count", "1590"), Header("Link", "<a>; rel=\"next\""), Header("Link", "<b>"))
+    val headers = List(
+      Header("X-Total-Count", "1590"),
+      Header("Link", "<a>; rel=\"next\""),
+      Header("link", "<b>"),
+      Header("LINK", "<c>"),
+    )
     val backend = recording(responding(200, headers, "[]"))
     val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
 
     send(port, awkwardRequest).map: result =>
       assertEquals(headersOf(result).get("x-total-count"), Some(List("1590")))
-      assertEquals(headersOf(result).get("link"), Some(List("<a>; rel=\"next\"", "<b>")))
+      assertEquals(headersOf(result).get("link"), Some(List("<a>; rel=\"next\"", "<b>", "<c>")))
 
   test("an unresolvable host is a DNS failure"):
     causeOf(new UnknownHostException("forge.invalid")).map: cause =>
@@ -368,6 +406,11 @@ final class SttpHttpPortSuite extends FunSuite:
     causeOf(new IllegalStateException("x".repeat(500))).map: cause =>
       assertEquals(cause, TransportCause.Unknown(clipped))
 
+  test("a truncated failure message does not split a UTF-16 surrogate pair at MaxDetailLength - 3"):
+    val prefix = "x".repeat(SttpHttpPort.MaxDetailLength - 4)
+    causeOf(new IllegalStateException(prefix + "😀tail")).map: cause =>
+      assertEquals(cause, TransportCause.Unknown(s"$prefix..."))
+
   test("the token reaches the Authorization header and nothing else this adapter produces"):
     val backend = recording(failingWith(new IllegalStateException("boom")))
     val port    = SttpHttpPort(backend, configFor(Auth.Token(token(Secret))), Idle)
@@ -435,6 +478,40 @@ final class SttpHttpPortSuite extends FunSuite:
       assert(error.isInstanceOf[RejectedExecutionException])
       assertEquals(error.getMessage, "timer closed")
 
+  test("a completed response cancels an armed CancelableTimer sleep and removes its pending entry"):
+    val timer = ManualCancelableTimer()
+    val port  = SttpHttpPort(respondingOk, configFor(Auth.Anonymous), timer)
+
+    send(port, awkwardRequest).map: result =>
+      assertEquals(result.map(_.status), Right(200))
+      assertEquals(timer.requested, List(configFor(Auth.Anonymous).readTimeout))
+      assertEquals(timer.pendingCount, 0)
+      assertEquals(timer.cancelCount, 1)
+      timer.fire()
+      assertEquals(timer.pendingCount, 0)
+
+  test("a failed send cancels an armed CancelableTimer sleep and removes its pending entry"):
+    val timer = ManualCancelableTimer()
+    val port  = SttpHttpPort(failingWith(IOException("boom")), configFor(Auth.Anonymous), timer)
+
+    send(port, awkwardRequest).map: result =>
+      assert(result.isLeft)
+      assertEquals(timer.pendingCount, 0)
+      assertEquals(timer.cancelCount, 1)
+
+  test("a CancelableTimer sleep refusal with InterruptedException prevents backend admission and sets interrupt"):
+    val backend   = recording(respondingOk)
+    val interrupt = InterruptedException("cancelable sleep")
+    val timer     = new CancelableTimer[Future]:
+      override def nowMillis: Future[Long]                       = Future.successful(0L)
+      override def sleep(duration: FiniteDuration): Future[Unit] = throw interrupt
+      override private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[Future] =
+        throw interrupt
+    val pending   = send(SttpHttpPort(backend, configFor(Auth.Anonymous), timer), awkwardRequest)
+    assert(Thread.interrupted(), "the synchronous InterruptedException cleared the interrupt status")
+    assertEquals(backend.allInteractions.size, 0)
+    pending.failed.map(error => assert(error.getCause.eq(interrupt), s"expected the sleep's interrupt, got $error"))
+
   test("the JDK's own header timeout is still armed on the request, alongside the whole-exchange bound"):
     val backend = recording(respondingOk)
     val config  = configFor(Auth.Anonymous).copy(readTimeout = 7.seconds)
@@ -457,6 +534,10 @@ final class SttpHttpPortSuite extends FunSuite:
     send(port, awkwardRequest, -1L).map: result =>
       assertEquals(result, Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit))))
       assertEquals(backend.allInteractions.size, 0)
+
+  test("mustPropagateCleanupFailure forwards FailureCauses.mustPropagate"):
+    assertEquals(SttpHttpPort.mustPropagateCleanupFailure(IOException("ordinary")), false)
+    assertEquals(SttpHttpPort.mustPropagateCleanupFailure(InterruptedException("cancelled")), true)
 
   // --- fixtures -------------------------------------------------------------
 

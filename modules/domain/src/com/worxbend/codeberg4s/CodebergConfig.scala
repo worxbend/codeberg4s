@@ -50,10 +50,10 @@ import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
   *   [[maxResponseBodyBytes]] and [[maxDownloadBodyBytes]].
   * @param maxResponseBodyBytes
   *   the most bytes a textual response may carry before the call fails with [[TransportCause.ResponseTooLarge]]; see
-  *   [[DefaultMaxResponseBodyBytes]]
+  *   [[CodebergConfig.DefaultMaxResponseBodyBytes]]
   * @param maxDownloadBodyBytes
   *   the same bound for every raw download (`ApiPipeline.callDownload`): archives, artifacts, run logs, and raw and
-  *   media file bytes; it is larger for the reason [[DefaultMaxDownloadBodyBytes]] gives
+  *   media file bytes; it is larger for the reason [[CodebergConfig.DefaultMaxDownloadBodyBytes]] gives
   */
 final case class CodebergConfig(
     baseUri: BaseUri,
@@ -116,17 +116,18 @@ object CodebergConfig:
     */
   val DefaultMaxResponseBodyBytes: Long = 16L * 1024 * 1024
 
-  /** 50 MiB — the same bound for the two archive downloads, deliberately larger than [[DefaultMaxResponseBodyBytes]].
+  /** 50 MiB — the same bound for raw downloads, deliberately larger than [[DefaultMaxResponseBodyBytes]].
     *
-    * `client.repos.actions.downloadArtifact` and `downloadRunLogs` fetch a CI artifact or a run's logs as a ZIP. A ZIP
-    * is not a JSON document bounded by `default_max_blob_size`; it is whatever a workflow uploaded, so the reasoning
-    * behind the textual bound says nothing about it and a shared number would have had to be wrong for one of the two —
-    * either small enough to reject ordinary artifacts, or large enough to make the bound on JSON meaningless.
+    * `client.repos.actions.downloadArtifact`, `downloadRunLogs`, and `client.repos.git.files` raw, media, and archive
+    * downloads fetch binary archives, logs, or file bytes rather than JSON documents bounded by
+    * `default_max_blob_size`; those payloads are whatever a workflow or repository holds, so the reasoning behind the
+    * textual bound says nothing about them and a shared number would have had to be wrong for one of the two — either
+    * small enough to reject ordinary downloads, or large enough to make the bound on JSON meaningless.
     *
     * 50 MiB is where the project already drew this line: `SECURITY.md` and `docs/ROADMAP.md` both record "attachment
-    * streaming above 50 MB" as out of scope for v1, which is to say that archives above that size are the case this
+    * streaming above 50 MB" as out of scope for v1, which is to say that downloads above that size are the case this
     * library does not undertake to serve. The default now enforces what those documents describe instead of leaving it
-    * to the heap. Raise it if you download bigger artifacts and have the memory for them.
+    * to the heap. Raise it if you download bigger artifacts or archives and have the memory for them.
     */
   val DefaultMaxDownloadBodyBytes: Long = 50L * 1024 * 1024
 

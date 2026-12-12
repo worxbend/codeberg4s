@@ -45,6 +45,14 @@ object Wire:
       case Some(present) => Right(present)
       case None          => missing(at, field)
 
+  /** Validates `present` at `path`, mapping any [[ValidationError]] to a [[DecodeFailure]] at that path. */
+  private[codeberg4s] def validateAt[A, B](path: JsonPath, present: A)(
+      construct: A => Either[ValidationError, B]
+  ): Either[DecodeFailure, B] =
+    construct(present) match
+      case Right(built) => Right(built)
+      case Left(error)  => Left(DecodeFailure(path, error.message))
+
   /** Demands a field and puts it through a domain smart constructor in one step.
     *
     * A value the constructor rejects is reported at the same path as a missing one, because a caller reacts to both the
@@ -56,10 +64,7 @@ object Wire:
   ): Either[DecodeFailure, B] =
     value match
       case None          => missing(at, field)
-      case Some(present) =>
-        construct(present) match
-          case Right(built) => Right(built)
-          case Left(error)  => Left(DecodeFailure(at.field(field), error.message))
+      case Some(present) => validateAt(at.field(field), present)(construct)
 
   /** Runs an optional field through a smart constructor, keeping absence and rejecting a bad value.
     *
@@ -82,10 +87,7 @@ object Wire:
   ): Either[DecodeFailure, Option[B]] =
     value match
       case None          => RightNone
-      case Some(present) =>
-        construct(present) match
-          case Right(built) => Right(Some(built))
-          case Left(error)  => Left(DecodeFailure(at.field(field), error.message))
+      case Some(present) => validateAt(at.field(field), present)(construct).map(Some.apply)
 
   /** Converts an optional nested DTO, rooting its own failures at the field it was read from.
     *

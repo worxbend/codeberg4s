@@ -1,9 +1,9 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.hooks.{HookConfig, HookId, HookType, Webhook}
+import com.worxbend.codeberg4s.{BaseUri, JsonPath}
 
 /** Forgejo's `Hook` model — one repository webhook.
   *
@@ -23,9 +23,10 @@ import com.worxbend.codeberg4s.repositories.hooks.{HookConfig, HookId, HookType,
   * [[com.worxbend.codeberg4s.CodebergError]] or a generated `toString`. Adding one "for completeness" is a
   * review-blocking defect. The same goes for anything an instance sends under `secret`, which
   * [[com.worxbend.codeberg4s.repositories.hooks.HookConfig.from]] drops before a config value exists. [[fromFields]]
-  * filters the `config` map through that same rule at read time, so a `secret`, an `authorization_header` or a `url`
-  * carrying user information never reaches [[config]] or this class's generated `toString`. See
-  * [[com.worxbend.codeberg4s.repositories.hooks.HookSecret]] for the discipline both follow.
+  * filters both the `config` map and top-level `url` through that same rule at read time, [[toDomainAt]] enforces it on
+  * conversion, and `toString` masks any credentials or user-information-bearing `url` if a DTO is constructed directly,
+  * so a `secret`, an `authorization_header` or a `url` carrying user information never reaches [[config]], [[url]] or a
+  * log line. See [[com.worxbend.codeberg4s.repositories.hooks.HookSecret]] for the discipline both follow.
   *
   * `metadata` is not read either, for a different reason: the spec declares the property with no type whatsoever, so
   * there is nothing to decode into. See [[com.worxbend.codeberg4s.repositories.hooks.Webhook]].
@@ -43,6 +44,14 @@ final case class WebhookDto(
     updatedAt: Option[String],
 ) extends WireModel[Webhook]:
 
+  /** Renders the fields with any credentials or user-information-bearing `url` masked, so logging a directly
+    * constructed DTO cannot leak secrets.
+    */
+  override def toString: String =
+    val safeConfig = HookConfig.from(config).entries
+    val safeUrl    = Webhook.redactUserInfo(url)
+    s"WebhookDto($id,$hookType,$safeConfig,$contentType,$events,$safeUrl,$branchFilter,$active,$createdAt,$updatedAt)"
+
   /** Converts to the domain, reporting failure paths relative to `at`.
     *
     * `id` is the only required field, because it is the only thing that addresses the hook: a webhook that cannot be
@@ -59,7 +68,7 @@ final case class WebhookDto(
           hookType      = hookType.map(HookType.parse),
           configuration = configuration,
           events        = HookWire.events(events),
-          url           = url,
+          url           = url.filterNot(BaseUri.carriesUserInfo),
           branchFilter  = branchFilter,
           isActive      = active,
           createdAt     = Timestamps.parseOptional(createdAt),
@@ -89,7 +98,7 @@ object WebhookDto:
       config       = HookConfig.from(HookWire.stringMap(fields, HookOptionDto.ConfigKey)).entries,
       contentType  = fields.text(HookConfig.ContentTypeKey),
       events       = fields.texts(HookOptionDto.EventsKey),
-      url          = fields.text("url"),
+      url          = fields.text("url").filterNot(BaseUri.carriesUserInfo),
       branchFilter = fields.text(HookOptionDto.BranchFilterKey),
       active       = fields.boolean(HookOptionDto.ActiveKey),
       createdAt    = fields.text("created_at"),

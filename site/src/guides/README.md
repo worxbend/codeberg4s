@@ -19,7 +19,7 @@ whichever of the others you need.
 
 ## Getting the answers right
 
-3. **[Errors](./03-errors.md)** — the five failures, the two error rails, how a
+3. **[Errors](./03-errors.md)** — the six failures, the two error rails, how a
    `404` actually arrives, and a complete worked recovery. Read this before you
    write a `recover` block: there is no `NotFound` case and no `RateLimited`
    case.

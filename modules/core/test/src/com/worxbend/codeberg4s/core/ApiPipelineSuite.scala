@@ -660,6 +660,11 @@ final class ApiPipelineSuite extends FunSuite:
       case Left(CodebergError.Api(ctx, _, _, _)) => assertEquals(ctx.durationMs, 7L)
       case other                                 => fail(s"expected an Api failure, got $other")
 
+  test("snippetOf keeps an excerpt for ordinary responses and redacts sensitive ones"):
+    val body = ResponseBody.utf8("x" * (CodebergError.MaxSnippetLength + 10))
+    assertEquals(ApiPipeline.snippetOf(body, false), "x" * CodebergError.MaxSnippetLength)
+    assertEquals(ApiPipeline.snippetOf(body, true), ApiPipeline.redactedSnippet(body.size))
+
 /** A [[Timer]] whose clock advances by a fixed step on every reading.
   *
   * The pipeline measures an attempt by reading the clock on either side of the send, so a timer that ticks between

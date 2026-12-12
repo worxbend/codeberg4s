@@ -22,3 +22,10 @@ final class JsonPathSuite extends FunSuite:
 
   test("paths built the same way compare equal"):
     assertEquals(JsonPath.of("a", "b"), JsonPath.Root.field("a").field("b"))
+
+  test("rebase joins child segments under the parent and keeps root paths unchanged"):
+    val parent = JsonPath.Root.field("items").index(1)
+    assertEquals(parent.rebase(JsonPath.Root), parent)
+    assertEquals(parent.rebase(JsonPath.of("owner", "login")).render, "$.items[1].owner.login")
+    assertEquals(JsonPath.Root.rebase(JsonPath.of("name")).render, "$.name")
+    assertEquals(JsonPath.Root.rebase(JsonPath.Root), JsonPath.Root)

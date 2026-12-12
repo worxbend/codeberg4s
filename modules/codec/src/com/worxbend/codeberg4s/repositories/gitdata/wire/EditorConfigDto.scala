@@ -41,7 +41,7 @@ object EditorConfigDto:
 
   /** Projects an already-decoded object, keeping only the properties that have a text form. */
   def fromFields(fields: JsonFields): EditorConfigDto =
-    EditorConfigDto(fields.entries.iterator.flatMap((name, value) => rendered(value).map(text => name -> text)).toMap)
+    EditorConfigDto(JsonFields.projectMap(fields.entries)(rendered))
 
   /** The text an EditorConfig consumer would have read, or `None` for a value that has none. */
   private def rendered(value: JsonValue): Option[String] =
@@ -52,10 +52,16 @@ object EditorConfigDto:
       case JsonValue.Bool(flag)      => Some(flag.toString)
       case _                         => None
 
+  private val MaxExpandedWholeDigits: Long = 1000L
+
   /** A number written the way a `.editorconfig` file would have written it.
     *
     * `toBigInt` rather than `toLong` for the whole case: a `Long` silently wraps a value too large for it, and while no
     * EditorConfig property is plausibly that large, a value arriving from a remote party decides its own size.
+    * Expanding past [[MaxExpandedWholeDigits]] digits is skipped so an extreme exponent such as `1e1000000000` falls
+    * back to `value.toString` instead of throwing `ArithmeticException` or allocating an unbounded `BigInt`.
     */
   private def decimal(value: BigDecimal): String =
-    if value.isWhole then value.toBigInt.toString else value.toString
+    if value.precision.toLong - value.scale.toLong <= MaxExpandedWholeDigits && value.isWhole then
+      value.toBigInt.toString
+    else value.toString

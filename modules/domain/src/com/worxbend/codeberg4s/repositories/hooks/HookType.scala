@@ -56,10 +56,10 @@ enum HookType:
 
 object HookType:
 
-  private val ByWireValue: Map[String, HookType] =
-    Vector(Forgejo, Gitea, Gogs, Slack, Discord, Dingtalk, MsTeams, Telegram, Feishu, WeChatWork, Packagist).map(c =>
-      c.wireValue -> c
-    ).toMap
+  private val parseWire: String => HookType =
+    WireVocabulary.openParser(
+      Vector(Forgejo, Gitea, Gogs, Slack, Discord, Dingtalk, MsTeams, Telegram, Feishu, WeChatWork, Packagist)
+    )(_.wireValue)(Other.apply)
 
   /** Reads Forgejo's lowercase wire spelling.
     *
@@ -69,10 +69,7 @@ object HookType:
     * round-trips through [[HookType.wireValue]] unchanged. A blank value is `Other("")`, as it is on
     * [[com.worxbend.codeberg4s.notifications.NotificationSubjectType.from]].
     */
-  def parse(value: String): HookType =
-    val trimmed = value.trim
-
-    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
+  def parse(value: String): HookType = parseWire(value)
 
   extension (hookType: HookType)
 
@@ -113,18 +110,15 @@ enum HookContentType:
 
 object HookContentType:
 
-  private val ByWireValue: Map[String, HookContentType] =
-    Vector(Json, Form).map(c => c.wireValue -> c).toMap
+  private val parseWire: String => HookContentType =
+    WireVocabulary.openParser(Vector(Json, Form))(_.wireValue)(Other.apply)
 
   /** Reads the `content_type` config entry.
     *
     * Total, trimming and case-insensitive; see [[HookEvent.parse]]. An unrecognised value is carried by
     * [[HookContentType.Other]] as the trimmed original, in its own case, so it renders back unchanged.
     */
-  def parse(value: String): HookContentType =
-    val trimmed = value.trim
-
-    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
+  def parse(value: String): HookContentType = parseWire(value)
 
   extension (contentType: HookContentType)
 

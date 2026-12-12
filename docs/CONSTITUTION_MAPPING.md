@@ -25,9 +25,9 @@ aspirational, and it distinguishes four things:
 | Compile with warnings fatal         | `scalacOptions` with `-Werror -Wunused:all -Wvalue-discard -Wnonunit-statement` | Wired  |
 | Formatter                           | Scalafmt 3.11.5, `mill mill.scalalib.scalafmt/`                                 | Wired  |
 | Linter / semantic rules             | Scalafix, `mill modules.__.fix`, rules in `.scalafix.conf`                       | Wired  |
-| Coverage                            | scoverage via `mill-contrib-scoverage`; thresholds in `scripts/coverage-gate.sc`, called by `verify.sh` | Wired (report + gate script); thresholds never yet asserted on a real report |
+| Coverage                            | scoverage via `mill-contrib-scoverage`; thresholds in `scripts/coverage-gate.sc`, called by `verify.sh` | Wired (report + gate script) |
 | Mutation tool (`mutate4*`)          | **Stryker4s 1.1.1** command runner over `domain` + `core` + `codec`, wrapped by `scripts/mutate.sh` | **Runner proven, result not** |
-| DRY tool (`dry4*`)                  | **PMD 7.26.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | **Wired, gate red** |
+| DRY tool (`dry4*`)                  | **PMD 7.26.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`151` in `verify.sh`); raw `--gate` mode red above 0 |
 | CRAP tool (`crap4*`)                | `scripts/crap.sc` — CRAP = `comp² × (1 − cov)³ + comp`, from the scoverage XML  | Wired; **complexity is a documented proxy, not a CFG analysis** |
 | Integration / environmentally unsuitable boundary | `modules/it`, Testcontainers-Forgejo plus an opt-in live smoke suite, excluded from the default run | Wired  |
 | Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 9 suites across `domain`, `core` and `codec` |
@@ -42,7 +42,7 @@ aspirational, and it distinguishes four things:
 in the default run — and fails the run when one of them is missing, so a
 deleted or renamed checker cannot turn its gate off.
 
-### PMD CPD — wired, and currently failing
+### PMD CPD — wired against a recorded baseline
 
 This one is settled. PMD 7.26.0 ships `pmd-scala_2.13`, a scalameta-based
 tokenizer, and `pmd cpd -l` lists `scala`. Run against `modules/*/src` on this
@@ -50,20 +50,16 @@ repository it tokenises Scala 3 indentation syntax, `given`/`using`, `enum`,
 `extension` and end markers without a single lexical error, and the duplications
 it reports are genuine. It is a real gate, not a stub.
 
-It is also **red**. Measured on 2026-08-09, `scripts/cpd.sh --report` finds
-**378 duplication groups at the 40-token threshold**, spread over 1360 source
-locations — 764 in `codec`, 541 in `client`, 45 in `domain`, 8 in `core`, 2 in
-`transport`. `scripts/cpd.sh` in gate mode therefore exits 1 today.
-`./verify.sh --with-slow` does not fail on that count alone: it compares
-against `CPD_BASELINE_GROUPS` in `verify.sh`, which records the same 378, and
-fails only when the count rises above it. The recorded number is debt written
-down, not debt forgiven. The findings corroborate
-`docs/LEDGER.md` §"Helpers awaiting promotion" (`FilterToken.from` against
-`PathSegment.from`, the repeated `Wire.required`/`Wire.validated` blocks in the
-DTOs, the `page`/`limit` pair). Some groups are import blocks, which is CPD
-noise; most are not. Fixing them is the work `docs/LEDGER.md` already names, and
-nobody should lower `CPD_MIN_TOKENS` instead — that is a threshold change and
-needs an ADR per `PLAN.md` §8.
+Because tracked duplication remains above zero, `scripts/cpd.sh` in raw gate
+mode exits 1 today. `./verify.sh --with-slow` runs `scripts/cpd.sh --report` and
+compares against `CPD_BASELINE_GROUPS` in `verify.sh`, which was lowered to
+**151 groups at the 40-token threshold** on 2026-09-30 (after switching to
+`groupedImports = Merge`, promoting `ArrayElements`, `PagingQuery`, and
+`PathSegment` in `docs/LEDGER.md`, and collapsing duplicated domain models, down
+from an earlier 378-group measurement under exploded imports). The gate fails
+only when the count rises above that recorded baseline. The recorded number is
+debt written down, not debt forgiven, and nobody should lower `CPD_MIN_TOKENS`
+instead — that is a threshold change and needs an ADR per `PLAN.md` §8.
 
 ### Stryker4s — the runner works, the score does not exist
 
@@ -146,11 +142,11 @@ wrap); and manifests are tool-managed — never hand-edited.
   gitignored; nothing the build does writes outside the project.
 - **Inspect `--help` or the docs before relying on an unfamiliar command.**
 - **Run `./verify.sh` before every handoff.** The ordered gate is §6.6 of
-  `PLAN.md`; the script is the executable copy of it. Steps 5 and 6 of §6.6 —
-  acceptance, then CPD and CRAP — are respectively dormant and unproven, so a
-  green `./verify.sh` today certifies formatting, lint, a zero-warning compile,
-  the unit suite, the architecture boundaries and a coverage report, and nothing
-  beyond that.
+  `PLAN.md`; the script is the executable copy of it. Acceptance is dormant,
+  while CPD (against baseline `151`) and CRAP (limit `30`) run under
+  `./verify.sh --with-slow`; a green `./verify.sh` certifies formatting, lint, a
+  zero-warning compile, the unit suite, the architecture boundaries, and the
+  coverage gate.
 
 ## Deviations from `PLAN.md`, with reasons
 
@@ -158,9 +154,9 @@ wrap); and manifests are tool-managed — never hand-edited.
 | -------------------------------- | -------------------------------------------------------------------- | ----------- |
 | Models generated or curated?     | Curated, fixtures over spec                                          | ADR-0001    |
 | `Exec[F]` vs cats-effect/ZIO     | Hand-rolled `Exec[F]`                                                | ADR-0002    |
-| jsoniter-scala vs circe/jsoniter        | jsoniter-scala                                                              | ADR-0003    |
+| `upickle` over `circe`/`jsoniter` | jsoniter-scala                                                              | ADR-0003    |
 | `softwaremill/retry` first       | Disqualified at resolution; retry implemented in `core`              | ADR-0004    |
 | `Future` API vs style guide's Ox | `Future`, per the owner's decision                                   | ADR-0005    |
 | Mill 0.12.x                      | Mill 1.1.7                                                           | ADR-0006    |
 | Gherkin acceptance pipeline      | Dormant, not scaffolded                                              | this file   |
-| Stryker4s / CPD / CRAP gate the build | Runners exist; none proven against Mill + Scala 3 yet           | this file, §"Script only" |
+| Stryker4s / CPD / CRAP gate the build | CPD and CRAP run under `./verify.sh --with-slow`; Stryker4s runner proven, score pending | this file |

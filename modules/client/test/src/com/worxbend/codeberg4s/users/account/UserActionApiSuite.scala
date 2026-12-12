@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s.users.account
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.HttpMethod
+import com.worxbend.codeberg4s.core.RetryEligibility
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.actions.ActionRetries
 import com.worxbend.codeberg4s.repositories.actions.CreateVariable
@@ -209,6 +210,12 @@ final class UserActionApiSuite extends AccountApiSuite:
         .allows(methodPut),
       false,
     )
+
+  test("updateVariableEligibility forwards ActionRetries.updateVariable"):
+    val plain   = UserActionApi.updateVariableEligibility(UpdateVariable.of("x"))
+    val renamed = UserActionApi.updateVariableEligibility(UpdateVariable.of("x").movedTo(Variable))
+    assertEquals(plain, RetryEligibility.AlwaysRetry)
+    assertEquals(renamed, RetryEligibility.Never)
 
   test("deleting a variable is never retried, for the reason deleting a secret is not"):
     val backend = RecordingBackend(flakyThen(204, ""))

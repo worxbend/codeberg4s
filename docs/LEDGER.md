@@ -9,13 +9,12 @@ The rule from `PLAN.md` §7: **the first wave that needs a shared model owns it.
 Later waves import it and must not redefine, fork, or "temporarily" copy it.
 A duplicated model is a review-blocking defect — and it is what PMD CPD catches.
 The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.26.0's Scala
-tokenizer over the production sources and, at the 40-token threshold, reports
-**378 duplication groups** as of 2026-08-09. Several of them are exactly the
-helpers this file lists below. `./verify.sh --with-slow` does not fail on that
-number by itself — it compares it against `CPD_BASELINE_GROUPS` in `verify.sh`,
-which records today's count, and fails on any increase. Bringing the count down
-is what closes these entries; the baseline is then lowered in the same commit so
-the ground gained is held.
+tokenizer over the production sources at the 40-token threshold. `./verify.sh
+--with-slow` compares the live count against `CPD_BASELINE_GROUPS` in
+`verify.sh` (recorded at **151 duplication groups** on 2026-09-30, down from an
+earlier 378 before `groupedImports = Merge` and helper promotion) and fails on
+any increase. Bringing the count down is what closes these entries; the baseline
+is then lowered in the same commit so the ground gained is held.
 
 This file records who owns what. A wave updates it as part of its definition of
 done, in the same commit that introduces the model.
@@ -180,24 +179,16 @@ and the repository a notification belongs to are sent in full — including
 `owner` as a `User` object and, in `golden/pull/single-open.json`, a populated
 `parent` on a fork. Choosing the meta DTO there would fail every payload.
 
-## Helpers awaiting promotion
+## Promoted helpers
 
 Several lanes independently needed the same helpers and, being unable to edit a
-package they did not own, wrote local copies. CPD now flags them, and they
-should be promoted and the copies deleted. Waves 4–6 made this neither better
-nor worse: they consumed the existing copies rather than adding new ones, except
-for the paging pair, which grew by three.
+package they did not own, wrote local copies that CPD flagged. All three have
+now been promoted into shared locations and the local copies deleted:
 
-CPD's own top findings confirm the list and add one the ledger had missed:
-`issues.FilterToken.from` and `repositories.PathSegment.from` are the same
-four-line validator with one character different, and `PathSegment` duplicates
-itself internally. That is the third row below — the one about path-segment
-validation — showing up as a measured 41-token clone rather than as a note.
-
-| Helper                                | Currently                                        | Belongs in                       |
+| Helper                                | Status                                           | Lives in                         |
 | ------------------------------------- | ------------------------------------------------ | -------------------------------- |
-| element-wise `Vector[Dto]` conversion with per-index `JsonPath` | still three copies — `repositories.wire.Elements` (also used by orgs, notifications and pulls' commit list), `issues.wire.WireElements` (also used by `PullRequestDto`), `UserApi.each` | `codec.Wire` or `client.WireDecode` |
-| the `page`/`limit` query pair          | six copies — `UserApi.pageQuery`, `RepositoryApi.window`, `OrganizationApi.window`, `IssueQueries.paging`, `PullRequestQueries.paging`, `NotificationQueries.paging` | `paging.PageParams`              |
+| element-wise `Vector[Dto]` conversion with per-index `JsonPath` | done — promoted to `private[codeberg4s] object ArrayElements`, called by `WireModel.all`, `JsonDecoder`, and wire DTOs | `codec.ArrayElements` |
+| the `page`/`limit` query pair          | done — promoted to `private[codeberg4s] object PagingQuery` (`window`, `pageOnly`, `perPageWindow`) | `codec.PagingQuery` |
 | path-segment validation                | done — `PathSegment` moved to the domain module root as `private[codeberg4s]`, and `Username.from` and `OrgName.from` now call it | the domain module root |
 
 ## Pending claims

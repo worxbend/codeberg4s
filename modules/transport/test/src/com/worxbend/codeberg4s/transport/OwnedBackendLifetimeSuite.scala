@@ -6,6 +6,7 @@ import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod, TransportCause}
 
 import sttp.capabilities.Effect
+import sttp.client4.testing.BackendStub
 import sttp.client4.wrappers.DelegateBackend
 import sttp.client4.{Backend, GenericRequest, Response}
 
@@ -19,10 +20,14 @@ import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success}
 
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.util.concurrent.atomic.AtomicReference
+import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.net.{Authenticator, CookieHandler, InetSocketAddress, ProxySelector}
+import java.time.Duration
+import java.util.Optional
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.locks.LockSupport
-import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, Executors, TimeUnit}
+import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, CountDownLatch, Executor, Executors, TimeUnit}
+import javax.net.ssl.{SSLContext, SSLParameters}
 
 /** Exercise the production default wrapper and its actual private body-I/O lane. Reflection only reads the owned
   * executor for assertions: no new production seam, substituted executor, fake owned wrapper, or client-field mutation.
@@ -171,6 +176,98 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
           assert(peersTerminated, "peer workers leaked after cleanup")
           assert(ioTerminated, "owned I/O workers leaked after cleanup")
           assert(callerTerminated, "caller workers leaked after cleanup")
+
+  test("owned close still closes delegate and preserves primary NonFatal failure when client.shutdown throws"):
+    val primary            = IllegalStateException("shutdown failed")
+    val delegateSettled    = Promise[Unit]()
+    val (delegate, closes) = spyCloseDelegate(delegateSettled.future)
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val firstClose         = backend.close()
+
+    assertEquals(closes.get(), 1)
+    assert(!firstClose.isCompleted, "released completed before delegate close settled")
+
+    delegateSettled.failure(IOException("delegate close failed")).discard
+    val outcome = Await.ready(firstClose, 3.seconds).value
+    outcome match
+      case Some(Failure(error)) =>
+        assert(error.eq(primary), s"expected primary failure, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other                => fail(s"expected primary failure, got $other")
+    assert(firstClose eq backend.close(), "close acknowledgement was not idempotent")
+
+  test("owned close still closes delegate and preserves interrupt when client.shutdown throws InterruptedException"):
+    val primary              = InterruptedException("shutdown interrupted")
+    val (delegate, closes)   = spyCloseDelegate(Future.unit)
+    val backend              = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val firstClose           = backend.close()
+    val interruptedAfterCall = Thread.interrupted()
+
+    assert(interruptedAfterCall, "interrupt status was not restored")
+    assertEquals(closes.get(), 1)
+    val outcome = Await.ready(firstClose, 3.seconds).value
+    outcome match
+      case Some(Failure(error)) =>
+        val matches = error.eq(primary) || Option(error.getCause).exists(_.eq(primary))
+        assert(matches, s"expected primary InterruptedException, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other                => fail(s"expected primary InterruptedException, got $other")
+
+  test("owned close still closes delegate and completes released when client.shutdown throws fatal error"):
+    val primary            = LinkageError("shutdown fatal")
+    val (delegate, closes) = spyCloseDelegate(throw IllegalStateException("secondary delegate failure"))
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val thrown             =
+      try Right(backend.close())
+      catch case error: Throwable => Left(error)
+
+    assertEquals(closes.get(), 1)
+    thrown match
+      case Left(error) =>
+        assert(error.eq(primary), s"expected primary fatal error, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other       => fail(s"expected fatal error to propagate, got $other")
+
+    val secondClose = backend.close()
+    assert(secondClose.isCompleted, "released was left incomplete after fatal shutdown failure")
+    assert(Await.ready(secondClose, 3.seconds).value.exists(_.isFailure))
+
+  private def spyCloseDelegate(onClose: => Future[Unit]): (Backend[Future], AtomicInteger) =
+    val closes   = AtomicInteger(0)
+    val delegate = BackendStub.asynchronousFuture(using ExecutionContext.parasitic)
+    val backend  = new DelegateBackend[Future, Any](delegate) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        delegate.send(request)
+      override def close(): Future[Unit]                                                          =
+        closes.incrementAndGet().discard
+        onClose
+    (backend, closes)
+
+  private final class FailingShutdownHttpClient(failShutdown: () => Unit) extends HttpClient:
+    override def cookieHandler(): Optional[CookieHandler] = Optional.empty()
+    override def connectTimeout(): Optional[Duration]     = Optional.empty()
+    override def followRedirects(): HttpClient.Redirect   = HttpClient.Redirect.NEVER
+    override def proxy(): Optional[ProxySelector]         = Optional.empty()
+    override def sslContext(): SSLContext                 = SSLContext.getDefault
+    override def sslParameters(): SSLParameters           = SSLParameters()
+    override def authenticator(): Optional[Authenticator] = Optional.empty()
+    override def version(): HttpClient.Version            = HttpClient.Version.HTTP_2
+    override def executor(): Optional[Executor]           = Optional.empty()
+    override def send[T](request: HttpRequest, handler: HttpResponse.BodyHandler[T]): HttpResponse[T] = ???
+
+    override def sendAsync[T](
+        request: HttpRequest,
+        handler: HttpResponse.BodyHandler[T],
+    ): CompletableFuture[HttpResponse[T]] =
+      CompletableFuture.failedFuture(UnsupportedOperationException("unused"))
+
+    override def sendAsync[T](
+        request: HttpRequest,
+        handler: HttpResponse.BodyHandler[T],
+        pushPromiseHandler: HttpResponse.PushPromiseHandler[T],
+    ): CompletableFuture[HttpResponse[T]] =
+      CompletableFuture.failedFuture(UnsupportedOperationException("unused"))
+    override def shutdown(): Unit         = failShutdown()
 
   private def respondHeld(
       exchange: HttpExchange,

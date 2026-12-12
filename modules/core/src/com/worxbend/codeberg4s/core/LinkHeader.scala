@@ -1,9 +1,10 @@
 package com.worxbend.codeberg4s.core
 
+import com.worxbend.codeberg4s.syntax.discard
+
 import scala.annotation.tailrec
 
 import java.util.Locale
-import java.util.regex.Pattern
 
 /** RFC 5988 `Link` header parsing.
   *
@@ -39,10 +40,6 @@ object LinkHeader:
 
   private val RelParameter: String = "rel"
 
-  // Compiled once, at class-initialisation time. Passing the pattern as a String to String#split would
-  // make java.util.regex recompile it on every element of every header.
-  private val Whitespace: Pattern = Pattern.compile("\\s+")
-
   /** Parses a raw `Link` header value into a map from relation type to target URI.
     *
     * Relation types are lowercased, because RFC 8288 defines them case-insensitively. An element declaring several
@@ -61,7 +58,8 @@ object LinkHeader:
     *   the readable links, empty when nothing in `value` could be read
     */
   def parse(value: String): Map[String, String] =
-    elementsOf(value)
+    HeaderParameters
+      .splitElements(value)
       .flatMap(entriesOf)
       .foldLeft(Map.empty[String, String]):
         case (found, (rel, target)) => if found.contains(rel) then found else found.updated(rel, target)
@@ -73,73 +71,23 @@ object LinkHeader:
     * without the parameter, yields `None` rather than an error.
     */
   def queryParameter(target: String, name: String): Option[String] =
-    val withoutFragment = stripFragment(target)
-    val start           = withoutFragment.indexOf('?')
-    if start < 0 then None
+    val fragment   = target.indexOf('#')
+    val queryLimit = if fragment < 0 then target.length else fragment
+    val start      = target.indexOf('?')
+    if start < 0 || start >= queryLimit then None
     else
-      withoutFragment
-        .substring(start + 1)
-        .split('&')
-        .iterator
-        .flatMap(pairOf)
-        .collectFirst { case (key, value) if key.equalsIgnoreCase(name) => value }
+      @tailrec def loop(at: Int): Option[String] =
+        if at >= queryLimit then None
+        else
+          val amp = target.indexOf('&', at)
+          val end = if amp < 0 || amp > queryLimit then queryLimit else amp
+          val eq  = target.indexOf('=', at)
+          if eq >= at && eq < end && HeaderParameters.keyEqualsIgnoreCase(target, at, eq, name) then
+            Some(HeaderParameters.trimmedSubstring(target, eq + 1, end))
+          else if amp < 0 || end >= queryLimit then None
+          else loop(amp + 1)
 
-  private def stripFragment(uri: String): String =
-    val fragment = uri.indexOf('#')
-    if fragment < 0 then uri else uri.substring(0, fragment)
-
-  private def pairOf(part: String): Option[(String, String)] =
-    val separator = part.indexOf('=')
-    if separator < 0 then None else Some((part.substring(0, separator).trim, part.substring(separator + 1).trim))
-
-  /** Splits on the commas that separate elements, ignoring any comma inside an angle-bracketed target URI or inside a
-    * quoted parameter value.
-    */
-  private def elementsOf(value: String): List[String] =
-    outsideQuotes(value, ',', trackTarget = true)
-
-  /** `value` split at every `separator` that stands outside a `<…>` target (when `trackTarget` is true) and outside a
-    * `"…"` quoted string, trimmed, with empty pieces dropped.
-    *
-    * One splitter serves both the comma between elements and the semicolon between an element's parameters, so the
-    * quoting rule cannot be honoured by one and forgotten by the other. A backslash inside a quoted string escapes the
-    * character after it, as RFC 9110 §5.6.4's `quoted-pair` allows, so an escaped quote does not end the string.
-    */
-  private def outsideQuotes(value: String, separator: Char, trackTarget: Boolean): List[String] =
-    split(value, separator, trackTarget, 0, 0, Scan.Plain, Nil).reverse.map(_.trim).filter(_.nonEmpty)
-
-  /** The pieces of `value`, '''in reverse order''' — [[outsideQuotes]] puts them back.
-    *
-    * Prepending onto a list costs the same however long the list is, whereas appending walks it to the end, so a loop
-    * that appends `k` times does work proportional to `k²`. Collecting in reverse and turning the result around once at
-    * the end keeps the whole split proportional to the length of the header.
-    */
-  @tailrec
-  private def split(
-      value: String,
-      separator: Char,
-      trackTarget: Boolean,
-      from: Int,
-      at: Int,
-      scan: Scan,
-      reversed: List[String],
-  ): List[String] =
-    if at >= value.length then value.substring(from) :: reversed
-    else
-      (value.charAt(at), scan) match
-        case ('\\', Scan.InQuotes) => split(value, separator, trackTarget, from, at + 2, scan, reversed)
-        case ('"', Scan.Plain)     => split(value, separator, trackTarget, from, at + 1, Scan.InQuotes, reversed)
-        case ('"', Scan.InQuotes)  => split(value, separator, trackTarget, from, at + 1, Scan.Plain, reversed)
-        case ('<', Scan.Plain) if trackTarget =>
-          split(value, separator, trackTarget, from, at + 1, Scan.InTarget, reversed)
-        case ('>', Scan.InTarget) => split(value, separator, trackTarget, from, at + 1, Scan.Plain, reversed)
-        case (found, Scan.Plain) if found.equals(separator) =>
-          split(value, separator, trackTarget, at + 1, at + 1, Scan.Plain, value.substring(from, at) :: reversed)
-        case _ => split(value, separator, trackTarget, from, at + 1, scan, reversed)
-
-  /** Where [[split]] stands: outside both, inside a `<…>` target, or inside a `"…"` quoted string — never both. */
-  private enum Scan:
-    case Plain, InTarget, InQuotes
+      loop(start + 1)
 
   private def entriesOf(element: String): List[(String, String)] =
     val found =
@@ -154,21 +102,33 @@ object LinkHeader:
     val end   = if start < 0 then -1 else element.indexOf('>', start + 1)
     if start < 0 || end < 0 then None
     else
-      val target = element.substring(start + 1, end).trim
+      val target = HeaderParameters.trimmedSubstring(element, start + 1, end)
       Option.when(target.nonEmpty)((target, element.substring(end + 1)))
 
   private def relsOf(paramsRaw: String): Option[List[String]] =
-    parametersOf(paramsRaw)
-      // equalsIgnoreCase rather than ==, because RFC 5988 parameter names are
-      // case-insensitive and .scalafix.conf bans universal equality.
-      .collectFirst { case (name, value) if name.equalsIgnoreCase(RelParameter) => unquote(value) }
-      .map(declared => Whitespace.split(declared).toList.map(_.toLowerCase(Locale.ROOT)).filter(_.nonEmpty))
+    HeaderParameters
+      .findParameter(paramsRaw, RelParameter)
+      .map(splitLowercasedTokens)
       .filter(_.nonEmpty)
 
-  /** The `name=value` parameters after the target, split on the semicolons that stand outside quoted values. */
-  private def parametersOf(paramsRaw: String): List[(String, String)] =
-    outsideQuotes(paramsRaw, ';', trackTarget = false).flatMap(part => pairOf(part).toList)
+  private def splitLowercasedTokens(declared: String): List[String] =
+    val length  = declared.length
+    val builder = List.newBuilder[String]
 
-  private def unquote(value: String): String =
-    if value.length >= 2 && value.startsWith("\"") && value.endsWith("\"") then value.substring(1, value.length - 1)
-    else value
+    @tailrec def skipWhitespace(index: Int): Int =
+      if index >= length || !declared.charAt(index).isWhitespace then index
+      else skipWhitespace(index + 1)
+
+    @tailrec def scanToken(index: Int): Int =
+      if index >= length || declared.charAt(index).isWhitespace then index
+      else scanToken(index + 1)
+
+    @tailrec def loop(index: Int): Unit =
+      val start = skipWhitespace(index)
+      if start < length then
+        val end = scanToken(start)
+        builder.addOne(declared.substring(start, end).toLowerCase(Locale.ROOT)).discard
+        loop(end)
+
+    loop(0)
+    builder.result()

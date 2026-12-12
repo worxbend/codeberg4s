@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
 import scala.annotation.tailrec
+import scala.collection.immutable.TreeMap
 
 /** A total, read-only view over the fields of one decoded JSON object.
   *
@@ -61,17 +62,32 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
   /** Bounded name index for a wide object, absent for a narrow one; see `JsonFields.index`. */
   private val index: Option[FieldIndex] = JsonFields.index(entries)
 
+  private[codec] def firstDuplicate: Int =
+    index match
+      case Some(built) => built.firstDuplicate
+      case None        => scanDuplicate(1, 0)
+
+  @tailrec
+  private def scanDuplicate(pos: Int, earlier: Int): Int =
+    if pos >= entries.size then -1
+    else if earlier >= pos then scanDuplicate(pos + 1, 0)
+    else if entries(earlier)._1.contentEquals(entries(pos)._1) then pos
+    else scanDuplicate(pos, earlier + 1)
+
   /** The raw value at `name`, absent when the key is missing or explicitly `null`. */
   def value(name: String): Option[JsonValue] =
-    lookup(name).filterNot(_.isNull)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case JsonValue.Null => None
+        case found          => Some(found)
 
-  /** The first field named `name`, or `None` when the object has no such field. */
-  private def lookup(name: String): Option[JsonValue] =
-    val at = index match
+  /** The position of the first field named `name`, or `-1` when the object has no such field. */
+  private def entryIndex(name: String): Int =
+    index match
       case None        => scanFor(name, 0)
       case Some(built) => built.lookup(entries, name)
-
-    if at < 0 then None else Some(entries(at)._2)
 
   /** The position of the first field named `name` at or after `index`, or `-1`.
     *
@@ -88,7 +104,12 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     * convention away.
     */
   def rawText(name: String): Option[String] =
-    value(name).flatMap(_.strOpt)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case JsonValue.Str(value) => Some(value)
+        case _                    => None
 
   /** The string at `name`, with blank treated as absent.
     *
@@ -97,7 +118,12 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     * distinction out of the domain.
     */
   def text(name: String): Option[String] =
-    rawText(name).filter(_.trim.nonEmpty)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case JsonValue.Str(value) if JsonFields.hasVisibleText(value, 0) => Some(value)
+        case _                                                           => None
 
   /** The number at `name`, truncated to a `Long`; absent when it does not fit one.
     *
@@ -108,34 +134,98 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     * fails at its own name in `toDomain` instead of arriving as a different identifier.
     */
   def number(name: String): Option[Long] =
-    value(name).flatMap(_.longOpt)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case JsonValue.Int64(value)   => Some(value)
+        case JsonValue.Decimal(value) => JsonValue.wholePartAsLong(value)
+        case _                        => None
 
   /** The boolean at `name`. */
   def boolean(name: String): Option[Boolean] =
-    value(name).flatMap(_.boolOpt)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case JsonValue.Bool(value) => Some(value)
+        case _                     => None
 
   /** The nested object at `name`, as another view. */
   def nested(name: String): Option[JsonFields] =
-    value(name).flatMap(_.objOpt).map(JsonFields.apply)
+    val at = entryIndex(name)
+    if at < 0 then None
+    else
+      entries(at)._2 match
+        case obj: JsonValue.Obj => Some(obj.cachedFields)
+        case _                  => None
 
   /** The elements of the array at `name`; empty when the key is absent, `null`, or not an array. */
   def values(name: String): Vector[JsonValue] =
-    value(name).flatMap(_.arrOpt).getOrElse(Vector.empty)
+    val at = entryIndex(name)
+    if at < 0 then Vector.empty
+    else
+      entries(at)._2 match
+        case JsonValue.Arr(elements) => elements
+        case _                       => Vector.empty
 
   /** The elements of the array at `name` that are strings; non-strings are dropped rather than failing. */
   def texts(name: String): Vector[String] =
-    values(name).flatMap(_.strOpt)
+    val raw = values(name)
+    if raw.isEmpty then Vector.empty
+    else
+      val builder = Vector.newBuilder[String]
+      builder.sizeHint(raw.size)
+
+      @tailrec def loop(at: Int): Vector[String] =
+        if at >= raw.size then builder.result()
+        else
+          raw(at) match
+            case JsonValue.Str(value) => builder.addOne(value)
+            case _                    => ()
+          loop(at + 1)
+
+      loop(0)
 
   /** The elements of the array at `name` that are objects, each as another view. */
   def nestedAll(name: String): Vector[JsonFields] =
-    values(name).flatMap(_.objOpt).map(JsonFields.apply)
+    mapObjects(name)(identity)
+
+  /** Projects each object element of the array at `name` in a single pass, dropping non-objects. */
+  private[codeberg4s] def mapObjects[A](name: String)(build: JsonFields => A): Vector[A] =
+    val raw = values(name)
+    if raw.isEmpty then Vector.empty
+    else
+      val builder = Vector.newBuilder[A]
+      builder.sizeHint(raw.size)
+
+      @tailrec def loop(at: Int): Vector[A] =
+        if at >= raw.size then builder.result()
+        else
+          raw(at) match
+            case obj: JsonValue.Obj => builder.addOne(build(obj.cachedFields))
+            case _                  => ()
+          loop(at + 1)
+
+      loop(0)
 
   /** The nested object at `name` projected to its string-valued entries, dropping any non-string values. */
   private[codeberg4s] def stringMap(name: String): Map[String, String] =
-    value(name)
-      .flatMap(_.objOpt)
-      .fold(Map.empty[String, String]): entries =>
-        entries.iterator.flatMap((key, entry) => entry.strOpt.map(text => key -> text)).toMap
+    val at = entryIndex(name)
+    if at < 0 then TreeMap.empty[String, String]
+    else
+      entries(at)._2 match
+        case JsonValue.Obj(nestedEntries) =>
+          val builder                                      = TreeMap.newBuilder[String, String]
+          @tailrec def loop(pos: Int): Map[String, String] =
+            if pos >= nestedEntries.size then builder.result()
+            else
+              nestedEntries(pos) match
+                case (key, JsonValue.Str(text)) => builder.addOne(key -> text)
+                case _                          => ()
+              loop(pos + 1)
+          loop(0)
+        case _                            => TreeMap.empty[String, String]
 
   /** The fields as a map, for the few payloads whose keys are data rather than a schema.
     *
@@ -146,12 +236,16 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     * A repeated key cannot reach here — [[Json.parse]] rejects the document first — so nothing is dropped by the copy.
     */
   def toMap: Map[String, JsonValue] =
-    entries.toMap
+    JsonFields.orderedMap(entries)
 
 object JsonFields:
 
   /** An empty view — every accessor answers as though the object had no keys. */
   val Empty: JsonFields = JsonFields(Vector.empty)
+
+  /** Returns the cached view for a parsed object without rebuilding its field index. */
+  private[codeberg4s] def from(obj: JsonValue.Obj): JsonFields =
+    obj.cachedFields
 
   /** Narrow views keep the allocation-free scan; wider views share the parser's bounded collision fallback.
     *
@@ -161,6 +255,24 @@ object JsonFields:
     */
   private def index(entries: Vector[(String, JsonValue)]): Option[FieldIndex] =
     if entries.size <= JsonValue.MaxComparedFields then None else Some(FieldIndex.build(entries))
+
+  /** Mirrors `String#trim.nonEmpty` (trims chars <= `' '`) without allocating a trimmed `String`. */
+  @tailrec
+  private def hasVisibleText(text: String, index: Int): Boolean =
+    if index >= text.length then false
+    else if text.charAt(index) > ' ' then true
+    else hasVisibleText(text, index + 1)
+
+  /** Builds a collision-safe `Map` from `entries` in O(n log n) time, avoiding `HashMap` hash-collision DoS. */
+  private[codeberg4s] def orderedMap[V](entries: IterableOnce[(String, V)]): Map[String, V] =
+    TreeMap.from(entries)
+
+  /** Projects `entries` through `extract`, collecting present values into a collision-safe `Map`. */
+  private[codeberg4s] def projectMap[A, V](entries: Vector[(String, A)])(extract: A => Option[V]): Map[String, V] =
+    val builder = TreeMap.newBuilder[String, V]
+    entries.foreach: (key, value) =>
+      extract(value).foreach(projected => builder.addOne(key -> projected))
+    builder.result()
 
   /** Builds a decoder for a type assembled field by field from one JSON object.
     *

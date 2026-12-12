@@ -46,13 +46,15 @@ send it again. Credit is given in the changelog unless you ask otherwise.
 
 | Version | Supported |
 | --- | --- |
-| `0.1.0-SNAPSHOT` (unreleased) | this is the development line; fixes land on `main` |
+| `0.1.1` (Maven Central) | current release |
+| `main` | development line; security fixes land here before release |
 
-**Nothing has been released yet.** Once `0.1.0` ships, the policy is: fixes go
-to the latest patch of the current minor, and — while the major version is `0`,
-under the Early SemVer scheme this project declares — the previous minor gets a
-backport only if the fix is small and the release is recent. Pinning an old
-`0.x` is not a supported way to avoid an upgrade.
+Under the Early SemVer scheme this project declares, fixes go to the latest
+patch of the current minor (`0.1.x`), and while the major version is `0`, a
+previous minor gets a backport only if the fix is small and the release is
+recent. Pinning an old `0.x` is not a supported way to avoid an upgrade. (`v0.1.0`
+was tagged earlier without reaching Maven Central; `0.1.1` is the published
+release.)
 
 Because the library is published as five artifacts under one version, a
 security fix is released across all five together even when only one changed.

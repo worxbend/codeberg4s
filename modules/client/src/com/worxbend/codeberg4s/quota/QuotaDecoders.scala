@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.quota
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
@@ -32,12 +31,12 @@ private[codeberg4s] object QuotaDecoders:
 
   /** A bare array of artifact usage entries. */
   val artifacts: Decode[Vector[QuotaUsedArtifact]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedArtifactDto]])(QuotaUsedArtifactDto.toDomainAll(JsonPath.Root, _))
+    WireDecode.vector(Json.decoder[Vector[QuotaUsedArtifactDto]])
 
   /** A bare array of attachment usage entries. */
   val attachments: Decode[Vector[QuotaUsedAttachment]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedAttachmentDto]])(QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, _))
+    WireDecode.vector(Json.decoder[Vector[QuotaUsedAttachmentDto]])
 
   /** A bare array of package usage entries. */
   val packages: Decode[Vector[QuotaUsedPackage]] =
-    WireDecode.single(Json.decoder[Vector[QuotaUsedPackageDto]])(QuotaUsedPackageDto.toDomainAll(JsonPath.Root, _))
+    WireDecode.vector(Json.decoder[Vector[QuotaUsedPackageDto]])

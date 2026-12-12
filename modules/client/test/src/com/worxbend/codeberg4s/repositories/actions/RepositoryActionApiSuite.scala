@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.core.ApiPipeline
+import com.worxbend.codeberg4s.core.{ApiPipeline, RetryEligibility}
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 
@@ -458,6 +458,12 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
 
     assertEquals(plain.allows(HttpMethod.Put), true)
     assertEquals(renamed.allows(HttpMethod.Put), false)
+
+  test("updateVariableEligibility forwards ActionRetries.updateVariable"):
+    val plain   = RepositoryActionConfigApi.updateVariableEligibility(UpdateVariable.of("x"))
+    val renamed = RepositoryActionConfigApi.updateVariableEligibility(UpdateVariable.of("x").movedTo(Variable))
+    assertEquals(plain, RetryEligibility.AlwaysRetry)
+    assertEquals(renamed, RetryEligibility.Never)
 
   test("actions.variables.delete addresses the variable by name"):
     val backend = RecordingBackend(responding(204, ""))

@@ -20,13 +20,18 @@ trait JsonDecoder[A]:
   /** Interprets a parsed document, or says why it could not. */
   def decode(value: JsonValue): Either[DecodeFailure, A]
 
+  /** Whether `decodeAt` uses `at` for anything beyond rebasing failures on `Left`. */
+  private[codeberg4s] def needsPath: Boolean = false
+
   /** Internal contextual entry point. Checked DTO readers retain original outer and inner member indexes. */
   private[codeberg4s] def decodeAt(value: JsonValue, at: JsonPath): Either[DecodeFailure, A] =
-    decode(value).left.map(failure => if at.isRoot then failure else failure.copy(path = at))
+    decode(value).left.map(failure => if at.isRoot then failure else failure.copy(path = at.rebase(failure.path)))
 
   /** Adapts this decoder's result, for a DTO that wraps another. */
   final def map[B](f: A => B): JsonDecoder[B] =
     new JsonDecoder[B]:
+      override private[codeberg4s] def needsPath: Boolean = JsonDecoder.this.needsPath
+
       def decode(value: JsonValue): Either[DecodeFailure, B] = JsonDecoder.this.decode(value).map(f)
       override private[codeberg4s] def decodeAt(value: JsonValue, at: JsonPath): Either[DecodeFailure, B] =
         JsonDecoder.this.decodeAt(value, at).map(f)
@@ -41,6 +46,8 @@ object JsonDecoder:
       read: (JsonValue, JsonPath) => Either[DecodeFailure, A]
   ): JsonDecoder[A] =
     new JsonDecoder[A]:
+      override private[codeberg4s] def needsPath: Boolean = true
+
       def decode(value: JsonValue): Either[DecodeFailure, A] = read(value, JsonPath.Root)
 
       override private[codeberg4s] def decodeAt(value: JsonValue, at: JsonPath): Either[DecodeFailure, A] =
@@ -57,8 +64,7 @@ object JsonDecoder:
     *   assembles the value from the object's fields
     */
   def objectOf[A](build: JsonFields => A): JsonDecoder[A] =
-    case JsonValue.Obj(fields) => Right(build(JsonFields(fields)))
-    case other                 => Left(DecodeFailure(JsonPath.Root, s"expected an object but found ${other.kind}"))
+    objectOfEither(fields => Right(build(fields)))
 
   /** A decoder for a top-level array of objects, which is what most Forgejo list endpoints return.
     *
@@ -68,32 +74,46 @@ object JsonDecoder:
   def arrayOf[A](element: JsonDecoder[A]): JsonDecoder[Vector[A]] =
     contextual: (value, at) =>
       value match
-        case JsonValue.Arr(values) => ArrayElements.convert(at, values)((raw, path) => element.decodeAt(raw, path))
+        case JsonValue.Arr(values) => allAt(at, values)(using element)
         case other                 => Left(DecodeFailure(at, s"expected an array but found ${other.kind}"))
 
   /** As [[objectOf]], for a build step that can itself fail — an envelope whose elements are decoded, say. */
   def objectOfEither[A](build: JsonFields => Either[DecodeFailure, A]): JsonDecoder[A] =
-    case JsonValue.Obj(fields) => build(JsonFields(fields))
-    case other                 => Left(DecodeFailure(JsonPath.Root, s"expected an object but found ${other.kind}"))
+    value => decodeObject(value, JsonPath.Root)(build)
 
   /** Contextual object reader for generic envelopes; ordinary `objectOfEither` keeps its existing contract. */
   private[codeberg4s] def objectOfEitherAt[A](
       build: (JsonFields, JsonPath) => Either[DecodeFailure, A]
   ): JsonDecoder[A] =
     contextual: (value, at) =>
-      value match
-        case JsonValue.Obj(fields) => build(JsonFields(fields), at)
-        case other                 => Left(DecodeFailure(at, s"expected an object but found ${other.kind}"))
+      decodeObject(value, at)(fields => build(fields, at))
+
+  private def decodeObject[A](value: JsonValue, at: JsonPath)(
+      build: JsonFields => Either[DecodeFailure, A]
+  ): Either[DecodeFailure, A] =
+    value match
+      case obj: JsonValue.Obj => build(obj.cachedFields)
+      case other              => Left(DecodeFailure(at, s"expected an object but found ${other.kind}"))
 
   /** Checks selected DTO members before projection, retaining this object's original contextual path. */
   private[codeberg4s] def checkedObjectOf[A](build: JsonFields => A)(
       check: (JsonFields, JsonPath) => Either[DecodeFailure, Unit]
   ): JsonDecoder[A] =
-    objectOfEitherAt((fields, at) => check(fields, at).map(_ => build(fields)))
+    objectOfEitherAt: (fields, at) =>
+      check(fields, at) match
+        case Right(_)      => Right(build(fields))
+        case Left(failure) => Left(failure)
 
   /** Reader for DTOs whose only additional boundary rule is that named arrays contain objects. */
   private[codeberg4s] def objectWithMembers[A](build: JsonFields => A, names: String*): JsonDecoder[A] =
     checkedObjectOf(build)((fields, at) => NestedMembers.objectArrays(fields, at, names*))
+
+  /** Contextual reader for an object envelope carrying a decoded element array under `entriesKey`. */
+  private[codeberg4s] def envelopeOf[A, E](entriesKey: String)(
+      build: (JsonFields, Vector[A]) => E
+  )(using element: JsonDecoder[A]): JsonDecoder[E] =
+    objectOfEitherAt: (fields, at) =>
+      allAt(at.field(entriesKey), fields.values(entriesKey)).map(decoded => build(fields, decoded))
 
   /** Decodes every element of an already-extracted array, failing on the first element that will not decode.
     *
@@ -110,7 +130,12 @@ object JsonDecoder:
   private[codeberg4s] def allAt[A](at: JsonPath, values: Vector[JsonValue])(
       using element: JsonDecoder[A]
   ): Either[DecodeFailure, Vector[A]] =
-    ArrayElements.convert(at, values)((raw, path) => element.decodeAt(raw, path))
+    if element.needsPath then ArrayElements.convert(at, values)((raw, path) => element.decodeAt(raw, path))
+    else
+      ArrayElements.convert(values): (raw, position) =>
+        element.decode(raw) match
+          case right @ Right(_) => right
+          case Left(failure)    => Left(failure.copy(path = at.index(position).rebase(failure.path)))
 
   /** A decoder that hands the parsed document over untouched, for the few payloads whose shape is not fixed. */
   given identity: JsonDecoder[JsonValue] = (value: JsonValue) => Right(value)

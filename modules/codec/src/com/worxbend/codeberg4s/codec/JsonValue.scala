@@ -101,11 +101,14 @@ sealed trait JsonValue:
     * This takes the first field named `name`, which in a parsed document is also the only one: [[JsonValue.Obj]]
     * explains why a document that names a field twice is rejected instead of being read.
     */
-  def field(name: String): Option[JsonValue] =
-    objOpt.flatMap(_.collectFirst { case (key, value) if key.contentEquals(name) => value }).filterNot(_.isNull)
+  def field(name: String): Option[JsonValue] = this match
+    case obj: JsonValue.Obj => obj.cachedFields.value(name)
+    case _                  => None
 
   /** The object's field names in document order; empty when this is not an object. */
-  def keys: Vector[String] = objOpt.fold(Vector.empty)(_.map((name, _) => name))
+  def keys: Vector[String] = this match
+    case JsonValue.Obj(fields) => fields.map((name, _) => name)
+    case _                     => Vector.empty
 
   /** The JSON kind, for a failure message that says what was found rather than only what was wanted. */
   def kind: String = this match
@@ -175,7 +178,8 @@ object JsonValue:
     * [[Json.render]] writes whatever it is handed. Handing it a repeated key produces a request body this library would
     * refuse to read back, so do not.
     */
-  final case class Obj(fields: Vector[(String, JsonValue)]) extends JsonValue
+  final case class Obj(fields: Vector[(String, JsonValue)]) extends JsonValue:
+    private[codec] lazy val cachedFields: JsonFields = JsonFields(fields)
 
   /** Builds and reads a number of either case, so that a caller who has one does not have to know which.
     *
@@ -223,30 +227,50 @@ object JsonValue:
     def from(values: IterableOnce[JsonValue]): Arr = Arr(Vector.from(values))
 
     /** An array written out element by element. */
-    def apply(first: JsonValue, rest: JsonValue*): Arr = Arr(first +: Vector.from(rest))
+    def apply(first: JsonValue, rest: JsonValue*): Arr = Arr(prependVector(first, rest))
 
   object Obj:
     /** An object from any collection of fields, keeping their order. */
     def from(fields: IterableOnce[(String, JsonValue)]): Obj = Obj(Vector.from(fields))
 
     /** An object written out field by field. */
-    def apply(first: (String, JsonValue), rest: (String, JsonValue)*): Obj = Obj(first +: Vector.from(rest))
+    def apply(first: (String, JsonValue), rest: (String, JsonValue)*): Obj = Obj(prependVector(first, rest))
+
+  private def prependVector[A](first: A, rest: Seq[A]): Vector[A] =
+    if rest.isEmpty then Vector(first)
+    else
+      val builder = Vector.newBuilder[A]
+      builder.sizeHint(rest, 1)
+      builder.addOne(first)
+      builder.addAll(rest)
+      builder.result()
+
+  private val MaxLongDigits: Long   = 19L
+  private val MaxFastLongScale: Int = 18
 
   /** The whole part of `value` as a `Long`, or `None` when it does not fit one.
     *
     * Truncation first, then the range check, in that order: `9223372036854775807.5` has a whole part that fits and
     * answers `Long.MaxValue`, while `9223372036854775808` does not and answers `None`. `isValidLong` on the truncated
     * value is the whole of the check — it is what stops `toLong` keeping the low 64 bits of a number that has more.
-    * Shared by [[JsonValue.longOpt]] and [[JsonDecoder.long]], so the two readers of a wire `int64` cannot disagree
-    * about what fits.
+    *
+    * Scale <= 0 is already whole (`isValidLong` avoids `setScale`), scales `1..18` use `java.math.BigDecimal`'s
+    * precomputed `long` powers of ten, and larger positive scales slice the <= 19 integer digits directly from
+    * `unscaledValue` so inputs like `1.` + 500,000 zeros + `1` never compute `10^scale`. Shared by
+    * [[JsonValue.longOpt]] and [[JsonDecoder.long]], so the two readers of a wire `int64` cannot disagree about what
+    * fits.
     */
   private[codec] def wholePartAsLong(value: BigDecimal): Option[Long] =
     val intDigits = value.precision.toLong - value.scale.toLong
     if value.signum.equals(0) || intDigits <= 0L then Some(0L)
-    else if intDigits > 19L then None
-    else
+    else if intDigits > MaxLongDigits then None
+    else if value.scale <= 0 then Option.when(value.isValidLong)(value.toLong)
+    else if value.scale <= MaxFastLongScale then
       val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
       Option.when(whole.isValidLong)(whole.toLong)
+    else
+      val digits = value.bigDecimal.unscaledValue.abs.toString.substring(0, intDigits.toInt)
+      if value.signum < 0 then s"-$digits".toLongOption else digits.toLongOption
 
   /** How many slots the hash index over an object of `fields` fields gets, for `fields` of at least one.
     *
@@ -341,7 +365,7 @@ object JsonValue:
     in.readNumber(UnreachableNumber) match
       case whole: java.lang.Long       => Int64(whole.longValue)
       case exact: java.math.BigDecimal => Decimal(BigDecimal(exact))
-      case big: java.math.BigInteger   => Decimal(BigDecimal(BigInt(big)))
+      case big: java.math.BigInteger   => Decimal(BigDecimal(new java.math.BigDecimal(big)))
       case other                       => in.decodeError(s"read a number as an unsupported ${other.getClass.getName}")
 
   private def readArray(in: JsonReader, depth: Int): JsonValue =
@@ -374,20 +398,15 @@ object JsonValue:
 
       loop()
       val entries = fields.result()
-      rejectRepeatedKey(in, entries)
-      Obj(entries)
-
-  /** Fails the whole document when one object names the same field twice — the rule [[Obj]] documents.
-    *
-    * Two strategies, because this runs on every object of every response. Up to [[MaxComparedFields]] the check
-    * compares the names against each other, which allocates nothing; a wider object is indexed by hash instead, because
-    * comparing every pair of a 500-key object is a quarter of a million comparisons and a remote party chooses that
-    * width.
-    */
-  private def rejectRepeatedKey(in: JsonReader, entries: Vector[(String, JsonValue)]): Unit =
-    val size = entries.size
-
-    if size <= MaxComparedFields then compareFields(in, entries, size) else indexFields(in, entries)
+      if entries.size <= MaxComparedFields then
+        compareFields(in, entries, entries.size)
+        Obj(entries)
+      else
+        // Build cachedFields once so duplicate detection and downstream DTO projection share one FieldIndex.
+        val obj       = Obj(entries)
+        val duplicate = obj.cachedFields.firstDuplicate
+        if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
+        obj
 
   /** The pairwise check: every field against the ones before it, `size * (size - 1) / 2` comparisons and no allocation. */
   private def compareFields(in: JsonReader, entries: Vector[(String, JsonValue)], size: Int): Unit =
@@ -398,11 +417,6 @@ object JsonValue:
       else compare(index, earlier + 1)
 
     compare(1, 0)
-
-  /** Uses the same bounded probing / comparison fallback as DTO field lookup. */
-  private def indexFields(in: JsonReader, entries: Vector[(String, JsonValue)]): Unit =
-    val duplicate = FieldIndex.build(entries).firstDuplicate
-    if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
 
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *
@@ -439,20 +453,56 @@ object JsonValue:
       else if Character.isLowSurrogate(unit) then from
       else firstUnpaired(text, from + 1)
 
-  private def write(value: JsonValue, out: JsonWriter): Unit =
+  private enum WriteFrame:
+    case ArrayRest(values: Vector[JsonValue], index: Int)
+    case ObjectRest(fields: Vector[(String, JsonValue)], index: Int)
+
+  private def pushValue(value: JsonValue, stack: List[WriteFrame], out: JsonWriter): List[WriteFrame] =
     value match
-      case Null            => out.writeNull()
-      case Bool(flag)      => out.writeVal(flag)
-      case Int64(whole)    => out.writeVal(whole)
-      case Decimal(number) => out.writeVal(number)
-      case Str(text)       => out.writeVal(wellFormed(text))
+      case Null            =>
+        out.writeNull()
+        stack
+      case Bool(flag)      =>
+        out.writeVal(flag)
+        stack
+      case Int64(whole)    =>
+        out.writeVal(whole)
+        stack
+      case Decimal(number) =>
+        out.writeVal(number)
+        stack
+      case Str(text)       =>
+        out.writeVal(wellFormed(text))
+        stack
       case Arr(values)     =>
         out.writeArrayStart()
-        values.foreach(element => write(element, out))
-        out.writeArrayEnd()
+        if values.isEmpty then
+          out.writeArrayEnd()
+          stack
+        else WriteFrame.ArrayRest(values, 0) :: stack
       case Obj(fields)     =>
         out.writeObjectStart()
-        fields.foreach: (name, field) =>
-          out.writeKey(wellFormed(name))
-          write(field, out)
-        out.writeObjectEnd()
+        if fields.isEmpty then
+          out.writeObjectEnd()
+          stack
+        else WriteFrame.ObjectRest(fields, 0) :: stack
+
+  private def write(value: JsonValue, out: JsonWriter): Unit =
+    @tailrec def loop(stack: List[WriteFrame]): Unit =
+      stack match
+        case Nil                                          => ()
+        case WriteFrame.ArrayRest(values, index) :: tail  =>
+          if index < values.size then loop(pushValue(values(index), WriteFrame.ArrayRest(values, index + 1) :: tail, out))
+          else
+            out.writeArrayEnd()
+            loop(tail)
+        case WriteFrame.ObjectRest(fields, index) :: tail =>
+          if index < fields.size then
+            val (name, field) = fields(index)
+            out.writeKey(wellFormed(name))
+            loop(pushValue(field, WriteFrame.ObjectRest(fields, index + 1) :: tail, out))
+          else
+            out.writeObjectEnd()
+            loop(tail)
+
+    loop(pushValue(value, Nil, out))

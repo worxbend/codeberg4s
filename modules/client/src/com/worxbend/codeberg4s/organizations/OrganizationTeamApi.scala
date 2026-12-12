@@ -208,10 +208,10 @@ final class OrganizationTeamApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Reads one member of a team — `GET /teams/{id}/members/{username}`.
     *
-    * '''Answers the user object, not a status.''' Unlike [[OrganizationApi.isMember]], which Forgejo answers `204` or
-    * `404`, this route returns a [[com.worxbend.codeberg4s.users.User]] body on `200`. A `404` therefore travels on the
-    * error channel here, as it does everywhere else, and means "not a member of this team" as well as "no such team"
-    * and "no such account" — three cases the response cannot tell apart.
+    * '''Answers the user object, not a status.''' Unlike [[OrganizationMemberApi.isMember]], which Forgejo answers
+    * `204` or `404`, this route returns a [[com.worxbend.codeberg4s.users.User]] body on `200`. A `404` therefore
+    * travels on the error channel here, as it does everywhere else, and means "not a member of this team" as well as
+    * "no such team" and "no such account" — three cases the response cannot tell apart.
     *
     * '''Failures.''' The group contract above.
     *
@@ -259,7 +259,7 @@ final class OrganizationTeamApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * behind, so a repeat after a lost success is a no-op that answers `204` rather than a `404` — Forgejo treats
     * "remove someone who is not in the team" as done rather than as missing.
     *
-    * '''This does not remove them from the organisation'''; [[OrganizationApi.removeMember]] does that.
+    * '''This does not remove them from the organisation'''; [[OrganizationMemberApi.removeMember]] does that.
     *
     * '''Answers `204`.'''
     *
@@ -390,7 +390,7 @@ object OrganizationTeamApi:
   /** The typed rail of [[OrganizationTeamApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a
     * value.
     *
-    * Obtained as `client.organizations.teams.attempt`. Each method is the convenience-rail method with its failure
+    * Obtained as `client.organizations.teamAdmin.attempt`. Each method is the convenience-rail method with its failure
     * channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing
     * from both.
     */

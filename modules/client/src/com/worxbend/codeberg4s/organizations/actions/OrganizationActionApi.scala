@@ -439,6 +439,10 @@ object OrganizationActionApi:
     def deleteVariable(org: OrgName, name: VariableName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(org, name))
 
+  /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to [[ActionRetries.updateVariable]]. */
+  private[actions] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
+    ActionRetries.updateVariable(command)
+
   private def runnersRequest(org: OrgName, visibility: RunnerVisibility, params: PageParams): CodebergRequest =
     ActionScopeRequests.runners(ListRunnersOperation, actionsPath(org), visibility, params)
 

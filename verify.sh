@@ -83,9 +83,12 @@ unset unit_modules covered_modules production_src module
 # change that adds one group fails, and a change that removes ten is told to
 # bank the win by lowering this number.
 #
-# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-09-30 against
+# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-12 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.26.0 at 40
-# tokens — 151 groups, after the review fixes collapsed the duplicated
+# tokens — 135 groups, after Loop 1/20 deduplicated domain enum/token parsers,
+# header parameter parsing, diagnostic text bounding, CreateRepoOption field
+# rendering, envelope decoders, and ValidationError mapping. Earlier on
+# 2026-09-30 it read 151 groups, after the review fixes collapsed the duplicated
 # AvatarImage, MergeStyle, UpdateStyle, ObjectFormat and TrustModel types.
 # The day before it read 159, after dropping the seven operations the spec
 # marks deprecated; 160 on the commit before that (94fe214), so the 156
@@ -142,7 +145,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=151
+readonly CPD_BASELINE_GROUPS=135
 
 with_slow=false
 nightly=false

@@ -73,6 +73,55 @@ final class WebhookDtoSuite extends FunSuite:
     Vector("hunter2", "abc123", "tok@").foreach: credential =>
       assert(!dto.toString.contains(credential), s"'$credential' reached the webhook DTO: $dto")
 
+  test("a top-level url carrying user information is dropped at read time and never reaches the domain model"):
+    Vector(
+      """{"id":1,"url":"https://bot:tok@hooks.example/hooks/1"}""",
+      """{"id":1,"url":"HTTPS://bot:tok@hooks.example/hooks/1"}""",
+    ).foreach: payload =>
+      val dto  = decodeHook(payload)
+      val hook = domainHook(payload)
+
+      assertEquals(dto.url, None)
+      assertEquals(hook.url, None)
+      Vector("bot:", "tok@").foreach: credential =>
+        assert(!dto.toString.contains(credential), s"'$credential' reached the webhook DTO: $dto")
+        assert(!hook.toString.contains(credential), s"'$credential' reached the webhook model: $hook")
+
+  test("an at sign in the path of a top-level url is not user information and is kept"):
+    val url  = "https://forge.example/api/v1/@me/hooks/1"
+    val dto  = decodeHook(s"""{"id":1,"url":"$url"}""")
+    val hook = domainHook(s"""{"id":1,"url":"$url"}""")
+
+    assertEquals(dto.url, Some(url))
+    assertEquals(hook.url, Some(url))
+
+  test(
+    "a directly constructed WebhookDto masks user-info urls and config credentials in toString and drops them on conversion"
+  ):
+    val dto = WebhookDto(
+      id           = Some(1L),
+      hookType     = Some("forgejo"),
+      config       = Map("url" -> "https://bot:tok@ci.example/x", "secret" -> "hunter2"),
+      contentType  = Some("json"),
+      events       = Vector("push"),
+      url          = Some("https://bot:tok@hooks.example/hooks/1"),
+      branchFilter = None,
+      active       = Some(true),
+      createdAt    = None,
+      updatedAt    = None,
+    )
+
+    Vector("hunter2", "bot:", "tok@").foreach: credential =>
+      assert(!dto.toString.contains(credential), s"'$credential' reached the constructed DTO toString: $dto")
+    assert(dto.toString.contains("***"), s"expected masked url in DTO toString: $dto")
+
+    val hook = dto.toDomain match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected conversion to succeed, got ${failure.message}")
+    assertEquals(hook.url, None)
+    assertEquals(hook.configuration.url, None)
+    assertEquals(hook.configuration.valueOf(HookConfig.SecretKey), None)
+
   test("a plain config survives the read-time filter and converts as before"):
     val dto = decodeHook("""{"id":1,"config":{"url":"https://ci.example/x","content_type":"json"}}""")
 

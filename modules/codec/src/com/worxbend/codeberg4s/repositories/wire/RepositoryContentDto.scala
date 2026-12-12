@@ -5,6 +5,8 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, JsonValue, WireMo
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.RepositoryContent
 
+import scala.annotation.tailrec
+
 /** The two shapes `GET /repos/{owner}/{repo}/contents/{filepath}` answers with, plus the one it must not.
   *
   * '''Why this is an enum and not a case class.''' The response is an untagged union discriminated only by the JSON
@@ -13,10 +15,10 @@ import com.worxbend.codeberg4s.repositories.RepositoryContent
   * generated client gets this endpoint wrong. There is no discriminator field to read — the decision is made by looking
   * at what kind of JSON value arrived, and by nothing else.
   *
-  * [[Unexpected]] exists because the public [[RepositoryContentDto.fromJson]] projection is total. A third top-level
-  * shape (null, a string, a number, a boolean) becomes a value naming its kind, and [[toDomain]] turns it into a
-  * [[com.worxbend.codeberg4s.core.DecodeFailure]] — the same failure any other unusable payload produces, at the same
-  * place in the pipeline.
+  * [[RepositoryContentDto.Unexpected]] exists because the public [[RepositoryContentDto.fromJson]] projection is total.
+  * A third top-level shape (null, a string, a number, a boolean) becomes a value naming its kind, and [[toDomain]]
+  * turns it into a [[com.worxbend.codeberg4s.core.DecodeFailure]] — the same failure any other unusable payload
+  * produces, at the same place in the pipeline.
   */
 enum RepositoryContentDto:
 
@@ -68,14 +70,25 @@ object RepositoryContentDto:
   /** Branches on the JSON kind of an already-parsed body. Total by construction — every shape maps to a case. */
   def fromJson(value: JsonValue): RepositoryContentDto =
     value match
-      case JsonValue.Obj(entry)    => Single(entryOf(entry))
+      case obj: JsonValue.Obj      => Single(ContentEntryDto.fromFields(JsonFields.from(obj)))
       case JsonValue.Arr(elements) => listing(elements)
       case other                   => Unexpected(other.kind)
 
   /** An array is a directory only if every element is an object; anything else is a shape this endpoint does not have. */
   private def listing(elements: Vector[JsonValue]): RepositoryContentDto =
-    if elements.forall(_.objOpt.isDefined) then Listing(elements.collect { case JsonValue.Obj(entry) => entryOf(entry) })
-    else Unexpected("an array holding a value that is not an object")
+    if elements.isEmpty then Listing(Vector.empty)
+    else
+      val builder = Vector.newBuilder[ContentEntryDto]
+      builder.sizeHint(elements.size)
 
-  private def entryOf(entry: Vector[(String, JsonValue)]): ContentEntryDto =
-    ContentEntryDto.fromFields(JsonFields(entry))
+      @tailrec def loop(at: Int): RepositoryContentDto =
+        if at >= elements.size then Listing(builder.result())
+        else
+          elements(at) match
+            case obj: JsonValue.Obj =>
+              builder.addOne(ContentEntryDto.fromFields(JsonFields.from(obj)))
+              loop(at + 1)
+            case _                  =>
+              Unexpected("an array holding a value that is not an object")
+
+      loop(0)

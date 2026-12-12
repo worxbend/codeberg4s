@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.issues.wire.{IssueDto, TrackedTimeDto}
 import com.worxbend.codeberg4s.issues.{Issue, TrackedTime}
@@ -45,10 +44,6 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   * second reading of the same wire model, which is what would let the two drift.
   */
 private[admin] object RepositoryAdminDecoders:
-
-  /** Where the elements of a `{"topics": [...]}` envelope sit, so a bad element reports `$.topics[2].id`. */
-  private val TopicEntriesPath: JsonPath =
-    JsonPath.Root.field(TopicSearchEnvelopeDto.EntriesKey)
 
   /** A repository object, as create, edit, migrate, transfer and convert all answer. */
   val repository: Decode[Repository] =
@@ -104,8 +99,7 @@ private[admin] object RepositoryAdminDecoders:
 
   /** The `{"topics": [...]}` envelope the topic search returns, unwrapped to the topics it carries. */
   val topics: Decode[Vector[TopicSummary]] =
-    WireDecode.single(Json.decoder[TopicSearchEnvelopeDto]): envelope =>
-      WireModel.all(RepositoryAdminDecoders.TopicEntriesPath, envelope.entries)
+    WireDecode.envelope(Json.decoder[TopicSearchEnvelopeDto], TopicSearchEnvelopeDto.EntriesKey)(_.entries)
 
   /** The single-file write response, shared with `POST /repos/{owner}/{repo}/diffpatch`. */
   val fileChange: Decode[FileChange] =

@@ -36,8 +36,8 @@ final class FieldIndexBudgetSuite extends FunSuite:
       assert(index.usesFallback)
       assertEquals(index.firstDuplicate, -1)
       assert(index.buildProbes <= FieldIndex.MaxProbes.toLong * width)
-      // Red-black tree get + insert: each descends at most twice the binary-tree height bound.
-      assert(index.buildComparisons <= 8L * width * logarithmicBound)
+      // Merge-sort + adjacent deduplication: O(n log n) comparisons without TreeMap node allocation.
+      assert(index.buildComparisons <= 2L * width * logarithmicBound)
       fields.indices.foreach: position =>
         val read = index.measuredLookup(fields, fields(position)._1)
         assertEquals(read.position, position)
@@ -65,3 +65,45 @@ final class FieldIndexBudgetSuite extends FunSuite:
     val read   = FieldIndex.build(fields).measuredLookup(fields, family.last)
     assertEquals(read.position, -1)
     assertEquals(read.linearProbes, FieldIndex.MaxProbes)
+
+  test("fallback comparison index reports the earliest duplicate index regardless of sort order"):
+    val base     = entries(FieldIndex.MaxProbes + 1)
+    val dupA     = base(1)._1
+    val dupB     = base(0)._1
+    // dupA repeats earlier in the input (at index base.size) even though dupB sorts before dupA or vice versa.
+    val withDups = base :+ (dupA -> JsonValue.Str("secondA")) :+ (dupB -> JsonValue.Str("secondB"))
+    val index    = FieldIndex.build(withDups)
+    assert(index.usesFallback)
+    assertEquals(index.firstDuplicate, base.size)
+    assertEquals(index.lookup(withDups, dupA), 1)
+    assertEquals(index.lookup(withDups, dupB), 0)
+
+  test("JsonValue.Obj caches cachedFields across field lookups and decoder projection"):
+    val wide = JsonValue.Obj.from(entries(FieldIndex.MaxProbes + 8))
+    assert(wide.cachedFields eq wide.cachedFields)
+    assertEquals(wide.field(family.head), Some(JsonValue.Int64(0L)))
+    assertEquals(wide.field(family.last), None)
+
+  test("empty FieldIndex handles empty entries without fallback and hits empty slot on lookup"):
+    val empty = FieldIndex.build(Vector.empty)
+    assert(!empty.usesFallback)
+    assertEquals(empty.firstDuplicate, -1)
+    assertEquals(empty.buildProbes, 0L)
+    assertEquals(empty.buildComparisons, 0L)
+    assertEquals(empty.lookup(Vector.empty, "missing"), -1)
+    assertEquals(empty.measuredLookup(Vector.empty, "missing"), FieldIndex.Lookup(-1, 1, 0))
+
+  test("production lookup and JsonFields.value return absent for colliding key past MaxProbes"):
+    val fields = entries(FieldIndex.MaxProbes)
+    val index  = FieldIndex.build(fields)
+    assert(!index.usesFallback)
+    assertEquals(index.lookup(fields, family.last), -1)
+    assertEquals(JsonFields(fields).value(family.last), None)
+    assertEquals(JsonFields(fields).value(family.head), Some(JsonValue.Int64(0L)))
+
+  test("measuredLookup stops at an empty slot before MaxProbes when collision chain is shorter"):
+    val fields = entries(4)
+    val index  = FieldIndex.build(fields)
+    assert(!index.usesFallback)
+    assertEquals(index.lookup(fields, family.last), -1)
+    assertEquals(index.measuredLookup(fields, family.last), FieldIndex.Lookup(-1, 5, 0))

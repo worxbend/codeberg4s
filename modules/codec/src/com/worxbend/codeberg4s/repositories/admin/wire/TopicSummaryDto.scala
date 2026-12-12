@@ -91,6 +91,6 @@ object TopicSearchEnvelopeDto:
 
   /** Reads a `TopicSearchResults` object. */
   given JsonDecoder[TopicSearchEnvelopeDto] =
-    JsonDecoder.checkedObjectOf(fields =>
-      TopicSearchEnvelopeDto(fields.nestedAll(EntriesKey).map(TopicSummaryDto.fromFields))
-    )(validateMembers)
+    JsonDecoder.envelopeOf[TopicSummaryDto, TopicSearchEnvelopeDto](EntriesKey)((_, decoded) =>
+      TopicSearchEnvelopeDto(decoded)
+    )

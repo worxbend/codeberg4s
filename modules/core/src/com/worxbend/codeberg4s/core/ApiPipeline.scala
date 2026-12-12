@@ -253,16 +253,18 @@ final class ApiPipeline[F[_]](
     * query once instead of five times.
     */
   private def redactedUri(request: CodebergRequest): String =
-    val query = request.query.map: (name, value) =>
-      val safeValue =
-        if Redaction.isSensitiveParameter(name) then Redaction.Mask
-        else diagnostics.text(value)
-      (diagnostics.text(name), safeValue)
-    diagnostics.text(Redaction.uri(
-      diagnostics.text(config.baseUri.value),
-      request.path.map(diagnostics.text),
-      query,
-    ))
+    if !diagnostics.hasSecrets then Redaction.uri(config.baseUri.value, request.path, request.query)
+    else
+      val query = request.query.map: (name, value) =>
+        val safeValue =
+          if Redaction.isSensitiveParameter(name) then Redaction.Mask
+          else diagnostics.text(value)
+        (diagnostics.text(name), safeValue)
+      diagnostics.text(Redaction.uri(
+        diagnostics.text(config.baseUri.value),
+        request.path.map(diagnostics.text),
+        query,
+      ))
 
   private def attemptOnce[A](plan: ApiPipeline.Plan[A]): F[AttemptOutcome[A]] =
     timer.nowMillis.flatMap: started =>
@@ -400,6 +402,11 @@ object ApiPipeline:
     */
   def redactedSnippet(bytes: Int): String =
     s"${Redaction.Mask} ($bytes bytes withheld)"
+
+  /** Binary-compatibility forwarder retained for 0.1.1 callers: renders an unredacted excerpt or [[redactedSnippet]]. */
+  private[core] def snippetOf(body: ResponseBody, sensitive: Boolean): String =
+    if sensitive then redactedSnippet(body.size)
+    else body.excerpt(CodebergError.MaxSnippetLength)
 
   /** The `answered` function of every call that reads no status as an answer; shared so those calls allocate none. */
   private val Unanswered: Int => Option[Nothing] = _ => None

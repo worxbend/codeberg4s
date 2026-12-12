@@ -35,11 +35,16 @@ cd "$(dirname "$0")/.."
 readonly ROOT="$PWD"
 
 # --------------------------------------------------------------------------
-# Versions. Scala must match build.mill's Versions.scala: mdoc compiles snippets
-# against the library's TASTy, and a 3.3.x compiler cannot read TASTy written by
-# 3.8.4. Coursier resolves the highest version, so naming scala3-compiler
-# explicitly on the mdoc launch line is what forces the right one.
-readonly SCALA_VERSION="3.8.4"
+# Versions. Scala is derived from build.mill's Versions.scala: mdoc compiles
+# snippets against the library's TASTy, and a 3.3.x compiler cannot read TASTy
+# written by a newer compiler. Coursier resolves the highest version, so naming
+# scala3-compiler explicitly on the mdoc launch line is what forces the right one.
+SCALA_VERSION=$({ grep -m1 -oE 'val +scala += *"[^"]+"' "$ROOT/build.mill" || [[ $? -eq 1 ]]; } | sed -E 's/.*"([^"]+)".*/\1/')
+[[ -n "$SCALA_VERSION" ]] || {
+  printf '\n\033[31msite.sh FAILED: could not read Versions.scala from %s/build.mill\033[0m\n' "$ROOT" >&2
+  exit 1
+}
+readonly SCALA_VERSION
 readonly MDOC_VERSION="2.9.1"
 readonly LAIKA_VERSION="1.3.2"
 
@@ -640,14 +645,14 @@ if $build_api; then
   #
   # An entry qualifies if it is a directory inside this repository. Third-party
   # jars live in the Coursier cache and are therefore skipped, which is what
-  # keeps sttp and upickle out of the generated documentation.
+  # keeps sttp and jsoniter-scala out of the generated documentation.
   tasty=()
   while IFS= read -r entry; do
     [[ -d "$entry" ]] || continue
     [[ "$entry" == "$ROOT/"* ]] || continue
     while IFS= read -r -d '' file; do tasty+=("$file"); done \
       < <(find "$entry" -name '*.tasty' -print0)
-  done < <(printf '%s' "$classpath" | tr ':' '\n')
+  done < <(printf '%s\n' "$classpath" | tr ':' '\n')
 
   if [[ ${#tasty[@]} -eq 0 ]]; then
     die "no .tasty files on the classpath — compile the library first (./mill modules.__.compile)"
@@ -662,7 +667,6 @@ if $build_api; then
     -classpath "$classpath" \
     -project "codeberg4s" \
     -project-version "$version" \
-    -no-link-warnings \
     "${tasty[@]}"; then
     die "scaladoc failed"
   fi

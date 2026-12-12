@@ -116,3 +116,16 @@ final class LinkHeaderSuite extends FunSuite:
 
   test("a stray closing angle bracket before the target does not corrupt parameter parsing"):
     assertEquals(LinkHeader.parse("><https://x/api?page=2>; rel=\"next\""), Map("next" -> "https://x/api?page=2"))
+
+  test("relation tokens handle mixed whitespace and empty rel attributes cleanly"):
+    assertEquals(
+      LinkHeader.parse("<a?page=1>; rel=\"  FIRST\t\n prev  \""),
+      Map("first" -> "a?page=1", "prev" -> "a?page=1"),
+    )
+    assertEquals(LinkHeader.parse("<a?page=1>; rel=\"   \""), Map.empty[String, String])
+
+  test("queryParameter ignores flags without equals and stops at fragment boundaries"):
+    assertEquals(LinkHeader.queryParameter("https://x/api?flag&page=4#b&c=5", "page"), Some("4"))
+    assertEquals(LinkHeader.queryParameter("https://x/api?a=1#frag?page=2", "page"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?flag&other=1", "flag"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api? page = 7 ", "page"), Some("7"))

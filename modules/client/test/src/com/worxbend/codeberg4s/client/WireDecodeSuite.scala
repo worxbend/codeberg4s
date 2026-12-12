@@ -32,6 +32,21 @@ final class WireDecodeSuite extends FunSuite:
     assertEquals(vecDecoder(ResponseBody.utf8("[]")), Right(Vector("a")))
     assertEquals(searchDecoder(ResponseBody.utf8("{}")), Right(Vector("b")))
 
+  private final case class FailingItem() extends WireModel[String]:
+
+    override def toDomainAt(at: JsonPath): Either[DecodeFailure, String] =
+      Left(DecodeFailure(at.field("id"), "missing id"))
+
+  test("envelope preserves sensitive flag and roots element conversion failures at entriesKey"):
+    final case class Entries(items: Vector[FailingItem])
+    val decoder = WireDecode.envelope(sensitiveDecode(Right(Entries(Vector(FailingItem())))), "entries")(_.items)
+
+    assert(decoder.sensitive)
+    assertEquals(
+      decoder(ResponseBody.utf8("{}")),
+      Left(DecodeFailure(JsonPath.Root.field("entries").index(0).field("id"), "missing id")),
+    )
+
   test("optional preserves sensitive flag and treats blank body as None"):
     val decoder = WireDecode.optional(sensitiveDecode(Right("token-secret")))
 

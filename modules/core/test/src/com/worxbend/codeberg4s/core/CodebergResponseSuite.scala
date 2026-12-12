@@ -114,5 +114,13 @@ final class CodebergResponseSuite extends FunSuite:
   test("x-request-id is exposed as the correlation id"):
     assertEquals(headers("x-request-id" -> "abc123").requestId, Some("abc123"))
 
+  test("already lowercase header maps are reused directly while non-ASCII uppercase keys are still normalized"):
+    val rawLower = Map("x-request-id" -> List("abc123"), "x-total-count" -> List("7"))
+    val response = CodebergResponse(200, rawLower, ResponseBody.Empty)
+    assert(response.headers.eq(rawLower))
+
+    val nonAscii = CodebergResponse(200, Map("X-CafÉ" -> List("espresso")), ResponseBody.Empty)
+    assertEquals(nonAscii.headers, Map("x-café" -> List("espresso")))
+
   private def headers(entries: (String, String)*): CodebergResponse =
     CodebergResponse(200, entries.map((name, value) => (name, List(value))).toMap, ResponseBody.Empty)

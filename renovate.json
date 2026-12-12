@@ -109,6 +109,38 @@
       "depNameTemplate": "pmd/pmd",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^pmd_releases/(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Scala 3 pin in scala-cli script headers (site/build/laika.scala and scripts/*.sc).",
+      "managerFilePatterns": ["/^site/build/laika\\.scala$/", "/^scripts/[^/]+\\.sc$/"],
+      "matchStrings": ["^//>\\s*using\\s+scala\\s+(?<currentValue>\\S+)\\s*$"],
+      "depNameTemplate": "org.scala-lang:scala3-library_3",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "Scala 3 library dependencies in scala-cli script headers (site/build/laika.scala and scripts/*.sc).",
+      "managerFilePatterns": ["/^site/build/laika\\.scala$/", "/^scripts/[^/]+\\.sc$/"],
+      "matchStrings": ["^//>\\s*using\\s+dep\\s+(?<group>[^:\\s]+)::(?<artifact>[^:\\s]+):(?<currentValue>\\S+)\\s*$"],
+      "depNameTemplate": "{{{group}}}:{{{artifact}}}_3",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "mdoc version pin in scripts/site.sh.",
+      "managerFilePatterns": ["/^scripts/site\\.sh$/"],
+      "matchStrings": ["^readonly\\s+MDOC_VERSION=\"(?<currentValue>[^\"]+)\"\\s*$"],
+      "depNameTemplate": "org.scalameta:mdoc_3",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "Laika version pin in scripts/site.sh.",
+      "managerFilePatterns": ["/^scripts/site\\.sh$/"],
+      "matchStrings": ["^readonly\\s+LAIKA_VERSION=\"(?<currentValue>[^\"]+)\"\\s*$"],
+      "depNameTemplate": "org.typelevel:laika-io_3",
+      "datasourceTemplate": "maven"
     }
   ]
 }

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
-import com.worxbend.codeberg4s.{CodebergConfig, JsonPath}
+import com.worxbend.codeberg4s.{CodebergConfig, DiagnosticText, JsonPath}
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{ReaderConfig, readFromArray, readFromString, writeToString}
 
@@ -36,8 +36,6 @@ object Json:
     * not become a payload dump in a log line.
     */
   val MaxReasonLength: Int = 200
-
-  private val Ellipsis: String = "..."
 
   /** How large a body, and how long a single string inside it, the parser accepts: twice
     * [[com.worxbend.codeberg4s.CodebergConfig.DefaultMaxResponseBodyBytes]].
@@ -159,16 +157,13 @@ object Json:
     * message, so the guarantee has to be proved on the method itself.
     */
   private[codec] def reasonOf(error: Throwable): String =
-    Option(error.getMessage)
-      .map(_.trim)
-      .flatMap(_.linesIterator.nextOption())
-      .map(bound)
+    val firstLine = DiagnosticText
+      .nonBlankMessage(error)
+      .trim
+      .linesIterator
+      .nextOption()
       .getOrElse(error.getClass.getName)
+    bound(firstLine)
 
   private[codec] def bound(line: String): String =
-    if line.length <= MaxReasonLength then line
-    else
-      val cut =
-        if Character.isHighSurrogate(line.charAt(MaxReasonLength - 1)) then MaxReasonLength - 1
-        else MaxReasonLength
-      s"${line.substring(0, cut)}$Ellipsis"
+    DiagnosticText.bound(line, MaxReasonLength)

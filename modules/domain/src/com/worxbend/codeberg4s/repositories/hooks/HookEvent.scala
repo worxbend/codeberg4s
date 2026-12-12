@@ -108,33 +108,35 @@ enum HookEvent:
 
 object HookEvent:
 
-  private val ByWireValue: Map[String, HookEvent] =
-    Vector(
-      Create,
-      Delete,
-      Fork,
-      Push,
-      Issues,
-      IssueAssign,
-      IssueLabel,
-      IssueMilestone,
-      IssueComment,
-      PullRequest,
-      PullRequestAssign,
-      PullRequestLabel,
-      PullRequestMilestone,
-      PullRequestComment,
-      PullRequestReviewApproved,
-      PullRequestReviewRejected,
-      PullRequestReviewComment,
-      PullRequestReviewRequest,
-      PullRequestSync,
-      Wiki,
-      Repository,
-      Release,
-      Package,
-      Status
-    ).map(c => c.wireValue -> c).toMap
+  private val parseWire: String => HookEvent =
+    WireVocabulary.openParser(
+      Vector(
+        Create,
+        Delete,
+        Fork,
+        Push,
+        Issues,
+        IssueAssign,
+        IssueLabel,
+        IssueMilestone,
+        IssueComment,
+        PullRequest,
+        PullRequestAssign,
+        PullRequestLabel,
+        PullRequestMilestone,
+        PullRequestComment,
+        PullRequestReviewApproved,
+        PullRequestReviewRejected,
+        PullRequestReviewComment,
+        PullRequestReviewRequest,
+        PullRequestSync,
+        Wiki,
+        Repository,
+        Release,
+        Package,
+        Status,
+      )
+    )(_.wireValue)(Other.apply)
 
   /** Reads Forgejo's lowercase wire spelling.
     *
@@ -145,10 +147,7 @@ object HookEvent:
     * the instance exactly the word it used, and an edit that re-submits a hook's events cannot rewrite one. A blank
     * value is `Other("")`.
     */
-  def parse(value: String): HookEvent =
-    val trimmed = value.trim
-
-    ByWireValue.getOrElse(WireVocabulary.asciiLowerCase(trimmed), Other(trimmed))
+  def parse(value: String): HookEvent = parseWire(value)
 
   extension (event: HookEvent)
 

@@ -69,6 +69,21 @@ final class PullRequestBodySuite extends FunSuite with ValidatedFixtures:
       CreatePullRequestOptionDto.render(command),
     )
 
+  test("create renders optional body, assignees, and milestone when provided, in wire key order"):
+    val command = create
+      .withBody("backport of #13679")
+      .assignedTo(Vector("alice", "bob"))
+      .labelled(Vector(orFail(LabelId.from(201023L))))
+      .inMilestone(orFail(MilestoneId.from(137464L)))
+      .dueBy(Instant.parse("2026-09-01T12:30:00Z"))
+
+    assertEquals(
+      CreatePullRequestOptionDto.render(command),
+      """{"title":"fix the hook quoting","head":"fix-pep691","base":"forgejo",""" +
+        """"body":"backport of #13679","assignees":["alice","bob"],"labels":[201023],""" +
+        """"milestone":137464,"due_date":"2026-09-01T12:30:00Z"}""",
+    )
+
   // --- edit -----------------------------------------------------------------
 
   test("an empty edit renders as {}, a well-formed request that changes nothing"):
@@ -130,6 +145,25 @@ final class PullRequestBodySuite extends FunSuite with ValidatedFixtures:
     assertEquals(
       EditPullRequestOptionDto.render(EditPullRequest.Empty.withoutDueDate.dueBy(friday)),
       """{"due_date":"2026-08-07T17:00:00Z"}""",
+    )
+
+  test("edit renders title, body, non-empty assignees and labels, reopen, and allowing maintainer edit"):
+    val command = EditPullRequest.Empty
+      .withTitle("updated title")
+      .withBody("updated body")
+      .assignedTo(Vector("alice"))
+      .labelled(Vector(orFail(LabelId.from(201023L))))
+      .inMilestone(orFail(MilestoneId.from(137464L)))
+      .reopen
+      .withBase(Base)
+      .dueBy(Instant.parse("2026-08-07T17:00:00Z"))
+      .allowingMaintainerEdit
+
+    assertEquals(
+      EditPullRequestOptionDto.render(command),
+      """{"title":"updated title","body":"updated body","assignees":["alice"],"labels":[201023],""" +
+        """"milestone":137464,"state":"open","base":"forgejo","due_date":"2026-08-07T17:00:00Z",""" +
+        """"allow_maintainer_edit":true}""",
     )
 
   // --- merge ----------------------------------------------------------------

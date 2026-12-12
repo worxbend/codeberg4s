@@ -1,9 +1,13 @@
 package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.core.ResponseBody
+import com.worxbend.codeberg4s.repositories.admin.wire.LanguageStatisticsDto
+import com.worxbend.codeberg4s.repositories.hooks.wire.IssueFormFieldDto
 import com.worxbend.codeberg4s.{CodebergConfig, JsonPath}
 
 import munit.FunSuite
+
+import scala.collection.immutable.TreeMap
 
 import java.nio.charset.StandardCharsets
 
@@ -290,6 +294,26 @@ final class JsonSuite extends FunSuite:
     assertEquals(JsonValue.Decimal(BigDecimal("1e-1000000000")).longOpt, Some(0L))
     assertEquals(Json.decode[Long]("1e6178").isLeft, true)
 
+  test("a Decimal with a large positive scale extracts its whole part without computing 10^scale"):
+    val largePositive = BigDecimal("1." + ("0" * 500_000) + "1")
+    val largeNegative = BigDecimal("-1." + ("0" * 500_000) + "1")
+    val maxBoundary   = BigDecimal("9223372036854775807." + ("0" * 100) + "9")
+    val minBoundary   = BigDecimal("-9223372036854775808." + ("0" * 100) + "9")
+    val pastMax       = BigDecimal("9223372036854775808." + ("0" * 100) + "1")
+    val pastMin       = BigDecimal("-9223372036854775809." + ("0" * 100) + "1")
+    val subUnitPos    = BigDecimal("0." + ("9" * 100))
+    val subUnitNeg    = BigDecimal("-0." + ("9" * 100))
+
+    assertEquals(JsonValue.Decimal(largePositive).longOpt, Some(1L))
+    assertEquals(JsonValue.Decimal(largeNegative).longOpt, Some(-1L))
+    assertEquals(JsonDecoder[Long].decode(JsonValue.Decimal(largePositive)), Right(1L))
+    assertEquals(JsonValue.Decimal(maxBoundary).longOpt, Some(Long.MaxValue))
+    assertEquals(JsonValue.Decimal(minBoundary).longOpt, Some(Long.MinValue))
+    assertEquals(JsonValue.Decimal(pastMax).longOpt, None)
+    assertEquals(JsonValue.Decimal(pastMin).longOpt, None)
+    assertEquals(JsonValue.Decimal(subUnitPos).longOpt, Some(0L))
+    assertEquals(JsonValue.Decimal(subUnitNeg).longOpt, Some(0L))
+
   test("a whole number past the Long range is refused as a Long rather than wrapped"):
     // BigDecimal.toLong keeps the low 64 bits, so without the check one past
     // Long.MaxValue read as Long.MinValue and 1e30 as whatever its low bits
@@ -376,3 +400,98 @@ final class JsonSuite extends FunSuite:
     val bounded = Json.bound(s"$prefix😀tail")
 
     assertEquals(bounded, s"$prefix...")
+
+  test("codec map projections use collision-safe ordered maps for colliding keys"):
+    val family = (0 until 12).foldLeft(Vector(""))((prefixes, _) =>
+      prefixes.flatMap(prefix => Vector(s"${prefix}Aa", s"${prefix}BB")),
+    )
+    assertEquals(family.distinct.size, 4096)
+    assertEquals(family.map(_.hashCode).distinct.size, 1)
+
+    val entries       = family.zipWithIndex.map((key, index) => key -> JsonValue.Int64(index.toLong))
+    val fields        = JsonFields(entries)
+    val stringEntries =
+      family.dropRight(1).zipWithIndex.map((key, index) => key -> JsonValue.Str(index.toString)) :+
+        (family.last -> JsonValue.Int64(99L))
+    val wrapper = JsonFields(Vector("cfg" -> JsonValue.Obj(stringEntries), "attrs" -> JsonValue.Obj(stringEntries)))
+
+    val asMap     = fields.toMap
+    val decoded   = Json.decode[Map[String, JsonValue]](Json.render(JsonValue.Obj(entries)))
+    val strings   = wrapper.stringMap("cfg")
+    val stats     = LanguageStatisticsDto.fromFields(fields).counts
+    val formTexts =
+      IssueFormFieldDto.fromFields(JsonFields(Vector("attributes" -> JsonValue.Obj(stringEntries)))).attributes
+
+    assert(asMap.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+    assert(strings.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+    assert(stats.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+    assert(formTexts.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+
+    assertEquals(decoded, Right(asMap))
+    assertEquals(asMap.keysIterator.toVector, family.sorted)
+    assertEquals(asMap.get(family.head), Some(JsonValue.Int64(0L)))
+    assertEquals(asMap.get(s"${family.head}Aa"), None)
+    assertEquals(strings.size, 4095)
+    assertEquals(strings.get(family.last), None)
+    assertEquals(stats.get(family.last), Some(4095L))
+    assertEquals(formTexts.get(family.last), Some("99"))
+
+  test("render handles deeply nested arrays and objects iteratively without overflowing the stack"):
+    val depth    = 20_000
+    val nested   = (0 until depth).foldLeft[JsonValue](JsonValue.Int64(1L)): (inner, level) =>
+      if level % 2 == 0 then JsonValue.Arr(Vector(inner))
+      else JsonValue.Obj("n" -> inner)
+    val expected =
+      val prefix = StringBuilder()
+      val suffix = StringBuilder()
+      (depth - 1 to 0 by -1).foreach: level =>
+        if level % 2 == 0 then prefix.append('[')
+        else prefix.append("""{"n":""")
+      (0 until depth).foreach: level =>
+        if level % 2 == 0 then suffix.append(']')
+        else suffix.append('}')
+      s"${prefix.toString}1${suffix.toString}"
+
+    assertEquals(Json.render(nested), expected)
+
+  test("isNum identifies both number cases and rejects every non-number"):
+    assert(JsonValue.Int64(1L).isNum)
+    assert(JsonValue.Decimal(BigDecimal("1.5")).isNum)
+    assert(JsonValue.Num(42).isNum)
+    assert(!JsonValue.Null.isNum)
+    assert(!JsonValue.Bool(true).isNum)
+    assert(!JsonValue.Str("1").isNum)
+    assert(!JsonValue.Arr(Vector.empty).isNum)
+    assert(!JsonValue.Obj(Vector.empty).isNum)
+
+  test("keys preserves object field order and returns empty for non-objects"):
+    val obj = JsonValue.Obj("z" -> JsonValue.Int64(1L), "a" -> JsonValue.Str("two"))
+    assertEquals(obj.keys, Vector("z", "a"))
+    assertEquals(JsonValue.Obj(Vector.empty).keys, Vector.empty)
+    assertEquals(JsonValue.Null.keys, Vector.empty)
+    assertEquals(JsonValue.Bool(false).keys, Vector.empty)
+    assertEquals(JsonValue.Int64(7L).keys, Vector.empty)
+    assertEquals(JsonValue.Str("z").keys, Vector.empty)
+    assertEquals(JsonValue.Arr(Vector.empty).keys, Vector.empty)
+
+  test("Arr varargs apply builds single and multi-element arrays"):
+    assertEquals(JsonValue.Arr(JsonValue.Int64(1L)), JsonValue.Arr(Vector(JsonValue.Int64(1L))))
+    assertEquals(
+      JsonValue.Arr(JsonValue.Int64(1L), JsonValue.Str("two"), JsonValue.Bool(true)),
+      JsonValue.Arr(Vector(JsonValue.Int64(1L), JsonValue.Str("two"), JsonValue.Bool(true))),
+    )
+    assertEquals(Json.render(JsonValue.Arr(JsonValue.Int64(1L), JsonValue.Str("two"))), """[1,"two"]""")
+
+  test("malformed containers missing commas fail at root without throwing"):
+    Vector("[1 2]", """{"a":1 "b":2}""").foreach: body =>
+      Json.parse(body) match
+        case Left(failure) => assertEquals(failure.path, JsonPath.Root)
+        case Right(value)  => fail(s"expected failure for $body, got $value")

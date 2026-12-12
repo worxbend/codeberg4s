@@ -1,5 +1,11 @@
 package com.worxbend.codeberg4s
 
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
+
+import java.lang.StringBuilder as JStringBuilder
+
 /** A closed set whose members each know the exact word Forgejo puts on the wire for them.
   *
   * Several of this library's enums are round-trippable: the same value is both decoded from a JSON field and written
@@ -54,8 +60,26 @@ object WireVocabulary:
 
   /** The rule of [[parse]], for enums that spell themselves through `spelling` rather than a `wireName` member. */
   private[codeberg4s] def parseBy[A](values: Array[A], value: String)(spelling: A => String): Option[A] =
-    val normalized = asciiLowerCase(value.trim)
-    values.find(member => spelling(member).contentEquals(normalized))
+    val trimmed                           = value.trim
+    @tailrec def loop(at: Int): Option[A] =
+      if at >= values.length then None
+      else
+        val member = values(at)
+        if asciiEqualsIgnoreCase(spelling(member), trimmed) then Some(member)
+        else loop(at + 1)
+    loop(0)
+
+  /** Builds a total parser for an open enum whose unknown values are preserved verbatim (trimmed) in `other`.
+    *
+    * Known spellings are normalized with [[asciiLowerCase]] once when the parser is built, so incoming values only need
+    * trimming and ASCII-lowercasing before a single map lookup.
+    */
+  private[codeberg4s] def openParser[A](known: IterableOnce[A])(spelling: A => String)(other: String => A)
+      : String => A =
+    val byWire = known.iterator.map(member => asciiLowerCase(spelling(member)) -> member).toMap
+    value =>
+      val trimmed = value.trim
+      byWire.getOrElse(asciiLowerCase(trimmed), other(trimmed))
 
   /** Lowercases the ASCII letters `A`-`Z` of `value` and leaves every other character unchanged.
     *
@@ -63,5 +87,38 @@ object WireVocabulary:
     * wire word, and it does not depend on any locale.
     */
   private[codeberg4s] def asciiLowerCase(value: String): String =
-    if !value.exists(c => c >= 'A' && c <= 'Z') then value
-    else value.map(c => if c >= 'A' && c <= 'Z' then (c + ('a' - 'A')).toChar else c)
+    val length                            = value.length
+    @tailrec def firstUpper(at: Int): Int =
+      if at >= length then -1
+      else
+        val char = value.charAt(at)
+        if char >= 'A' && char <= 'Z' then at
+        else firstUpper(at + 1)
+
+    val upperAt = firstUpper(0)
+    if upperAt < 0 then value
+    else
+      val builder                         = JStringBuilder(length)
+      builder.append(value, 0, upperAt).discard
+      @tailrec def lower(at: Int): String =
+        if at >= length then builder.toString
+        else
+          builder.append(asciiLowerChar(value.charAt(at))).discard
+          lower(at + 1)
+      lower(upperAt)
+
+  private def asciiLowerChar(char: Char): Char =
+    if char >= 'A' && char <= 'Z' then (char + ('a' - 'A')).toChar else char
+
+  private def asciiEqualsIgnoreCase(left: String, right: String): Boolean =
+    val length = left.length
+    if right.length < length || right.length > length then false
+    else
+      @tailrec def loop(at: Int): Boolean =
+        if at >= length then true
+        else
+          val lc = asciiLowerChar(left.charAt(at))
+          val rc = asciiLowerChar(right.charAt(at))
+          if lc < rc || lc > rc then false
+          else loop(at + 1)
+      loop(0)

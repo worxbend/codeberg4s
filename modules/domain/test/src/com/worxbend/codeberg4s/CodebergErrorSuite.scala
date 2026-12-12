@@ -150,6 +150,12 @@ final class CodebergErrorSuite extends FunSuite:
     assert(!apiErr.describe.contains(oversized), apiErr.describe)
     assert(apiErr.describe.startsWith(s"${"x" * CodebergError.MaxSnippetLength}... GET "), apiErr.describe)
 
+  test("describe does not split a UTF-16 surrogate pair at MaxSnippetLength"):
+    val prefix = "x" * (CodebergError.MaxSnippetLength - 1)
+    val err    = CodebergError.Validation(prefix + "😀tail", "bad")
+
+    assertEquals(err.describe, s"invalid $prefix...: bad")
+
   private def token(value: String): ApiToken =
     ApiToken.from(value) match
       case Right(parsed) => parsed

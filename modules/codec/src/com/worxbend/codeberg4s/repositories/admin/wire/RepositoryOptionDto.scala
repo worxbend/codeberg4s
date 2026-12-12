@@ -1,12 +1,16 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
+import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.admin.{
   CreateRepository,
   EditRepository,
   ExternalTrackerSettings,
   ExternalWikiSettings,
-  InternalTrackerSettings
+  InternalTrackerSettings,
+  ObjectFormat,
+  TrustModel
 }
 
 /** Forgejo's `CreateRepoOption` and `EditRepoOption` request models — the bodies of `POST /user/repos` and
@@ -66,13 +70,102 @@ private[codeberg4s] object RepositoryOptionDto:
   /** The wire key of the trust model. Only `CreateRepoOption` has it. */
   val TrustModelKey: String = "trust_model"
 
+  /** Shared wire payload for Forgejo's `CreateRepoOption`, reused by
+    * [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto]].
+    */
+  private[codeberg4s] final case class CreateRepoOption(
+      name: RepoName,
+      description: Option[String],
+      isPrivate: Boolean,
+      autoInit: Boolean,
+      isTemplate: Boolean,
+      defaultBranch: Option[BranchName],
+      readme: Option[String],
+      gitignores: Option[String],
+      license: Option[String],
+      issueLabels: Option[String],
+      objectFormat: Option[ObjectFormat],
+      trustModel: Option[TrustModel],
+  )
+
+  /** Preserves each endpoint suite's pinned JSON key ordering for `CreateRepoOption`. */
+  private[codeberg4s] enum CreateRepoFieldOrder:
+    case Admin
+    case Account
+
   /** Renders `command` as the JSON body to `POST`.
     *
     * Every Boolean is emitted; every optional string and enum is emitted only when set. See the object note for why the
     * two rules differ from [[renderEdit]]'s.
     */
   def renderCreate(command: CreateRepository): String =
-    Json.render(JsonValue.Obj.from(createFields(command)))
+    renderCreateOption(
+      CreateRepoOption(
+        name          = command.name,
+        description   = command.description,
+        isPrivate     = command.isPrivate,
+        autoInit      = command.autoInit,
+        isTemplate    = command.isTemplate,
+        defaultBranch = command.defaultBranch,
+        readme        = command.readme,
+        gitignores    = command.gitignores,
+        license       = command.license,
+        issueLabels   = command.issueLabels,
+        objectFormat  = command.objectFormat,
+        trustModel    = command.trustModel,
+      ),
+      CreateRepoFieldOrder.Admin,
+    )
+
+  /** Renders a `CreateRepoOption` payload using the caller's pinned key order. */
+  private[codeberg4s] def renderCreateOption(option: CreateRepoOption, order: CreateRepoFieldOrder): String =
+    Json.render(JsonValue.Obj.from(createOptionFields(option, order)))
+
+  /** Builds the ordered JSON fields for `CreateRepoOption` without duplicating key-value encodings. */
+  private[codeberg4s] def createOptionFields(
+      option: CreateRepoOption,
+      order: CreateRepoFieldOrder,
+  ): List[(String, JsonValue)] =
+    val nameField        = Some(NameKey -> JsonValue.Str(option.name.value))
+    val descriptionField = option.description.map(text => DescriptionKey -> JsonValue.Str(text))
+    val privateField     = Some(PrivateKey -> JsonValue.Bool(option.isPrivate))
+    val autoInitField    = Some(AutoInitKey -> JsonValue.Bool(option.autoInit))
+    val templateField    = Some(TemplateKey -> JsonValue.Bool(option.isTemplate))
+    val branchField      = option.defaultBranch.map(branch => DefaultBranchKey -> JsonValue.Str(branch.value))
+    val readmeField      = option.readme.map(template => ReadmeKey -> JsonValue.Str(template))
+    val gitignoresField  = option.gitignores.map(templates => GitignoresKey -> JsonValue.Str(templates))
+    val licenseField     = option.license.map(template => LicenseKey -> JsonValue.Str(template))
+    val tailFields       = List(
+      option.issueLabels.map(labels  => IssueLabelsKey -> JsonValue.Str(labels)),
+      option.objectFormat.map(format => ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
+      option.trustModel.map(model    => TrustModelKey -> JsonValue.Str(model.wireValue)),
+    )
+    val ordered          = order match
+      case CreateRepoFieldOrder.Admin   =>
+        List(
+          nameField,
+          privateField,
+          autoInitField,
+          templateField,
+          descriptionField,
+          branchField,
+          readmeField,
+          gitignoresField,
+          licenseField,
+        ) ++ tailFields
+      case CreateRepoFieldOrder.Account =>
+        List(
+          nameField,
+          descriptionField,
+          privateField,
+          templateField,
+          autoInitField,
+          branchField,
+          gitignoresField,
+          licenseField,
+          readmeField,
+        ) ++ tailFields
+    ordered.flatten
 
   /** Renders `command` as the JSON body to `PATCH`.
     *
@@ -81,22 +174,6 @@ private[codeberg4s] object RepositoryOptionDto:
     */
   def renderEdit(command: EditRepository): String =
     Json.render(JsonValue.Obj.from(editFields(command)))
-
-  private def createFields(command: CreateRepository): List[(String, JsonValue)] =
-    List(
-      Some(NameKey     -> JsonValue.Str(command.name.value)),
-      Some(PrivateKey  -> JsonValue.Bool(command.isPrivate)),
-      Some(AutoInitKey -> JsonValue.Bool(command.autoInit)),
-      Some(TemplateKey -> JsonValue.Bool(command.isTemplate)),
-      command.description.map(text     => DescriptionKey -> JsonValue.Str(text)),
-      command.defaultBranch.map(branch => DefaultBranchKey -> JsonValue.Str(branch.value)),
-      command.readme.map(template      => ReadmeKey -> JsonValue.Str(template)),
-      command.gitignores.map(templates => GitignoresKey -> JsonValue.Str(templates)),
-      command.license.map(template     => LicenseKey -> JsonValue.Str(template)),
-      command.issueLabels.map(labels   => IssueLabelsKey -> JsonValue.Str(labels)),
-      command.objectFormat.map(format  => ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
-      command.trustModel.map(model     => TrustModelKey -> JsonValue.Str(model.wireValue)),
-    ).flatten
 
   private def editFields(command: EditRepository): List[(String, JsonValue)] =
     List(

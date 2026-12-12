@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
+import com.worxbend.codeberg4s.BaseUri
+
 import java.time.Instant
 
 /** One repository webhook, as `GET /repos/{owner}/{repo}/hooks/{id}` reports it.
@@ -33,7 +35,8 @@ import java.time.Instant
   * @param url
   *   the `url` key of the `Hook` model. The spec describes it only as a string and does not say whether it is the
   *   delivery destination or the hook's own address on the instance, so it is reported verbatim rather than
-  *   interpreted; [[HookConfig.url]] is the destination a caller configured
+  *   interpreted; [[HookConfig.url]] is the destination a caller configured. A `url` carrying user information is
+  *   dropped on decoding and masked by `toString`
   * @param branchFilter
   *   the glob deciding which branches a push event fires for, absent when the hook fires for all of them
   * @param isActive
@@ -58,3 +61,13 @@ final case class Webhook private[codeberg4s] (
   /** Whether the hook subscribes to `event`. */
   def subscribesTo(event: HookEvent): Boolean =
     events.contains(event)
+
+  /** Renders the fields with any user-information-bearing `url` masked, so logging a hook cannot leak credentials. */
+  override def toString: String =
+    s"Webhook($id,$hookType,$configuration,$events,${Webhook.redactUserInfo(url)},$branchFilter,$isActive,$createdAt,$updatedAt)"
+
+object Webhook:
+
+  /** Masks any user-information-bearing URL for `toString` rendering while leaving ordinary URLs intact. */
+  private[codeberg4s] def redactUserInfo(url: Option[String]): Option[String] =
+    url.map(value => if BaseUri.carriesUserInfo(value) then HookSecret.Redacted else value)

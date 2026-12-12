@@ -40,3 +40,7 @@ object JsonPath:
     /** Whether the path still denotes the whole document. */
     def isRoot: Boolean =
       path.isEmpty
+
+    /** Rebases `child` underneath `path`, preserving `path` unchanged when `child` is root. */
+    private[codeberg4s] def rebase(child: JsonPath): JsonPath =
+      if child.isRoot then path else path ++ child

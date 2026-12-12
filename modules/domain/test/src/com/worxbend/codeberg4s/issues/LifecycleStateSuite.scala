@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.issues
 
+import com.worxbend.codeberg4s.ValidationError
+
 import munit.FunSuite
 
 import java.time.Instant
@@ -28,9 +30,12 @@ final class LifecycleStateSuite extends FunSuite:
   test("a third state is a validation failure on the state field, not a guess"):
     assertEquals(LifecycleState.from("merged", None).left.map(_.field), Left("state"))
 
-  test("the failure message names both spellings the caller could have received"):
-    LifecycleState.from("merged", None) match
-      case Left(error)  => assert(error.message.contains("open") && error.message.contains("closed"), error.message)
+  test("the failure message names both spellings without echoing the rejected input"):
+    assertEquals(LifecycleState.from("merged", None), Left(ValidationError("state", "must be 'open' or 'closed'")))
+    LifecycleState.from("secret-state", None) match
+      case Left(error)  =>
+        assert(error.message.contains("open") && error.message.contains("closed"), error.message)
+        assert(!error.message.contains("secret-state"), error.message)
       case Right(value) => fail(s"expected a failure, got $value")
 
   test("isOpen and isClosed disagree, whatever the closing instant is"):

@@ -52,7 +52,7 @@ import scala.concurrent.Future
   *   - [[com.worxbend.codeberg4s.CodebergError.Api]] with `404` when the organisation does not exist, is not visible,
   *     '''or''' the instance does not implement quota; `403` when the caller may not see the figures; `401` without a
   *     token. `422` '''and''' `400` both mean the request was rejected as invalid — for [[check]], a `422` is what an
-  *     unknown [[QuotaSubject]] produces.
+  *     unknown [[com.worxbend.codeberg4s.quota.QuotaSubject]] produces.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
@@ -71,8 +71,8 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
   /** Reads the organisation's quota and usage — `GET /orgs/{org}/quota`.
     *
     * '''Rule names are administrators-only.''' The spec marks `QuotaRuleInfo.name` "only shown to admins", so a caller
-    * without that standing sees the limits and the subjects with [[QuotaRule.name]] absent. That is not a decoding
-    * problem and not a failure; see [[com.worxbend.codeberg4s.quota.QuotaRule]].
+    * without that standing sees the limits and the subjects with [[com.worxbend.codeberg4s.quota.QuotaRule.name]]
+    * absent. That is not a decoding problem and not a failure; see [[com.worxbend.codeberg4s.quota.QuotaRule]].
     *
     * '''Absent is not zero.''' Every size in the result is an `Option`, because an instance that does not track a
     * category sends nothing for it and reporting `0` would let a caller draw a usage chart out of silence. See
@@ -96,8 +96,9 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * on the error channel is the instance refusing the question — `422` for a subject it does not recognise, `403` for
     * a caller who may not ask, `404` for an instance without quota at all.
     *
-    * '''The subject vocabulary is Forgejo's and the spec does not state it'''; see [[QuotaSubject]] for why this
-    * library will not enumerate it, and [[get]] for how to obtain subjects an instance actually applies.
+    * '''The subject vocabulary is Forgejo's and the spec does not state it'''; see
+    * [[com.worxbend.codeberg4s.quota.QuotaSubject]] for why this library will not enumerate it, and [[get]] for how to
+    * obtain subjects an instance actually applies.
     *
     * '''Failures.''' The group contract above.
     *

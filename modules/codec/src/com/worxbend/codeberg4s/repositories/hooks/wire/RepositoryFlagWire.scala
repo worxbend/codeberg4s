@@ -27,8 +27,7 @@ private[codeberg4s] object RepositoryFlagWire:
     * list would hide that.
     */
   def toDomainAll(base: JsonPath, values: Vector[String]): Either[DecodeFailure, Vector[RepositoryFlag]] =
-    ArrayElements.convert(base, values): (value, path) =>
-      RepositoryFlag.from(value).left.map(error => DecodeFailure(path, error.message))
+    ArrayElements.validate(base, values)(RepositoryFlag.from)
 
   /** Renders `flags` as the JSON body of `PUT /repos/{owner}/{repo}/flags`.
     *

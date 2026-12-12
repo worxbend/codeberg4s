@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.core
 
-import com.worxbend.codeberg4s.TransportCause
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.syntax.discard
+import com.worxbend.codeberg4s.{DiagnosticText, TransportCause}
 
 import scala.annotation.tailrec
 
@@ -15,6 +15,9 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
   private val maxSecretLength: Int =
     secrets.foldLeft(0)((acc, secret) => math.max(acc, secret.length))
 
+  /** Whether any configured secret patterns are active for scrubbing. */
+  private[core] def hasSecrets: Boolean = secrets.nonEmpty
+
   /** Masks the union of all matching spans, including overlapping and repeated occurrences. */
   def text(value: String): String = scrub(value, secrets, value.length)
 
@@ -22,11 +25,12 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     * confined to header diagnostics, and scrub the complete value before normalization or clipping.
     */
   private[core] def prefixHeader(value: String, maxChars: Int): Option[String] =
-    Option(scrub(value, headerSecrets, value.length).trim.take(math.max(0, maxChars))).filter(_.nonEmpty)
+    Option(DiagnosticText.prefix(scrub(value, headerSecrets, value.length).trim, maxChars)).filter(_.nonEmpty)
 
   private def scrub(value: String, matches: Vector[String], emitUntil: Int): String =
-    val limit = math.min(value.length, math.max(0, emitUntil))
-    if matches.isEmpty || limit <= 0 || !matches.exists(secret => value.contains(secret)) then value.take(limit)
+    val limit = DiagnosticText.prefixLength(value, emitUntil)
+    if matches.isEmpty || limit <= 0 || !matches.exists(secret => value.contains(secret)) then
+      DiagnosticText.prefix(value, limit)
     else
       val result                                                = StringBuilder(limit)
       @tailrec def append(index: Int, withheldUntil: Int): Unit =
@@ -43,7 +47,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
       if matches.exists(secret => sanitized.contains(secret)) then "" else sanitized
 
   /** Scrubs the complete value before clipping, so a boundary cannot expose a credential prefix. */
-  def prefix(value: String, maxChars: Int): String = text(value).take(math.max(0, maxChars))
+  def prefix(value: String, maxChars: Int): String = DiagnosticText.prefix(text(value), maxChars)
 
   private[core] def excerpt(body: ResponseBody, maxChars: Int): String =
     if maxChars <= 0 || body.isEmpty then ""
@@ -52,7 +56,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
       val windowChars = math.min(Int.MaxValue.toLong, maxChars.toLong + maxSecretLength.toLong).toInt
       val window      = body.excerpt(windowChars)
       if window.length < windowChars then prefix(window, maxChars)
-      else scrub(window, secrets, maxChars).take(maxChars)
+      else DiagnosticText.prefix(scrub(window, secrets, maxChars), maxChars)
 
   /** Keeps the transport category while scrubbing and bounding its free-form detail. */
   def cause(value: TransportCause): TransportCause =

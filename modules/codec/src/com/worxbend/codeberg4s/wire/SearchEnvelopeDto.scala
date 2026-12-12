@@ -32,7 +32,6 @@ object SearchEnvelopeDto:
     * the element; optional whole wrong-kind containers still become empty.
     */
   given [A](using JsonDecoder[A]): JsonDecoder[SearchEnvelopeDto[A]] =
-    JsonDecoder.objectOfEitherAt: (fields, at) =>
-      JsonDecoder.allAt(at.field(EntriesKey), fields.values(EntriesKey)).map(decoded =>
-        SearchEnvelopeDto(ok = fields.boolean("ok"), data = decoded)
-      )
+    JsonDecoder.envelopeOf[A, SearchEnvelopeDto[A]](EntriesKey)((fields, decoded) =>
+      SearchEnvelopeDto(ok = fields.boolean("ok"), data = decoded)
+    )

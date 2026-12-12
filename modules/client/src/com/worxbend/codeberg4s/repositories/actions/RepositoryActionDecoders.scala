@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.miscellaneous.PlainText
 import com.worxbend.codeberg4s.repositories.actions.wire.{
@@ -28,12 +27,6 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
   */
 private[actions] object RepositoryActionDecoders:
 
-  /** Where the elements of a `{"total_count", "workflow_runs"}` envelope sit, so a bad element reports
-    * `$.workflow_runs[2].id` rather than `$[2].id`.
-    */
-  private val EntriesPath: JsonPath =
-    JsonPath.Root.field(WorkflowRunsEnvelopeDto.EntriesKey)
-
   /** One artifact object. */
   val artifact: Decode[ActionArtifact] =
     WireDecode.single(Json.decoder[ActionArtifactDto])(_.toDomain)
@@ -48,13 +41,16 @@ private[actions] object RepositoryActionDecoders:
 
   /** The `{"total_count", "workflow_runs"}` envelope the run listing returns, unwrapped to its runs. */
   val runs: Decode[Vector[ActionRun]] =
-    WireDecode.single(Json.decoder[WorkflowRunsEnvelopeDto[ActionRunDto]]): envelope =>
-      WireModel.all(RepositoryActionDecoders.EntriesPath, envelope.entries)
+    WireDecode.envelope(
+      Json.decoder[WorkflowRunsEnvelopeDto[ActionRunDto]],
+      WorkflowRunsEnvelopeDto.EntriesKey
+    )(_.entries)
 
   /** The same envelope as [[runs]], carrying tasks. The key is `workflow_runs` there too; see the envelope's note. */
   val tasks: Decode[Vector[ActionTask]] =
-    WireDecode.single(Json.decoder[WorkflowRunsEnvelopeDto[ActionTaskDto]]): envelope =>
-      WireModel.all(RepositoryActionDecoders.EntriesPath, envelope.entries)
+    WireDecode.envelope(Json.decoder[WorkflowRunsEnvelopeDto[ActionTaskDto]], WorkflowRunsEnvelopeDto.EntriesKey)(
+      _.entries
+    )
 
   /** Every shape the organisation and account Actions surfaces answer too, decoded by [[ActionDecoders]].
     *

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.{JsonPath, ValidationError}
 
 import scala.annotation.tailrec
 
@@ -70,3 +70,9 @@ private[codeberg4s] object ArrayElements:
       one: (D, JsonPath) => Either[DecodeFailure, A]
   ): Either[DecodeFailure, Vector[A]] =
     convert(values)((value, position) => one(value, at.index(position)))
+
+  /** Validates every element through a domain smart constructor, reporting any rejection at that element's path. */
+  def validate[D, A](at: JsonPath, values: Vector[D])(
+      construct: D => Either[ValidationError, A]
+  ): Either[DecodeFailure, Vector[A]] =
+    convert(at, values)((value, path) => Wire.validateAt(path, value)(construct))

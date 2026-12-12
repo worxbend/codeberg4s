@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.core.RetryEligibility
 import com.worxbend.codeberg4s.organizations.OrgName
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.repositories.actions.CreateVariable
@@ -206,6 +207,12 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(Json.parse(bodyOf(backend)).toOption.flatMap(_.field("name")).flatMap(_.strOpt), Some("STAGE"))
         assertEquals(backend.allInteractions.size, 1, "a renaming PUT was repeated")
         assert(outcome.isLeft, "the 503 should have reached the caller")
+
+  test("updateVariableEligibility forwards ActionRetries.updateVariable"):
+    val plain   = OrganizationActionApi.updateVariableEligibility(UpdateVariable.of("x"))
+    val renamed = OrganizationActionApi.updateVariableEligibility(UpdateVariable.of("x").movedTo(Variable))
+    assertEquals(plain, RetryEligibility.AlwaysRetry)
+    assertEquals(renamed, RetryEligibility.Never)
 
   test("orgs.actions.variables.delete is NOT repeated, for the reason the secret delete is not"):
     val backend = RecordingBackend(flakyThen(204, ""))

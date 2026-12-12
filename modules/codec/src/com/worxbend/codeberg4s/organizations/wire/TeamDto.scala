@@ -16,12 +16,12 @@ import com.worxbend.codeberg4s.organizations.{Team, TeamId, TeamPermission}
   * is treated as absent-able — which is the same rule the captured models follow, so nothing special happens here; it
   * is only the evidence that is weaker.
   *
-  * ==`units_map` is read through the raw value, not through an accessor==
+  * ==`units_map` is read through `JsonFields.stringMap`==
   *
-  * [[com.worxbend.codeberg4s.codec.JsonFields]] has accessors for scalars, objects and arrays but not for an object
-  * used as a string-to-string map, which is what `units_map` is. Rather than widening a shared type for one field, this
-  * DTO reads `JsonFields.value` and projects the object itself. An entry whose value is not a string is dropped,
-  * matching the leniency the rest of the module already applies to a field of the wrong JSON kind.
+  * `units_map` is a JSON object used as a string-to-string map, so `rawLevels` reads it via
+  * [[com.worxbend.codeberg4s.codec.JsonFields]]'s package-private `stringMap` accessor, which projects the object into
+  * a collision-safe map and drops any entry whose value is not a string, matching the leniency the rest of the module
+  * already applies to a field of the wrong JSON kind.
   */
 final case class TeamDto(
     id: Option[Long],

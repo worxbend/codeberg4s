@@ -165,6 +165,39 @@ final class HookSecrecySuite extends FunSuite:
 
     assertEquals(config.sortedEntries.map((key, _) => key), Vector("channel", "content_type", "url"))
 
+  test("a Webhook masks any user-information-bearing top-level url in toString"):
+    val hook = Webhook(
+      id            = orFail(HookId.from(7L)),
+      hookType      = Some(HookType.Forgejo),
+      configuration = HookConfig.Empty,
+      events        = Vector(HookEvent.Push),
+      url           = Some(UserInfoUrl),
+      branchFilter  = None,
+      isActive      = Some(true),
+      createdAt     = None,
+      updatedAt     = None,
+    )
+
+    assert(!hook.toString.contains("token"), hook.toString)
+    assert(!hook.toString.contains("bot:"), hook.toString)
+    assert(hook.toString.contains(HookSecret.Redacted), hook.toString)
+
+  test("a Webhook keeps an ordinary top-level url visible in toString"):
+    val pathAtUrl = "https://hooks.example/services/@me"
+    val hook      = Webhook(
+      id            = orFail(HookId.from(7L)),
+      hookType      = Some(HookType.Forgejo),
+      configuration = HookConfig.Empty,
+      events        = Vector(HookEvent.Push),
+      url           = Some(pathAtUrl),
+      branchFilter  = None,
+      isActive      = Some(true),
+      createdAt     = None,
+      updatedAt     = None,
+    )
+
+    assert(hook.toString.contains(pathAtUrl), hook.toString)
+
   private def secret(value: String): HookSecret =
     orFail(HookSecret.from(value))
 

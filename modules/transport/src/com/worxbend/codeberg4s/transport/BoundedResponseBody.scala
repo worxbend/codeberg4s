@@ -21,10 +21,11 @@ private[transport] object BoundedResponseBody:
     * after capping it to the fixed buffer. Never allocate from a peer Content-Length or from the configured limit.
     * Closure is on reader exit (also with BackendStub), not at logical timeout; native sttp additionally owns
     * acquisition/decompression-failure cleanup. Nonfatal close failures cannot replace an established refusal or read
-    * throwable (secondary exceptions are suppressed onto a primary throwable, with self-suppression avoided). Close
-    * failure after successful bytes is a failure. Fatal/interrupt cleanup causes, including boxed causes, always
-    * escape, carrying any primary read throwable as suppressed; an over-budget cause chain is preserved rather than
-    * discarded.
+    * throwable (secondary exceptions are suppressed onto a nonfatal primary throwable, with self-suppression avoided).
+    * Fatal primary read throwables take precedence over secondary close/interrupt failures without mutating either
+    * throwable. Close failure after successful bytes is a failure. Fatal/interrupt cleanup causes, including boxed
+    * causes, escape unmodified over nonfatal primary read throwables and structured refusals; an over-budget cause
+    * chain is preserved rather than discarded.
     */
   def read(stream: InputStream, limit: Long): Either[TransportFailure, Array[Byte]] =
     // Capture even raw fatal read failures solely to attempt cleanup and rethrow;
@@ -35,17 +36,21 @@ private[transport] object BoundedResponseBody:
       catch case primary: Throwable => Left(primary)
     outcome match
       case Left(primary) =>
-        try stream.close()
-        catch
-          case secondary: Throwable if secondary.eq(primary)                  => ()
-          case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => primary.addSuppressed(secondary)
-          case secondary: Throwable                                           =>
-            // An escaping fatal/interrupt cleanup cause carries the primary, so
-            // a fatal read failure stays visible in the delivered graph.
-            secondary.addSuppressed(primary)
-            throw secondary // scalafix:ok DisableSyntax
-        // Foreign throwable identity, including fatal identity, is the contract.
-        throw primary // scalafix:ok DisableSyntax
+        if isFatal(primary) then
+          try stream.close()
+          catch case _: Throwable => ()
+            // Foreign throwable identity, including fatal identity, is the contract.
+          throw primary // scalafix:ok DisableSyntax
+        else
+          try stream.close()
+          catch
+            case secondary: Throwable if secondary.eq(primary)                  => ()
+            case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => primary.addSuppressed(secondary)
+            case secondary: Throwable if shouldKeepPrimary(primary, secondary)  => ()
+            case secondary: Throwable                                           =>
+              throw secondary // scalafix:ok DisableSyntax
+          // Foreign throwable identity, including fatal identity, is the contract.
+          throw primary // scalafix:ok DisableSyntax
       case Right(result) =>
         result match
           case Left(_)  =>
@@ -55,6 +60,19 @@ private[transport] object BoundedResponseBody:
             catch case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => ()
           case Right(_) => stream.close()
         result
+
+  private def isFatal(error: Throwable): Boolean =
+    error match
+      case _: InterruptedException => false
+      case other                   => !NonFatal(other)
+
+  private def hasFatalCause(error: Throwable): Boolean =
+    isFatal(error) || FailureCauses.inspect(error).fold(true)(_.all.exists(isFatal))
+
+  private def shouldKeepPrimary(primary: Throwable, secondary: Throwable): Boolean =
+    !isFatal(secondary) && (
+      hasFatalCause(primary) || (FailureCauses.mustPropagate(primary) && !hasFatalCause(secondary))
+    )
 
   private val BufferSize: Int = 8192
 

@@ -126,8 +126,8 @@ final class RepositoryWikiApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     *     name that no longer exists and answers `404`.
     *
     * The second reason applies only to some commands, and this library could have chosen per call as
-    * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionApi.updateVariable]] does. The first applies to all
-    * of them, so there is nothing to choose between.
+    * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionConfigApi.updateVariable]] does. The first applies
+    * to all of them, so there is nothing to choose between.
     *
     * '''Answers `200` with the edited page.'''
     *

@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.core
 
 import com.worxbend.codeberg4s.paging.PageNumber
 
+import scala.annotation.tailrec
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import java.util.Locale
@@ -152,10 +153,19 @@ object CodebergResponse:
     * lowercasing, which is the common case and costs one pass over the keys rather than a rebuilt map.
     */
   private def lowercased(headers: Map[String, List[String]]): Map[String, List[String]] =
-    if headers.keysIterator.forall(name => name.equals(name.toLowerCase(Locale.ROOT))) then headers
+    if headers.isEmpty || headers.keysIterator.forall(name => isAlreadyLowercase(name, 0)) then headers
     else
       headers.toList
         .groupMapReduce((name, _) => name.toLowerCase(Locale.ROOT))((_, values) => values)(_ ++ _)
+
+  @tailrec
+  private def isAlreadyLowercase(name: String, index: Int): Boolean =
+    if index >= name.length then true
+    else
+      val char = name.charAt(index)
+      if char >= 'A' && char <= 'Z' then false
+      else if char > 0x7F then name.equals(name.toLowerCase(Locale.ROOT))
+      else isAlreadyLowercase(name, index + 1)
 
   /** The `page` parameter of a link target as a validated page number, absent when the target carries none or carries
     * something that is not a page index.

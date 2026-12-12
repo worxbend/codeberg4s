@@ -24,3 +24,19 @@ trait Timer[F[_]]:
 
   /** Completes after at least `duration` has elapsed. A non-positive duration completes immediately. */
   def sleep(duration: FiniteDuration): F[Unit]
+
+/** Internal extension of [[Timer]] for implementations that can cancel an armed sleep when a race settles early.
+  *
+  * Kept package-private so the published [[Timer]] trait stays binary-compatible with `0.1.1`.
+  */
+private[codeberg4s] trait CancelableTimer[F[_]] extends Timer[F]:
+
+  /** Arms a sleep for `duration`, returning both the sleep effect and an idempotent cancellation callback. */
+  private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[F]
+
+private[codeberg4s] object CancelableTimer:
+
+  /** A scheduled sleep effect paired with an idempotent callback that cancels the underlying timer entry. */
+  final case class Armed[F[_]](effect: F[Unit], cancel: () => Unit)
+
+  val NoOpCancel: () => Unit = () => ()

@@ -54,6 +54,17 @@ private[codeberg4s] object WireDecode:
   def vector[D <: WireModel[A], A](wire: Decode[Vector[D]]): Decode[Vector[A]] =
     single(wire)(dtos => WireModel.all(JsonPath.Root, dtos))
 
+  /** A decoder for an envelope object carrying a list of DTOs under `entriesKey`.
+    *
+    * Unwraps the envelope's entries through [[WireModel.all]] rooted at `JsonPath.Root.field(entriesKey)`, so element
+    * failures report `$.<entriesKey>[n]...` consistently across envelope shapes.
+    */
+  def envelope[E, D <: WireModel[A], A](wire: Decode[E], entriesKey: String)(
+      entries: E => Vector[D]
+  ): Decode[Vector[A]] =
+    val entriesPath = JsonPath.Root.field(entriesKey)
+    single(wire)(envelope => WireModel.all(entriesPath, entries(envelope)))
+
   /** A decoder for the `{"ok", "data"}` envelope Forgejo's search endpoints return, converted element by element.
     *
     * This is [[vector]] for the one envelope several groups share: the base path handed to each element is
@@ -64,7 +75,7 @@ private[codeberg4s] object WireDecode:
     *   the codec module's reader for the search envelope of wire DTOs
     */
   def searchResults[D <: WireModel[A], A](wire: Decode[SearchEnvelopeDto[D]]): Decode[Vector[A]] =
-    single(wire)(envelope => WireModel.all(JsonPath.Root.field(SearchEnvelopeDto.EntriesKey), envelope.data))
+    envelope(wire, SearchEnvelopeDto.EntriesKey)(_.data)
 
   /** A decoder for an endpoint that declares `204` beside `200`/`201`, where an absent body is a success.
     *

@@ -81,6 +81,9 @@ final class DiagnosticRedactionSuite extends FunSuite:
     assertEquals(redaction.prefix("diagnostic-only-token", -1), "")
 
   test("anonymous, empty, and nonmatching text remain unchanged"):
+    assertEquals(DiagnosticRedaction(Auth.Anonymous).hasSecrets, false)
+    assertEquals(token("diagnostic-only-token").hasSecrets, true)
+    assertEquals(basic("u", "pw").hasSecrets, true)
     assertEquals(DiagnosticRedaction(Auth.Anonymous).text("ordinary reason"), "ordinary reason")
     assertEquals(token("diagnostic-only-token").text(""), "")
     assertEquals(token("diagnostic-only-token").text("ordinary reason"), "ordinary reason")
@@ -116,3 +119,49 @@ final class DiagnosticRedactionSuite extends FunSuite:
     val redaction = token("secret/value+1")
     assertEquals(redaction.text("echo secret%2Fvalue%2B1"), s"echo ${Redaction.Mask}")
     assertEquals(redaction.text("echo secret%2fvalue%2b1"), s"echo ${Redaction.Mask}")
+
+  test("prefix, prefixHeader, and excerpt never split a UTF-16 surrogate pair at the cut boundary"):
+    val grin      = "😀"
+    val redaction = token("sec")
+    val headerRed = basic("u", " sec ")
+
+    assertEquals(redaction.prefix(s"a${grin}tail", 2), "a")
+    assertEquals(redaction.prefix(s"sec${grin}tail", 4), Redaction.Mask)
+    assertEquals(headerRed.prefixHeader(s"  a${grin}tail  ", 2), Some("a"))
+    assertEquals(headerRed.prefixHeader(s"  sec ${grin}tail  ", 4), Some(Redaction.Mask))
+
+    // Anonymous excerpt
+    assertEquals(DiagnosticRedaction(Auth.Anonymous).excerpt(ResponseBody.utf8(s"a${grin}tail"), 2), "a")
+
+    // Short body branch (window.length < windowChars)
+    assertEquals(redaction.excerpt(ResponseBody.utf8(s"a$grin"), 2), "a")
+
+    // Long body branch (window.length >= windowChars): secret after limit, surrogate at limit
+    assertEquals(redaction.excerpt(ResponseBody.utf8(s"a${grin}sec_tail"), 2), "a")
+
+    // Long body branch: secret before limit, mask shifts surrogate pair onto maxChars boundary
+    assertEquals(redaction.excerpt(ResponseBody.utf8(s"sec${grin}tail"), 4), Redaction.Mask)
+
+    // Long body branch: no secret match in window, surrogate at limit
+    assertEquals(redaction.excerpt(ResponseBody.utf8(s"a${grin}ordinary_tail"), 2), "a")
+
+  test("excerpt respects zero/empty, short-window, straddling-boundary, and Int.MaxValue bounds"):
+    val redaction = token("secret-tok")
+
+    assertEquals(redaction.excerpt(ResponseBody.utf8("secret-tok"), 0), "")
+    assertEquals(redaction.excerpt(ResponseBody.utf8("secret-tok"), -1), "")
+    assertEquals(redaction.excerpt(ResponseBody.Empty, 10), "")
+    assertEquals(DiagnosticRedaction(Auth.Anonymous).excerpt(ResponseBody.Empty, 10), "")
+
+    // Short body branch (window.length < windowChars): body.length == maxChars and secret straddling maxChars
+    assertEquals(redaction.excerpt(ResponseBody.utf8("secret-tok"), 10), Redaction.Mask)
+    assertEquals(redaction.excerpt(ResponseBody.utf8("absecret-tok"), 6), s"ab${Redaction.Mask}")
+
+    // Long body branch (window.length == windowChars): secret straddling maxChars is masked, not truncated to prefix
+    assertEquals(redaction.excerpt(ResponseBody.utf8("absecret-tok-and-more-tail"), 6), s"ab${Redaction.Mask}")
+
+    // Long body branch: secret starting exactly at maxChars does not mask preceding text
+    assertEquals(redaction.excerpt(ResponseBody.utf8("abcdefsecret-tok-tail"), 6), "abcdef")
+
+    // Saturates maxChars + maxSecretLength at Int.MaxValue without overflow
+    assertEquals(redaction.excerpt(ResponseBody.utf8("hello secret-tok"), Int.MaxValue), s"hello ${Redaction.Mask}")

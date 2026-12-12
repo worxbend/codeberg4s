@@ -4,7 +4,9 @@ import com.worxbend.codeberg4s.ApiErrorBody
 import com.worxbend.codeberg4s.CallContext
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.HttpMethod
+import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.TransportCause
+import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.retry.Jitter
 import com.worxbend.codeberg4s.retry.RetryPolicy
 import com.worxbend.codeberg4s.syntax.discard
@@ -381,6 +383,70 @@ final class RetryEngineSuite extends FunSuite:
       .discard
 
     assertEquals(timer.sleeps, Vector(100.millis))
+
+  test("a DNS failure is worth attempting again"):
+    val timer    = FakeTimer(0L)
+    val attempts = ListBuffer.empty[Int]
+    val last     = CodebergError.Transport(context, TransportCause.Dns("host not found"))
+
+    val result = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+      .run("issues.list")(failing(attempts, last))
+
+    assertEquals(result, Left(CodebergError.RetriesExhausted(context, 3, last)))
+    assertEquals(attempts.toList, List(1, 2, 3))
+
+  test("a TLS, decoding, validation, exhausted, or truncated failure is never attempted again"):
+    val nonRetryable = Vector(
+      CodebergError.Transport(context, TransportCause.Tls("certificate verify failed")),
+      CodebergError.DecodingFailed(context, "{}", JsonPath.Root, "missing field"),
+      CodebergError.Validation("owner", "must not be blank"),
+      CodebergError.RetriesExhausted(context, 3, apiFailure(503)),
+      CodebergError.WalkTruncated(10, PageParams.First),
+    )
+
+    nonRetryable.foreach: error =>
+      val timer    = FakeTimer(0L)
+      val attempts = ListBuffer.empty[Int]
+
+      val result = engine(RetryPolicy.Default, timer, JitterSource.Deterministic)
+        .run("issues.list")(failing(attempts, error))
+
+      assertEquals(result, Left(error))
+      assertEquals(attempts.toList, List(1))
+      assert(timer.sleeps.isEmpty)
+
+  test("contextOf preserves contextual errors and synthesizes UnknownUri for context-free errors"):
+    val fallback = CallContext("issues.create", HttpMethod.Post, RetryEngine.UnknownUri, None, 0L)
+
+    assertEquals(
+      RetryEngine.contextOf("issues.create", HttpMethod.Post, CodebergError.Transport(context, TransportCause.Dns("x"))),
+      context,
+    )
+    assertEquals(RetryEngine.contextOf("issues.create", HttpMethod.Post, apiFailure(503)), context)
+    assertEquals(
+      RetryEngine.contextOf(
+        "issues.create",
+        HttpMethod.Post,
+        CodebergError.DecodingFailed(context, "{}", JsonPath.Root, "bad"),
+      ),
+      context,
+    )
+    assertEquals(
+      RetryEngine.contextOf(
+        "issues.create",
+        HttpMethod.Post,
+        CodebergError.RetriesExhausted(context, 2, apiFailure(503)),
+      ),
+      context,
+    )
+    assertEquals(
+      RetryEngine.contextOf("issues.create", HttpMethod.Post, CodebergError.Validation("title", "blank")),
+      fallback,
+    )
+    assertEquals(
+      RetryEngine.contextOf("issues.create", HttpMethod.Post, CodebergError.WalkTruncated(5, PageParams.First)),
+      fallback,
+    )
 
   private def engine(policy: RetryPolicy, timer: FakeTimer, jitter: JitterSource): RetryEngine[Exec.Result] =
     new RetryEngine[Exec.Result](policy, timer)(using Exec.eitherExec)(using jitter)

@@ -50,7 +50,7 @@ object TemplateName:
     TrimmedText.from(Field, value).flatMap(rejectTraversal)
 
   private def rejectTraversal(trimmed: String): Either[ValidationError, TemplateName] =
-    if trimmed.split('/').exists(PathSegment.isTraversal) then
+    if PathSegment.hasTraversalSegment(trimmed) then
       Left(ValidationError(Field, "must not contain a '.' or '..' part"))
     else Right(trimmed)
 

@@ -1037,5 +1037,6 @@ not a figure.
 - Out of scope by design: OAuth2 token acquisition, ActivityPub federation,
   admin endpoints, attachment streaming above 50 MB, and Scala.js / Native.
 
-[Unreleased]: https://github.com/worxbend/codeberg4s/compare/v0.1.0...main
+[Unreleased]: https://github.com/worxbend/codeberg4s/compare/v0.1.1...main
+[0.1.1]: https://github.com/worxbend/codeberg4s/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/worxbend/codeberg4s/releases/tag/v0.1.0

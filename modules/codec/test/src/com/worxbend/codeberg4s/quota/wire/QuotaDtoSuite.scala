@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.quota.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{Json, JsonDecoder}
+import com.worxbend.codeberg4s.codec.{Json, JsonDecoder, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.quota.{
   AttachmentContainer,
@@ -222,6 +222,18 @@ final class QuotaDtoSuite extends FunSuite:
     assertEquals(convert(QuotaUsedArtifactDto.toDomainAll(JsonPath.Root, decodeOne("[]"))), Vector.empty)
     assertEquals(convert(QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, decodeOne("[]"))), Vector.empty)
     assertEquals(convert(QuotaUsedPackageDto.toDomainAll(JsonPath.Root, decodeOne("[]"))), Vector.empty)
+
+  test("all three quota usage DTOs implement WireModel consistently with toDomainAll"):
+    val artifacts   = decodeOne[Vector[QuotaUsedArtifactDto]](s"[${QuotaDtoSuite.ArtifactBody}]")
+    val attachments = decodeOne[Vector[QuotaUsedAttachmentDto]](s"[${QuotaDtoSuite.AttachmentBody}]")
+    val packages    = decodeOne[Vector[QuotaUsedPackageDto]](s"[${QuotaDtoSuite.PackageBody}]")
+
+    assertEquals(WireModel.all(JsonPath.Root, artifacts), QuotaUsedArtifactDto.toDomainAll(JsonPath.Root, artifacts))
+    assertEquals(
+      WireModel.all(JsonPath.Root, attachments),
+      QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, attachments),
+    )
+    assertEquals(WireModel.all(JsonPath.Root, packages), QuotaUsedPackageDto.toDomainAll(JsonPath.Root, packages))
 
   // --- harness --------------------------------------------------------------
 

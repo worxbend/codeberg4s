@@ -87,7 +87,7 @@ something, the convenience rail in plumbing that forwards results.
 ## Why is there no `listAll` on each group?
 
 There is a walk — `com.worxbend.codeberg4s.paging.PageWalk` — but it is one
-helper rather than a `listAll` on each of the thirty-eight API classes, and that
+helper rather than a `listAll` on each of the fifty-one API classes, and that
 is deliberate.
 
 ```scala
@@ -118,21 +118,22 @@ every page and a loop written that way silently returns a truncated result.
 `Page` makes the correct signal — the presence of `rel="next"` — the thing you
 reach for. See [Pagination](../guides/04-pagination.md).
 
-## Why jsoniter-scala rather than circe or jsoniter?
+## Why jsoniter-scala rather than circe or uPickle?
 
 Three reasons, in the order they mattered.
 
-sttp client4 ships a first-party jsoniter-scala integration module, so the response path
-is one dependency rather than two plus glue. The transitive footprint is small,
-which matters for a published library for the same reason as the effect-system
-decision. And this project writes explicit codecs anyway — every field is
-hand-checked against a captured response — so circe's derivation conveniences buy
-less here than they usually would.
+`jsoniter-scala-core` is the only JSON dependency (`jsoniter-scala-macros` is
+not declared, keeping compile-time derivation machinery off the classpath). The
+transport reads response bodies into memory and hands them to `modules/codec`,
+so sttp stays independent of JSON (`modules/transport` does not depend on
+jsoniter-scala at all). And this project writes explicit codecs anyway — every
+field is hand-checked against a captured response — so circe's derivation
+conveniences buy less here than they usually would, while `ujson`'s `Double`
+numeric model would silently lose precision on identifiers past 2^53.
 
 The costs are real and recorded: snake-case wire fields need explicit mapping,
-and a top-level JSON array needs a codec for the collection as well as for the
-element — a mistake that compiles and fails at run time, which is why every list
-endpoint has a decode test against a captured fixture.
+and a top-level JSON array needs a decoder for the collection as well as for the
+element — a mistake that is caught by decoding tests against captured fixtures.
 
 [ADR-0003](../project/adr/0003-jsoniter-for-json.md).
 
@@ -303,10 +304,9 @@ cross-build.
 The repository is at
 [github.com/worxbend/codeberg4s](https://github.com/worxbend/codeberg4s).
 
-Note that `docs/READINESS.md` lists the contribution path — `CONTRIBUTING.md`,
-issue templates, a security policy — as still missing at the time of writing. If
-it is still missing when you read this, an issue on the repository is the place
-to start.
+See `CONTRIBUTING.md` for how the build and gate work, or open an issue on the
+repository to report a bug or propose a change. For security issues, follow
+`SECURITY.md` rather than opening a public issue.
 
 For a decoding failure specifically, the useful bug report is
 `error.describe`: it carries the operation, the redacted URI, the JSON path and a

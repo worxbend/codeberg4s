@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.syntax.discard
 
 import scala.annotation.tailrec
 
+import java.lang.StringBuilder as JStringBuilder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -58,7 +59,11 @@ object Redaction:
     *   query parameters in order, keys may repeat
     */
   def uri(baseUri: String, path: List[String], query: List[(String, String)]): String =
-    s"${safeBase(baseUri)}${renderPath(path)}${renderQuery(query)}"
+    val builder = JStringBuilder(baseUri.length + 32)
+    appendSafeBase(builder, baseUri)
+    appendPath(builder, path)
+    appendQuery(builder, query)
+    builder.toString
 
   /** Strips the parts of a base URI that must never be rendered: the `user:password@` prefix of the authority, and
     * anything from the first `?` or `#`.
@@ -68,32 +73,38 @@ object Redaction:
     * `https://forge.example?x=a@b`, renders as `https://b`. That is wrong but leaks nothing, which is the right
     * direction to fail for a credential boundary.
     */
-  private def safeBase(baseUri: String): String =
-    withoutTail(withoutUserInfo(baseUri))
+  private def appendSafeBase(builder: JStringBuilder, baseUri: String): Unit =
+    val marker = baseUri.indexOf(AuthorityMarker)
+    if marker < 0 then appendBeforeTail(builder, baseUri, 0, baseUri.length)
+    else
+      val start = marker + AuthorityMarker.length
+      val end   = baseUri.indexOf('/', start)
+      val at    = baseUri.lastIndexOf('@', (if end < 0 then baseUri.length else end) - 1)
+      if at < start then appendBeforeTail(builder, baseUri, 0, baseUri.length)
+      else
+        val prefixTail = findTail(baseUri, 0, start)
+        if prefixTail >= 0 then builder.append(baseUri, 0, prefixTail).discard
+        else
+          builder.append(baseUri, 0, start).discard
+          appendBeforeTail(builder, baseUri, at + 1, baseUri.length)
 
-  /** The value up to its first `?` or `#`, dropping a query or fragment along with everything after it. */
-  private def withoutTail(value: String): String =
-    val tail = value.indexWhere(startsTail)
-    if tail < 0 then value else value.take(tail)
+  private def appendBeforeTail(builder: JStringBuilder, value: String, from: Int, limit: Int): Unit =
+    val tail = findTail(value, from, limit)
+    val end  = if tail < 0 then limit else tail
+    if end > from then builder.append(value, from, end).discard
+
+  @tailrec
+  private def findTail(value: String, index: Int, limit: Int): Int =
+    if index >= limit then -1
+    else
+      val char = value.charAt(index)
+      if startsTail(char) then index
+      else findTail(value, index + 1, limit)
 
   private def startsTail(char: Char): Boolean =
     char match
       case '?' | '#' => true
       case _ => false
-
-  /** The value with any `user:password@` removed from its authority.
-    *
-    * The authority runs from `://` to the next `/`, so an `@` in a path segment — `https://forge.example/api/v1/@me` —
-    * is left alone. A value with no `://` is returned unchanged: there is no authority to trim.
-    */
-  private def withoutUserInfo(value: String): String =
-    val marker = value.indexOf(AuthorityMarker)
-    if marker < 0 then value
-    else
-      val start = marker + AuthorityMarker.length
-      val end   = value.indexOf('/', start)
-      val at    = value.lastIndexOf('@', (if end < 0 then value.length else end) - 1)
-      if at < start then value else value.substring(0, start) + value.substring(at + 1)
 
   /** What separates a scheme from an authority; the authority is where user information can hide. */
   private val AuthorityMarker: String = "://"
@@ -112,15 +123,36 @@ object Redaction:
   private[core] def isSensitiveParameter(name: String): Boolean =
     SensitiveQueryParameters.contains(name.toLowerCase(Locale.ROOT))
 
-  private def renderPath(path: List[String]): String =
-    if path.isEmpty then "" else path.map(percentEncode).mkString("/", "/", "")
+  @tailrec
+  private def appendPath(builder: JStringBuilder, remaining: List[String]): Unit =
+    remaining match
+      case Nil             => ()
+      case segment :: rest =>
+        builder.append('/').discard
+        appendPercentEncoded(builder, segment)
+        appendPath(builder, rest)
 
-  private def renderQuery(query: List[(String, String)]): String =
-    if query.isEmpty then ""
-    else query.map((name, value) => s"${percentEncode(name)}=${renderValue(name, value)}").mkString("?", "&", "")
+  private def appendQuery(builder: JStringBuilder, query: List[(String, String)]): Unit =
+    @tailrec def loop(remaining: List[(String, String)]): Unit =
+      remaining match
+        case Nil                   => ()
+        case (name, value) :: rest =>
+          builder.append('&').discard
+          appendQueryEntry(builder, name, value)
+          loop(rest)
 
-  private def renderValue(name: String, value: String): String =
-    if isSensitiveParameter(name) then Mask else percentEncode(value)
+    query match
+      case Nil                   => ()
+      case (name, value) :: rest =>
+        builder.append('?').discard
+        appendQueryEntry(builder, name, value)
+        loop(rest)
+
+  private def appendQueryEntry(builder: JStringBuilder, name: String, value: String): Unit =
+    appendPercentEncoded(builder, name)
+    builder.append('=').discard
+    if isSensitiveParameter(name) then builder.append(Mask).discard
+    else appendPercentEncoded(builder, value)
 
   /** The uppercase hex alphabet, indexed by nibble. A `String` rather than an `Array[Char]` so that the lookup table
     * cannot be mutated by anything holding a reference to it.
@@ -129,21 +161,28 @@ object Redaction:
 
   /** Percent-encodes `value` per RFC 3986 into one buffer.
     *
-    * Every octet is appended to a single [[StringBuilder]] rather than turned into its own `String` first. The result
-    * is character-for-character what a per-octet `map(...).mkString` produces; only the allocation count differs, and
-    * this runs on every path segment and every query value of every attempt of every call.
+    * Every octet is appended to a single [[java.lang.StringBuilder]] rather than turned into its own `String` first.
+    * The result is character-for-character what a per-octet `map(...).mkString` produces; only the allocation count
+    * differs, and this runs on every path segment and every query value of every attempt of every call.
     */
   private[core] def percentEncode(value: String): String =
     if allUnreserved(value, 0) then value
     else
-      val octets                          = value.getBytes(StandardCharsets.UTF_8)
-      val encoded                         = StringBuilder(octets.length)
-      @tailrec def loop(index: Int): Unit =
-        if index < octets.length then
-          appendEncoded(encoded, octets(index))
-          loop(index + 1)
-      loop(0)
+      val encoded = JStringBuilder(value.length)
+      appendOctets(encoded, value)
       encoded.toString
+
+  private def appendPercentEncoded(target: JStringBuilder, value: String): Unit =
+    if allUnreserved(value, 0) then target.append(value).discard
+    else appendOctets(target, value)
+
+  private def appendOctets(target: JStringBuilder, value: String): Unit =
+    val octets                          = value.getBytes(StandardCharsets.UTF_8)
+    @tailrec def loop(index: Int): Unit =
+      if index < octets.length then
+        appendEncoded(target, octets(index))
+        loop(index + 1)
+    loop(0)
 
   @tailrec
   private def allUnreserved(value: String, index: Int): Boolean =
@@ -152,7 +191,7 @@ object Redaction:
     else false
 
   /** Appends one UTF-8 octet: literally when it is unreserved, otherwise as `%` and two uppercase hex digits. */
-  private def appendEncoded(target: StringBuilder, byte: Byte): Unit =
+  private def appendEncoded(target: JStringBuilder, byte: Byte): Unit =
     val octet = byte & 0xFF
     if isUnreserved(octet.toChar) then target.append(octet.toChar).discard
     else target.append('%').append(HexDigits(octet >> 4)).append(HexDigits(octet & 0x0F)).discard

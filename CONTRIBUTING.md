@@ -83,17 +83,16 @@ Two of its modes have honest caveats, and you should know them before you hit
 them:
 
 - **`--with-slow` gates duplication against a recorded baseline, not against
-  zero.** PMD CPD finds real duplication in this codebase — 323 groups at the
-  40-token threshold as of 2026-08-02, mostly the element-wise DTO conversion,
-  the page/limit query pair and path-segment validation that
-  [`docs/LEDGER.md`](docs/LEDGER.md) § "Helpers awaiting promotion" already
-  names and owns. `CPD_BASELINE_GROUPS` in `verify.sh` records that number.
-  The step **fails only when duplication rises**, tells you to bank the win
-  when it falls, and prints the count either way. The threshold itself
-  (`CPD_MIN_TOKENS`, 40) is untouched — raising that would hide the finding
-  rather than record it, and doing so needs an ADR. If your change increases
-  the count, deduplicate; if the increase genuinely buys something, raise the
-  baseline in the same commit and say why in the message.
+  zero.** PMD CPD finds duplication in this codebase — recorded at a baseline of
+  151 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
+  down from earlier baselines after promoting `ArrayElements`, `PagingQuery`, and
+  `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md)). The step
+  **fails only when duplication rises**, tells you to bank the win when it
+  falls, and prints the count either way. The threshold itself (`CPD_MIN_TOKENS`,
+  40) is untouched — raising that would hide the finding rather than record it,
+  and doing so needs an ADR. If your change increases the count, deduplicate; if
+  the increase genuinely buys something, raise the baseline in the same commit
+  and say why in the message.
 
 - **`--nightly` is expected to fail**, at the mutation step, until Stryker4s is
   declared in `build.mill`. `scripts/mutate.sh` refuses to exit 0 without a

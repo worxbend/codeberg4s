@@ -154,9 +154,9 @@ object CodebergClient:
 
   /** Builds a client that creates and owns its own HTTP backend.
     *
-    * The backend is a JDK-HTTP-client sttp backend configured with [[CodebergConfig.connectTimeout]], and [[close]]
-    * initiates orderly shutdown; physical termination follows outstanding request settlement. This is the right
-    * constructor unless the application already has an sttp backend it wants reused.
+    * The backend is a JDK-HTTP-client sttp backend configured with [[CodebergConfig.connectTimeout]], and
+    * [[CodebergClient.close]] initiates orderly shutdown; physical termination follows outstanding request settlement.
+    * This is the right constructor unless the application already has an sttp backend it wants reused.
     *
     * @param config
     *   the instance to talk to, the credentials, the retry policy and the timeouts

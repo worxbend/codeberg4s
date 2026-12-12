@@ -8,7 +8,7 @@ import com.worxbend.codeberg4s.pulls.ReviewRequest
   *
   * One renderer for two operations, because Forgejo declares the same schema for both and the difference is entirely in
   * the method. A `DELETE` carrying a JSON body is unusual but is what this endpoint requires; see
-  * [[com.worxbend.codeberg4s.pulls.PullRequestApi.removeReviewRequests]].
+  * [[com.worxbend.codeberg4s.pulls.PullRequestReviewApi.removeRequests]].
   *
   * '''Only a non-empty list contributes a key.''' `reviewers` holds account handles and `team_reviewers` holds team
   * names, and Forgejo will not look a value up in the other list — so an empty vector is emitted as no key rather than

@@ -13,9 +13,11 @@ import com.worxbend.codeberg4s.HttpMethod
   * [[com.worxbend.codeberg4s.CallContext]] or an error payload through `headers`. The rule is enforced and not merely
   * documented: every [[HttpPort]] must drop (as `SttpHttpPort` does) an `Authorization` or `Proxy-Authorization` entry
   * from this list before it applies the configured credential, so a request built with one still goes out authenticated
-  * as `Auth` says. `body` is not covered: it may hold credentials (Actions secret values, a migration's `auth_password`
-  * or `auth_token`, push-mirror passwords), and [[RequestBody]] cases print their payload, so the `toString` of a
-  * request with a body must never be logged.
+  * as `Auth` says. `body` is not redacted by the request builders because it is the payload itself — it may hold
+  * credentials (Actions secret values, a migration's `auth_password` or `auth_token`, push-mirror passwords) — though
+  * [[RequestBody]] cases override `toString` to report only lengths and media types rather than payload text or bytes.
+  * Even so, never log raw `body` contents (`RequestBody.Json.value`, `RequestBody.Text.value`, etc.) or unredacted
+  * payloads.
   *
   * @param operation
   *   the stable, greppable operation id, for example `"repos.get"`; it is copied into every failure

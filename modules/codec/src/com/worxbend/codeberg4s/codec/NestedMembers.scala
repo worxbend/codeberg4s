@@ -22,27 +22,49 @@ private[codeberg4s] object NestedMembers:
           case Right(_)      => loop(index + 1)
     loop(0)
 
+  private val isObject: JsonValue => Boolean =
+    case _: JsonValue.Obj => true
+    case _                => false
+
+  private val isObjectOrNull: JsonValue => Boolean =
+    case JsonValue.Null | JsonValue.Obj(_) => true
+    case _ => false
+
+  private val isString: JsonValue => Boolean =
+    case _: JsonValue.Str => true
+    case _                => false
+
   def objectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "an object")(_.objOpt.isDefined)
+    kindArray(fields, at, name, "an object")(isObject)
 
   /** For arrays where the server writes `null` for an entry that does not exist. */
   def nullableObjectArray(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    checkArray(fields, at, name): (value, path) =>
-      value match
-        case JsonValue.Null | JsonValue.Obj(_) => Right(())
-        case other => Left(DecodeFailure(path, s"expected an object or null but found ${other.kind}"))
+    kindArray(fields, at, name, "an object or null")(isObjectOrNull)
 
   def objects(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
-    checkArray(fields, at, name): (value, path) =>
-      value match
-        case JsonValue.Obj(entries) => child(JsonFields(entries), path)
-        case other                  => Left(DecodeFailure(path, s"expected an object but found ${other.kind}"))
+    val values = fields.values(name)
+    if values.isEmpty then Right(())
+    else
+      val path                                                   = at.field(name)
+      @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
+        if index >= values.size then Right(())
+        else
+          values(index) match
+            case obj: JsonValue.Obj =>
+              child(obj.cachedFields, path.index(index)) match
+                case Left(failure) => Left(failure)
+                case Right(_)      => loop(index + 1)
+            case other              =>
+              Left(DecodeFailure(path.index(index), s"expected an object but found ${other.kind}"))
+      loop(0)
 
   def nested(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
-    fields.nested(name).fold[Either[DecodeFailure, Unit]](Right(()))(child(_, at.field(name)))
+    fields.nested(name) match
+      case Some(nestedFields) => child(nestedFields, at.field(name))
+      case None               => Right(())
 
   def strings(fields: JsonFields, at: JsonPath, name: String): Either[DecodeFailure, Unit] =
-    kindArray(fields, at, name, "a string")(_.strOpt.isDefined)
+    kindArray(fields, at, name, "a string")(isString)
 
   /** The same kind rule applies to every actual member, but never to an absent or wrong-kind container. */
   private def kindArray(
@@ -51,22 +73,13 @@ private[codeberg4s] object NestedMembers:
       name: String,
       expected: String,
   )(accepts: JsonValue => Boolean): Either[DecodeFailure, Unit] =
-    checkArray(fields, at, name): (value, path) =>
-      if accepts(value) then Right(())
-      else Left(DecodeFailure(path, s"expected $expected but found ${value.kind}"))
-
-  /** Validation-only traversal: retain original positions without building a vector of discarded results. */
-  private def checkArray(fields: JsonFields, at: JsonPath, name: String)(
-      check: (JsonValue, JsonPath) => Either[DecodeFailure, Unit]
-  ): Either[DecodeFailure, Unit] =
     val values = fields.values(name)
     if values.isEmpty then Right(())
     else
-      val path                                                   = at.field(name)
       @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
         if index >= values.size then Right(())
         else
-          check(values(index), path.index(index)) match
-            case Left(failure) => Left(failure)
-            case Right(_)      => loop(index + 1)
+          val value = values(index)
+          if accepts(value) then loop(index + 1)
+          else Left(DecodeFailure(at.field(name).index(index), s"expected $expected but found ${value.kind}"))
       loop(0)

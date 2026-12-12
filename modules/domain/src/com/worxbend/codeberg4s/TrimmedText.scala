@@ -53,6 +53,12 @@ private[codeberg4s] object TrimmedText:
   def from(field: String, value: String): Either[ValidationError, String] =
     nonBlank(field, value).flatMap(rejectControl(field, _))
 
+  /** Trims `value` and accepts it only if it is not blank, carries no comma, and carries no control character. */
+  def commaFreeToken(field: String, value: String): Either[ValidationError, String] =
+    nonBlank(field, value).flatMap: trimmed =>
+      if trimmed.contains(',') then Left(ValidationError(field, "must not contain a comma"))
+      else rejectControl(field, trimmed)
+
   /** True if `value` carries a control character that trimming would not remove anyway.
     *
     * This runs '''before''' the trim, and it is the reason `PathSegment.from("owner", "U+0001 forgejo")` or

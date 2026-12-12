@@ -103,6 +103,7 @@ final class BoundedResponseBodySuite extends FunSuite:
       catch
         case error: LinkageError => Some(error)
     assert(caught.exists(_ eq primary), "synthetic fatal primary was lost")
+    assertEquals(primary.getSuppressed.toList, Nil)
     assertEquals(stream.closes.get(), 1)
 
   test("a close IOException after otherwise successful bytes is a legitimate failure"):
@@ -150,21 +151,48 @@ final class BoundedResponseBodySuite extends FunSuite:
       assertEquals(stream.closes.get(), 1)
 
   for (label, closing) <- List(
+                            "a nonfatal close IOException" -> (() => IOException("secondary close failure")),
+                            "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
+                            "a raw interrupted close" -> (() => InterruptedException("close")),
+                            "a boxed fatal close"     ->
+                              (() =>
+                                ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+                              ),
+                            "a secondary fatal close" -> (() => LinkageError("synthetic secondary fatal close")),
+                          )
+  do
+    test(s"a fatal primary read throwable wins unmutated over $label"):
+      val primary   = LinkageError("synthetic fatal primary read failure")
+      val secondary = closing()
+      val stream    = ClosingFailureStream(failingRead(primary), secondary)
+      assertEscapesUnmutated(stream, primary, secondary)
+
+  for (label, closing) <- List(
                             "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
                             "a raw interrupted close" -> (() => InterruptedException("close")),
                           )
   do
-    test(s"$label escapes carrying a fatal primary read throwable as suppressed"):
-      val primary   = LinkageError("synthetic fatal primary read failure")
+    test(s"a boxed fatal primary retains precedence unmutated over $label"):
+      val primary   = ExecutionException("boxed fatal primary", LinkageError("synthetic boxed primary failure"))
       val secondary = closing()
       val stream    = ClosingFailureStream(failingRead(primary), secondary)
-      assertEscapesWithSuppressed(stream, secondary, primary)
+      assertEscapesUnmutated(stream, primary, secondary)
 
-  test("a boxed fatal close escapes carrying an ordinary primary read throwable as suppressed"):
-    val primary   = IOException("ordinary primary read failure")
-    val secondary = ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
-    val stream    = ClosingFailureStream(failingRead(primary), secondary)
-    assertEscapesWithSuppressed(stream, secondary, primary)
+  for (label, closing) <- List(
+                            "a boxed fatal close"     ->
+                              (() =>
+                                ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
+                              ),
+                            "a raw fatal close"       -> (() => LinkageError("synthetic raw fatal close")),
+                            "a raw interrupted close" -> (() => InterruptedException("close")),
+                            "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
+                          )
+  do
+    test(s"$label escapes unmutated over an ordinary primary read throwable"):
+      val primary   = IOException("ordinary primary read failure")
+      val secondary = closing()
+      val stream    = ClosingFailureStream(failingRead(primary), secondary)
+      assertEscapesUnmutated(stream, secondary, primary)
 
   test("MaxArrayBytes is the JDK array growth limit, not Int.MaxValue"):
     assertEquals(BoundedResponseBody.MaxArrayBytes, Int.MaxValue.toLong - 8L)
@@ -186,15 +214,17 @@ final class BoundedResponseBodySuite extends FunSuite:
       assert(stream.consumed.get().toLong <= limit + 1L)
       assert(stream.closed.get())
 
-  private def assertEscapesWithSuppressed(stream: InputStream, secondary: Throwable, primary: Throwable): Unit =
+  private def assertEscapesUnmutated(stream: ClosingFailureStream, expected: Throwable, other: Throwable): Unit =
     val caught =
       try
         BoundedResponseBody.read(stream, 4L).discard
         None
       catch
         case error: Throwable => Some(error)
-    assert(caught.exists(_.eq(secondary)), s"close failure did not escape: $caught")
-    assert(secondary.getSuppressed.exists(_.eq(primary)), "primary read throwable was lost")
+    assert(caught.exists(_.eq(expected)), s"expected throwable did not escape: $caught")
+    assertEquals(expected.getSuppressed.toList, Nil)
+    assertEquals(other.getSuppressed.toList, Nil)
+    assertEquals(stream.closes.get(), 1)
 
   private final class ChunkedStream(delegate: InputStream, chunk: Int) extends FilterInputStream(delegate):
 

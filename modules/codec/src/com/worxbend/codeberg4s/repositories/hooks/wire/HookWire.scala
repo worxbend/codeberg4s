@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonFields}
+import com.worxbend.codeberg4s.codec.{Json, JsonFields, JsonValue}
 import com.worxbend.codeberg4s.repositories.hooks.HookEvent
+
+import scala.annotation.tailrec
+import scala.collection.immutable.TreeMap
 
 /** The readings this group's DTOs share, written once because getting any of them wrong twice would be silent.
   *
@@ -40,8 +43,20 @@ private[hooks] object HookWire:
     * Answers an empty map when the key is absent, `null`, or not an object.
     */
   def textMap(fields: JsonFields, name: String): Map[String, String] =
-    fields
-      .value(name)
-      .flatMap(_.objOpt)
-      .fold(Map.empty): entries =>
-        entries.iterator.map((key, value) => key -> value.strOpt.getOrElse(Json.render(value))).toMap
+    fields.nested(name) match
+      case None         => Map.empty
+      case Some(nested) =>
+        val entries = nested.entries
+        if entries.isEmpty then Map.empty
+        else
+          val builder                                     = TreeMap.newBuilder[String, String]
+          @tailrec def loop(at: Int): Map[String, String] =
+            if at >= entries.size then builder.result()
+            else
+              val (key, value) = entries(at)
+              val rendered     = value match
+                case JsonValue.Str(text) => text
+                case other               => Json.render(other)
+              builder.addOne(key -> rendered)
+              loop(at + 1)
+          loop(0)

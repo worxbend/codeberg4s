@@ -1,9 +1,16 @@
 package com.worxbend.codeberg4s.client
 
+import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.core.{CodebergRequest, TransportFailure}
 import com.worxbend.codeberg4s.syntax.discard
+import com.worxbend.codeberg4s.transport.SttpHttpPort
+import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod}
+
+import sttp.client4.testing.BackendStub
 
 import munit.FunSuite
 
+import scala.collection.mutable
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
@@ -431,6 +438,62 @@ final class FutureTimerSuite extends FunSuite:
       try timer.close()
       finally scheduler.dispose()
 
+  test("canceling an armed sleep removes its pending promise and scheduled task immediately"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    try
+      val armed = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+      assertEquals(FutureTimerSuite.pendingCount(timer), 1)
+      assertEquals(scheduler.executor.getQueue.size(), 1)
+
+      armed.cancel()
+      armed.cancel()
+
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertEquals(scheduler.executor.getQueue.size(), 0)
+      assert(scheduler.onlyTask.isCancelled, "canceling an armed sleep did not cancel the underlying scheduled task")
+      assertCancelled(armed.effect, "canceling an armed sleep did not fail its sleep future")
+
+      timer.close()
+      assertEquals(scheduler.shutdownDrainSize, Some(0))
+      assertEquals(scheduler.originExecutions, 0)
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
+  test("canceling a non-positive armed sleep is a harmless no-op"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    try
+      val armed = timer.sleepCancelable(Duration.Zero)
+      armed.cancel()
+      assertEquals(armed.effect.value, Some(Success(())))
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertEquals(scheduler.scheduledArguments, Nil)
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
+  test("a settled SttpHttpPort send removes its armed read-timeout sleeper from FutureTimer immediately"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    val baseUri   = BaseUri.from("https://forge.example/api/v1").fold(err => fail(err.toString), identity)
+    val config = CodebergConfig(Auth.Anonymous).copy(baseUri = baseUri, readTimeout = FutureTimerSuite.UnreachableDelay)
+    val backend = BackendStub.asynchronousFuture.whenAnyRequest.thenRespondAdjust("{}")
+    val port    = SttpHttpPort(backend, config, timer)
+    val request = CodebergRequest("timer.cancel", HttpMethod.Get, List("version"), Nil, Nil, None)
+    try
+      val result: Either[TransportFailure, ?] =
+        Await.result(port.send(request, "https://forge.example/api/v1/version", 1024L), FutureTimerSuite.CompletionBound)
+      assert(result.isRight, s"expected successful response, got $result")
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertEquals(scheduler.executor.getQueue.size(), 0)
+      assert(scheduler.onlyTask.isCancelled, "settled send did not cancel the armed read-timeout task")
+      assertEquals(scheduler.originExecutions, 0)
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
   private def assertCancelled(effect: Future[Unit], clue: String): Unit =
     val outcome = Try(Await.result(effect, FutureTimerSuite.CompletionBound))
     outcome match
@@ -444,6 +507,13 @@ final class FutureTimerSuite extends FunSuite:
       case other => fail(s"expected a rejected failed Future rather than a throw or pending sleep, got $other")
 
 object FutureTimerSuite:
+
+  /** Reads `FutureTimer.pending.size` for deterministic regression assertions without waiting for GC. */
+  private def pendingCount(timer: FutureTimer): Int =
+    val field = classOf[FutureTimer].getDeclaredField("pending")
+    field.setAccessible(true)
+    val set   = field.get(timer).asInstanceOf[mutable.HashSet[Promise[Unit]]]
+    set.synchronized(set.size)
 
   /** Coordination waits are outside MUnit assertions, including when called by a worker. */
   private def awaitGate(gate: CountDownLatch, clue: String): Unit =

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.organizations.TeamPermission
-import com.worxbend.codeberg4s.pulls.MergeStyle
+import com.worxbend.codeberg4s.pulls.{MergeStyle, ReviewState}
 import com.worxbend.codeberg4s.repositories.access.CollaboratorPermission
 import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusState
 import com.worxbend.codeberg4s.repositories.gitdata.GitObjectKind
@@ -64,3 +64,16 @@ final class WireVocabularySuite extends FunSuite:
     val parse = (raw: String) => WireVocabulary.parseBy(MergeStyle.values, raw)(_.wireValue)
     assertEquals(parse("  Rebase-MERGE "), Some(MergeStyle.RebaseMerge))
     assertEquals(parse("fast-forward"), None)
+
+  test("parseBy normalizes uppercase member spellings and rejects non-ASCII lookalikes"):
+    val parse = (raw: String) => WireVocabulary.parseBy(ReviewState.values, raw)(_.wireValue)
+    assertEquals(parse("  approved "), Some(ReviewState.Approved))
+    assertEquals(parse("REQUEST_CHANGES"), Some(ReviewState.RequestChanges))
+    assertEquals(parse("PEND\u0131NG"), None)
+
+  test("openParser normalizes member spellings, folds ASCII case, and preserves trimmed unknown values"):
+    val parse = WireVocabulary.openParser(Vector("Issue", "PullRequest"))(identity)(word => s"other:$word")
+    assertEquals(parse("  ISSUE "), "Issue")
+    assertEquals(parse("pullrequest"), "PullRequest")
+    assertEquals(parse("  Custom_Type "), "other:Custom_Type")
+    assertEquals(parse("iss\u0075\u212A"), "other:iss\u0075\u212A")

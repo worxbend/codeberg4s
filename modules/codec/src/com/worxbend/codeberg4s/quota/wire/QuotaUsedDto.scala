@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.quota.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.quota.{AttachmentContainer, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
 
@@ -19,10 +19,10 @@ import com.worxbend.codeberg4s.quota.{AttachmentContainer, QuotaUsedArtifact, Qu
   * a whole page of a diagnostic listing over one entry the instance described poorly, which is the wrong trade for a
   * report a caller is reading to find out why they are over quota.
   *
-  * That is also why these models have no `toDomainAt`: a path exists to say where a conversion failed, and none of
-  * these can. The array conversions go through [[com.worxbend.codeberg4s.codec.ArrayElements.convert]] but discard the
-  * element path it supplies, because the conversions are total today; a field that becomes required needs a
-  * `toDomainAt(at)` that uses that element path.
+  * That is also why these models' conversions are total: a path exists to say where a conversion failed, and none of
+  * these can fail today. They extend [[com.worxbend.codeberg4s.codec.WireModel]] with a total `toDomainAt(at)` so list
+  * decoders can share [[com.worxbend.codeberg4s.codec.WireModel.all]] while preserving binary compatibility on
+  * `toDomain` and `toDomainAll`.
   *
   * ==`size` is bytes and `type` is a keyword==
   *
@@ -30,10 +30,11 @@ import com.worxbend.codeberg4s.quota.{AttachmentContainer, QuotaUsedArtifact, Qu
   * `packageType` in Scala, because `type` is a keyword; the wire spelling stays `type` and is written exactly once, in
   * [[QuotaUsedPackageDto.fromFields]].
   */
-final case class QuotaUsedArtifactDto(name: Option[String], size: Option[Long], htmlUrl: Option[String]):
+final case class QuotaUsedArtifactDto(name: Option[String], size: Option[Long], htmlUrl: Option[String])
+    extends WireModel[QuotaUsedArtifact]:
 
-  /** Converts to the domain. Cannot fail; see the class note. */
-  def toDomain: Either[DecodeFailure, QuotaUsedArtifact] =
+  /** Converts to the domain, reporting failure paths relative to `at`. Cannot fail; see the class note. */
+  def toDomainAt(at: JsonPath): Either[DecodeFailure, QuotaUsedArtifact] =
     Right(QuotaUsedArtifact(name = name, sizeBytes = size, htmlUrl = htmlUrl))
 
 object QuotaUsedArtifactDto:
@@ -53,7 +54,7 @@ object QuotaUsedArtifactDto:
       base: JsonPath,
       dtos: Vector[QuotaUsedArtifactDto],
   ): Either[DecodeFailure, Vector[QuotaUsedArtifact]] =
-    ArrayElements.convert(base, dtos)((dto, _) => dto.toDomain)
+    WireModel.all(base, dtos)
 
 /** Forgejo's `QuotaUsedAttachment` model — one attachment counting towards a quota.
   *
@@ -71,10 +72,10 @@ final case class QuotaUsedAttachmentDto(
     apiUrl: Option[String],
     containedInApiUrl: Option[String],
     containedInHtmlUrl: Option[String],
-):
+) extends WireModel[QuotaUsedAttachment]:
 
-  /** Converts to the domain. Cannot fail; see [[QuotaUsedArtifactDto]]. */
-  def toDomain: Either[DecodeFailure, QuotaUsedAttachment] =
+  /** Converts to the domain, reporting failure paths relative to `at`. Cannot fail; see [[QuotaUsedArtifactDto]]. */
+  def toDomainAt(at: JsonPath): Either[DecodeFailure, QuotaUsedAttachment] =
     Right(
       QuotaUsedAttachment(
         name        = name,
@@ -116,7 +117,7 @@ object QuotaUsedAttachmentDto:
       base: JsonPath,
       dtos: Vector[QuotaUsedAttachmentDto],
   ): Either[DecodeFailure, Vector[QuotaUsedAttachment]] =
-    ArrayElements.convert(base, dtos)((dto, _) => dto.toDomain)
+    WireModel.all(base, dtos)
 
 /** Forgejo's `QuotaUsedPackage` model — one package version counting towards a quota.
   *
@@ -129,10 +130,10 @@ final case class QuotaUsedPackageDto(
     packageType: Option[String],
     size: Option[Long],
     htmlUrl: Option[String],
-):
+) extends WireModel[QuotaUsedPackage]:
 
-  /** Converts to the domain. Cannot fail; see [[QuotaUsedArtifactDto]]. */
-  def toDomain: Either[DecodeFailure, QuotaUsedPackage] =
+  /** Converts to the domain, reporting failure paths relative to `at`. Cannot fail; see [[QuotaUsedArtifactDto]]. */
+  def toDomainAt(at: JsonPath): Either[DecodeFailure, QuotaUsedPackage] =
     Right(
       QuotaUsedPackage(
         name        = name,
@@ -164,4 +165,4 @@ object QuotaUsedPackageDto:
       base: JsonPath,
       dtos: Vector[QuotaUsedPackageDto],
   ): Either[DecodeFailure, Vector[QuotaUsedPackage]] =
-    ArrayElements.convert(base, dtos)((dto, _) => dto.toDomain)
+    WireModel.all(base, dtos)
