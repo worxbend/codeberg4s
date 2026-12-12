@@ -88,12 +88,7 @@ object TeamDto:
 
   /** The `units_map` object as unit name to raw level, dropping any entry whose value is not a string. */
   private def rawLevels(fields: JsonFields): Map[String, String] =
-    fields
-      .value(TeamOptionDto.UnitsMapKey)
-      .flatMap(_.objOpt)
-      .fold(Map.empty[String, String])(entries =>
-        entries.toMap.flatMap((unit, level) => level.strOpt.map(text => (unit, text)))
-      )
+    fields.stringMap(TeamOptionDto.UnitsMapKey)
 
   /** The raw levels with each value parsed, dropping any level [[TeamPermission.parse]] does not recognise. */
   private def parsedLevels(raw: Map[String, String]): Map[String, TeamPermission] =

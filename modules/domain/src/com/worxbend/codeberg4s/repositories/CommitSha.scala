@@ -1,8 +1,6 @@
 package com.worxbend.codeberg4s.repositories
 
-import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
-
-import java.util.Locale
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError, WireVocabulary}
 
 /** A Git object identifier — a commit, a tree or a blob hash.
   *
@@ -24,8 +22,6 @@ object CommitSha:
   /** The length of a full SHA-256 object id, and therefore the longest value accepted here. */
   val MaxLength: Int = 64
 
-  private val HexDigits: String = "0123456789abcdefABCDEF"
-
   /** Parses an object id.
     *
     * Trims surrounding whitespace and normalises to lowercase, so two spellings of the same commit compare equal.
@@ -37,14 +33,19 @@ object CommitSha:
     *   the normalised id, or a [[ValidationError]] on the `"commitSha"` field
     */
   def from(value: String): Either[ValidationError, CommitSha] =
-    TrimmedText.rejectHardControl("commitSha", value).flatMap { raw =>
-      val trimmed = raw.trim
-      if trimmed.length < MinLength || trimmed.length > MaxLength then
-        Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
-      else if !trimmed.forall(HexDigits.contains) then
-        Left(ValidationError("commitSha", "must be hexadecimal"))
-      else Right(trimmed.toLowerCase(Locale.ROOT))
-    }
+    TrimmedText
+      .rejectHardControl("commitSha", value)
+      .flatMap: raw =>
+        val trimmed = raw.trim
+        if trimmed.length < MinLength || trimmed.length > MaxLength then
+          Left(ValidationError("commitSha", s"must be between $MinLength and $MaxLength characters"))
+        else if !trimmed.forall(isHexDigit) then Left(ValidationError("commitSha", "must be hexadecimal"))
+        else Right(WireVocabulary.asciiLowerCase(trimmed))
+
+  private def isHexDigit(char: Char): Boolean =
+    (char >= '0' && char <= '9') ||
+    (char >= 'a' && char <= 'f') ||
+    (char >= 'A' && char <= 'F')
 
   extension (sha: CommitSha)
 

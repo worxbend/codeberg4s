@@ -269,7 +269,7 @@ final class ApiPipeline[F[_]](
       observe(telemetry.onRequest(contextOf(plan, None, 0L))).flatMap: _ =>
         http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
           timer.nowMillis.flatMap: finished =>
-            settle(plan, finished - started, sent)
+            settle(plan, math.max(0L, finished - started), sent)
 
   private def settle[A](
       plan: ApiPipeline.Plan[A],
@@ -338,8 +338,8 @@ final class ApiPipeline[F[_]](
       else
         val renderedPath = failure.path.render
         val safePath     =
-          if diagnostics.text(renderedPath).contentEquals(renderedPath) &&
-            renderedPath.length <= CodebergError.MaxSnippetLength
+          if renderedPath.length <= CodebergError.MaxSnippetLength &&
+            diagnostics.text(renderedPath).contentEquals(renderedPath)
           then failure.path
           else JsonPath.Root
         CodebergError.DecodingFailed(
@@ -360,7 +360,7 @@ final class ApiPipeline[F[_]](
     * recognise it. The failure carries [[com.worxbend.codeberg4s.ApiErrorBody.Empty]]; the status is never masked.
     */
   private def parsedErrorBody(body: ResponseBody): ApiErrorBody =
-    if body.isBlank || body.size > ApiPipeline.MaxErrorBodyBytes then ApiErrorBody.Empty
+    if body.size > ApiPipeline.MaxErrorBodyBytes || body.isBlank then ApiErrorBody.Empty
     else
       val parsed = Try(errorBody(body.text)).getOrElse(ApiErrorBody.Empty)
       ApiErrorBody(

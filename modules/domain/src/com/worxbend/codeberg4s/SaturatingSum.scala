@@ -10,4 +10,6 @@ private[codeberg4s] object SaturatingSum:
     values.iterator.foldLeft(0L)(add)
 
   private def add(acc: Long, n: Long): Long =
-    if n > 0L && acc > Long.MaxValue - n then Long.MaxValue else acc + n
+    if n > 0L && acc > Long.MaxValue - n then Long.MaxValue
+    else if n < 0L && acc < Long.MinValue - n then Long.MinValue
+    else acc + n

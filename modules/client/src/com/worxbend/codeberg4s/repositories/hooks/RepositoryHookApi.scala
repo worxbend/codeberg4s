@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -331,29 +330,19 @@ object RepositoryHookApi:
       exec.attempt(rail.deleteGitHook(owner, name, hook))
 
   private def listRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListOperation, hooksPath(owner, name), PagingQuery.window(params))
+    WebhookScopeRequests.list(ListOperation, hooksPath(owner, name), params)
 
   private def getRequest(owner: Owner, name: RepoName, id: HookId): CodebergRequest =
-    read(GetOperation, hookPath(owner, name, id), Nil)
+    WebhookScopeRequests.get(GetOperation, hooksPath(owner, name), id)
 
   private def createRequest(owner: Owner, name: RepoName, command: CreateHook): CodebergRequest =
-    write(
-      CreateOperation,
-      HttpMethod.Post,
-      hooksPath(owner, name),
-      HookOptionDto.renderCreate(command),
-    )
+    WebhookScopeRequests.create(CreateOperation, hooksPath(owner, name), command)
 
   private def editRequest(owner: Owner, name: RepoName, id: HookId, command: EditHook): CodebergRequest =
-    write(
-      EditOperation,
-      HttpMethod.Patch,
-      hookPath(owner, name, id),
-      HookOptionDto.renderEdit(command),
-    )
+    WebhookScopeRequests.edit(EditOperation, hooksPath(owner, name), id, command)
 
   private def deleteRequest(owner: Owner, name: RepoName, id: HookId): CodebergRequest =
-    remove(DeleteOperation, hookPath(owner, name, id))
+    WebhookScopeRequests.delete(DeleteOperation, hooksPath(owner, name), id)
 
   private def testRequest(owner: Owner, name: RepoName, id: HookId, ref: Option[String]): CodebergRequest =
     bodiless(TestOperation, HttpMethod.Post, hookPath(owner, name, id) :+ "tests", HookQueries.hookTest(ref))

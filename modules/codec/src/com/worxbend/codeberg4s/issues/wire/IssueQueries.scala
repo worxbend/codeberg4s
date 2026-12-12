@@ -36,17 +36,17 @@ private[codeberg4s] object IssueQueries:
     */
   def issues(query: IssueQuery): List[(String, String)] =
     List(
-      query.state.map(filter      => "state" -> filter.wireValue),
+      query.state.map(filter      => StateKey -> filter.wireValue),
       commaJoined(LabelsKey, query.labels.map(_.value)),
-      query.text.map(keywords     => "q" -> keywords),
-      query.kind.map(which        => "type" -> which.wireValue),
+      query.text.map(keywords     => QueryKey -> keywords),
+      query.kind.map(which        => TypeKey -> which.wireValue),
       commaJoined(MilestonesKey, query.milestones.map(_.value)),
       TimeWindowQuery.since(query.since),
       TimeWindowQuery.before(query.before),
       query.createdBy.map(login   => "created_by" -> login),
       query.assignedBy.map(login  => "assigned_by" -> login),
       query.mentionedBy.map(login => "mentioned_by" -> login),
-      query.sort.map(order        => "sort" -> order.wireValue),
+      query.sort.map(order        => SortKey -> order.wireValue),
     ).flatten
 
   /** The `state` filter of `GET /repos/{owner}/{repo}/milestones`.
@@ -56,7 +56,7 @@ private[codeberg4s] object IssueQueries:
     * than by omission.
     */
   def milestones(state: StateFilter): List[(String, String)] =
-    List("state" -> state.wireValue)
+    List(StateKey -> state.wireValue)
 
   /** The filters of `GET /repos/issues/search`, in the order the spec declares them.
     *
@@ -69,12 +69,12 @@ private[codeberg4s] object IssueQueries:
     */
   def search(query: IssueSearchQuery): List[(String, String)] =
     List(
-      query.state.map(filter      => "state" -> filter.wireValue),
+      query.state.map(filter      => StateKey -> filter.wireValue),
       commaJoined(LabelsKey, query.labels.map(_.value)),
       commaJoined(MilestonesKey, query.milestones.map(_.value)),
-      query.text.map(keywords     => "q" -> keywords),
+      query.text.map(keywords     => QueryKey -> keywords),
       query.priorityRepoId.map(id => "priority_repo_id" -> id.toString),
-      query.kind.map(which        => "type" -> which.wireValue),
+      query.kind.map(which        => TypeKey -> which.wireValue),
       TimeWindowQuery.since(query.since),
       TimeWindowQuery.before(query.before),
       Option.when(query.assigned)("assigned"                -> "true"),
@@ -84,7 +84,7 @@ private[codeberg4s] object IssueQueries:
       Option.when(query.reviewed)("reviewed"                -> "true"),
       query.owner.map(handle => "owner" -> handle.value),
       query.team.map(name    => "team" -> name),
-      query.sort.map(order   => "sort" -> order.wireValue),
+      query.sort.map(order   => SortKey -> order.wireValue),
     ).flatten
 
   /** The `since` and `before` window of the repository comment listing and of the issue timeline.
@@ -116,6 +116,18 @@ private[codeberg4s] object IssueQueries:
       upload.storedName.map(stored => "name" -> stored),
       upload.updatedAt.map(moment  => "updated_at" -> Timestamps.render(moment)),
     ).flatten
+
+  /** The wire key of the issue or milestone state filter. */
+  private val StateKey: String = "state"
+
+  /** The wire key of the free-text search filter. */
+  private val QueryKey: String = "q"
+
+  /** The wire key of the issue/pull-request kind filter. */
+  private val TypeKey: String = "type"
+
+  /** The wire key of the sort ordering filter. */
+  private val SortKey: String = "sort"
 
   /** The wire key of the comma-joined label filter. */
   private val LabelsKey: String = "labels"

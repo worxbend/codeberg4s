@@ -1,10 +1,10 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
+import com.worxbend.codeberg4s.codec.TimeWindowQuery
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
 import com.worxbend.codeberg4s.repositories.gitdata.wire.GitDataQueries
 
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /** The query strings this group's endpoints send.
   *
@@ -37,10 +37,8 @@ private[codeberg4s] object AdminQueries:
     * on the caller's behalf, and the answer would silently differ by one day either side of midnight.
     */
   def activities(date: Option[LocalDate]): List[(String, String)] =
-    date.toList.map(day => "date" -> AdminQueries.DayFormat.format(day))
+    TimeWindowQuery.date(date).toList
 
   /** The `q` parameter of the topic search, which the spec marks required. */
   def topicSearch(keyword: String): List[(String, String)] =
     List("q" -> keyword)
-
-  private val DayFormat: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

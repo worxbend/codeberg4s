@@ -284,6 +284,12 @@ final class JsonSuite extends FunSuite:
     assertEquals(JsonValue.Decimal(BigDecimal("2.9")).longOpt, Some(2L))
     assertEquals(JsonValue.Bool(true).longOpt, None)
 
+  test("a Decimal with a huge positive or negative exponent does not allocate an unbounded BigInteger"):
+    assertEquals(JsonValue.Decimal(BigDecimal("1e1000000000")).longOpt, None)
+    assertEquals(JsonValue.Decimal(BigDecimal("-1e1000000000")).longOpt, None)
+    assertEquals(JsonValue.Decimal(BigDecimal("1e-1000000000")).longOpt, Some(0L))
+    assertEquals(Json.decode[Long]("1e6178").isLeft, true)
+
   test("a whole number past the Long range is refused as a Long rather than wrapped"):
     // BigDecimal.toLong keeps the low 64 bits, so without the check one past
     // Long.MaxValue read as Long.MinValue and 1e30 as whatever its low bits

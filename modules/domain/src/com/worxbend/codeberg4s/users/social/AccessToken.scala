@@ -201,7 +201,7 @@ final case class CreateAccessToken private (
     * preserved, because a rendered body that changes between two identical calls is a body no test can assert on.
     */
   def granting(granted: TokenScope*): CreateAccessToken =
-    copy(scopes = (scopes ++ granted.toVector).distinctBy(_.wireValue))
+    copy(scopes = (scopes ++ granted).distinctBy(_.wireValue))
 
   /** The same request, confined to `repositories` in addition to whatever it was already confined to.
     *
@@ -209,7 +209,7 @@ final case class CreateAccessToken private (
     * back to unconfined except by building the request again.
     */
   def limitedTo(confined: RepoSlug*): CreateAccessToken =
-    copy(repositories = (repositories ++ confined.toVector).distinct)
+    copy(repositories = (repositories ++ confined).distinct)
 
 object CreateAccessToken:
 

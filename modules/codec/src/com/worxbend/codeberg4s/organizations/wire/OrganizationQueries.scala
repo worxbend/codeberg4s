@@ -1,13 +1,12 @@
 package com.worxbend.codeberg4s.organizations.wire
 
-import com.worxbend.codeberg4s.codec.PagingQuery
+import com.worxbend.codeberg4s.codec.{PagingQuery, TimeWindowQuery}
 import com.worxbend.codeberg4s.organizations.OrganizationLabelQuery
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.quota.QuotaSubject
 import com.worxbend.codeberg4s.users.account.wire.AccountQueries
 
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /** The query strings this group's endpoints send.
   *
@@ -21,11 +20,6 @@ import java.time.format.DateTimeFormatter
   * `sort` lets Forgejo order labels its own way, and `sort=` is a value the endpoint's `enum` does not contain.
   */
 private[codeberg4s] object OrganizationQueries:
-
-  /** The date format Forgejo's activity feeds take — the spec declares the parameter `type: string, format: date`,
-    * which is ISO-8601's `yyyy-MM-dd` and nothing else.
-    */
-  private val ActivityDate: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
   /** The parameters of `GET /orgs/{org}/labels`: an optional ordering, then the window.
     *
@@ -43,7 +37,7 @@ private[codeberg4s] object OrganizationQueries:
     * needs a range asks for one day at a time.
     */
   def activities(date: Option[LocalDate], params: PageParams): List[(String, String)] =
-    date.toList.map(day => "date" -> day.format(ActivityDate)) ++ PagingQuery.window(params)
+    TimeWindowQuery.date(date).toList ++ PagingQuery.window(params)
 
   /** The parameters of `GET /orgs/{org}/teams/search`: the optional text, the optional description flag, the window.
     *

@@ -333,6 +333,18 @@ final class RetryEngineSuite extends FunSuite:
 
     assertEquals(timer.sleeps, Vector(250.millis, 500.millis))
 
+  test("negative baseDelay or maxDelay clamps to zero without overflowing into Long.MinValue"):
+    val timer  = FakeTimer(0L)
+    val policy = RetryPolicy.Default.copy(maxAttempts = 100, baseDelay = -1.millis, jitter = Jitter.None)
+
+    engine(policy, timer, JitterSource.Deterministic)
+      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+        Right(AttemptOutcome[String](Left(apiFailure(503)), None))
+      )
+      .discard
+
+    assert(timer.sleeps.forall(_ == 0.millis))
+
   private def engine(policy: RetryPolicy, timer: FakeTimer, jitter: JitterSource): RetryEngine[Exec.Result] =
     new RetryEngine[Exec.Result](policy, timer)(using Exec.eitherExec)(using jitter)
 

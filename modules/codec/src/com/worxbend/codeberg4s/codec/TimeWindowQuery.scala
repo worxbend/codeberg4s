@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
-import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.{Instant, LocalDate}
 
 /** How an optional `since`/`before` time window is written into a query string.
   *
@@ -20,6 +21,11 @@ private[codeberg4s] object TimeWindowQuery:
   /** The wire key of the upper bound of a time window. */
   val BeforeKey: String = "before"
 
+  /** The wire key selecting a single calendar day on activity feeds. */
+  val DateKey: String = "date"
+
+  private val IsoDate: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+
   /** The `since` parameter, when the caller set a lower bound. */
   def since(moment: Option[Instant]): Option[(String, String)] =
     moment.map(instant => SinceKey -> Timestamps.render(instant))
@@ -27,3 +33,7 @@ private[codeberg4s] object TimeWindowQuery:
   /** The `before` parameter, when the caller set an upper bound. */
   def before(moment: Option[Instant]): Option[(String, String)] =
     moment.map(instant => BeforeKey -> Timestamps.render(instant))
+
+  /** The `date` parameter (`yyyy-MM-dd`), when the caller selected a calendar day. */
+  def date(day: Option[LocalDate]): Option[(String, String)] =
+    day.map(value => DateKey -> IsoDate.format(value))

@@ -75,16 +75,22 @@ def attrInt(root: Elem, name: String): Int =
 def measure(selector: String): Either[String, Measured] =
   ScoverageReports
     .load(selector)
-    .map: root =>
-      val leaf            = ScoverageReports.leafOf(selector)
-      Measured(
-        module            = leaf,
-        statementCount    = attrInt(root, "statement-count"),
-        statementsInvoked = attrInt(root, "statements-invoked"),
-        statementRate     = attrDouble(root, "statement-rate"),
-        branchRate        = attrDouble(root, "branch-rate"),
-        floor             = FloorByModule.getOrElse(leaf, DefaultFloor),
-      )
+    .flatMap: root =>
+      val statementCount = attrInt(root, "statement-count")
+      if statementCount <= 0 then
+        Left(s"${ScoverageReports.reportPath(selector)} has statement-count=0 — no statements were instrumented")
+      else
+        val leaf = ScoverageReports.leafOf(selector)
+        Right(
+          Measured(
+            module            = leaf,
+            statementCount    = statementCount,
+            statementsInvoked = attrInt(root, "statements-invoked"),
+            statementRate     = attrDouble(root, "statement-rate"),
+            branchRate        = attrDouble(root, "branch-rate"),
+            floor             = FloorByModule.getOrElse(leaf, DefaultFloor),
+          )
+        )
 
 def pct(value: Double): String = f"$value%6.2f%%"
 

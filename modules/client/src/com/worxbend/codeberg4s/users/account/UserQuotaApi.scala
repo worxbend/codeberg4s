@@ -1,19 +1,17 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.quota.{
   QuotaDecoders,
   QuotaInfo,
+  QuotaScopeRequests,
   QuotaSubject,
   QuotaUsedArtifact,
   QuotaUsedAttachment,
   QuotaUsedPackage
 }
-import com.worxbend.codeberg4s.users.account.wire.AccountQueries
 
 import scala.concurrent.Future
 
@@ -185,20 +183,20 @@ object UserQuotaApi:
     def packages(params: PageParams): Future[Either[CodebergError, Page[QuotaUsedPackage]]] =
       exec.attempt(rail.packages(params))
 
-  private def getRequest: CodebergRequest =
-    read(GetOperation, quotaPath, Nil)
+  private val quotaPath: List[String] =
+    AccountRequests.path("quota")
+
+  private val getRequest: CodebergRequest =
+    QuotaScopeRequests.get(GetOperation, quotaPath)
 
   private def checkRequest(subject: QuotaSubject): CodebergRequest =
-    read(CheckOperation, quotaPath :+ "check", AccountQueries.quotaCheck(subject))
+    QuotaScopeRequests.check(CheckOperation, quotaPath, subject)
 
   private def artifactsRequest(params: PageParams): CodebergRequest =
-    read(ArtifactsOperation, quotaPath :+ "artifacts", PagingQuery.window(params))
+    QuotaScopeRequests.artifacts(ArtifactsOperation, quotaPath, params)
 
   private def attachmentsRequest(params: PageParams): CodebergRequest =
-    read(AttachmentsOperation, quotaPath :+ "attachments", PagingQuery.window(params))
+    QuotaScopeRequests.attachments(AttachmentsOperation, quotaPath, params)
 
   private def packagesRequest(params: PageParams): CodebergRequest =
-    read(PackagesOperation, quotaPath :+ "packages", PagingQuery.window(params))
-
-  private def quotaPath: List[String] =
-    AccountRequests.path("quota")
+    QuotaScopeRequests.packages(PackagesOperation, quotaPath, params)

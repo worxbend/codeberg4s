@@ -304,9 +304,11 @@ announce "Format check (scalafmt)"
 # NOTE: .scalafmt.conf sets project.git = true, so scalafmt only sees files Git
 # tracks. A newly written, unstaged file is silently skipped here and then
 # reformatted later, producing a noisy diff. Warn rather than pass quietly.
-if git status --porcelain | grep -q '^??.*\.\(scala\|mill\|sc\)$'; then
+git_status=$(git status --porcelain)
+untracked=$(grep '^??.*\.\(scala\|mill\|sc\)$' <<<"$git_status" || true)
+if [[ -n "$untracked" ]]; then
   printf '\033[33m  warning: untracked Scala sources are invisible to scalafmt — git add them first:\033[0m\n'
-  git status --porcelain | grep '^??.*\.\(scala\|mill\|sc\)$' | sed 's/^/    /'
+  sed 's/^/    /' <<<"$untracked"
 fi
 "$MILL" mill.scalalib.scalafmt/checkFormatAll || fail "formatting (run: $MILL mill.scalalib.scalafmt/)"
 

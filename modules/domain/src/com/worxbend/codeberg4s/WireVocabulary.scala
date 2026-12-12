@@ -63,4 +63,5 @@ object WireVocabulary:
     * wire word, and it does not depend on any locale.
     */
   private[codeberg4s] def asciiLowerCase(value: String): String =
-    value.map(c => if c >= 'A' && c <= 'Z' then (c + ('a' - 'A')).toChar else c)
+    if !value.exists(c => c >= 'A' && c <= 'Z') then value
+    else value.map(c => if c >= 'A' && c <= 'Z' then (c + ('a' - 'A')).toChar else c)

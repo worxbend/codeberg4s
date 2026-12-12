@@ -21,7 +21,7 @@ import java.time.Instant
   * @param slug
   *   the validated `owner/name` pair, safe to interpolate into a request path
   * @param fullName
-  *   Forgejo's own `owner/name` rendering, which preserves the display casing the slug normalises
+  *   Forgejo's own `owner/name` rendering, falling back to `slug.value` when `full_name` is absent
   * @param owner
   *   the account the repository belongs to; an organisation is a user here, see [[com.worxbend.codeberg4s.users.User]]
   * @param sizeKb

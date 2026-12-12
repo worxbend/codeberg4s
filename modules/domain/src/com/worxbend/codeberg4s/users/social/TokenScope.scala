@@ -131,7 +131,7 @@ object TokenScope:
     val trimmed = value.trim
     val lower   = WireVocabulary.asciiLowerCase(trimmed)
 
-    if lower.equals(AllValue) then All
+    if lower.contentEquals(AllValue) then All
     else if lower.startsWith(ReadPrefix) then
       TokenCategory.fromWire(lower.drop(ReadPrefix.length)).map(Read.apply).getOrElse(Other(trimmed))
     else if lower.startsWith(WritePrefix) then

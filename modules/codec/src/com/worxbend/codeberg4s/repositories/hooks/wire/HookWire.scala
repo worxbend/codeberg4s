@@ -29,9 +29,7 @@ private[hooks] object HookWire:
     * Answers an empty map when the key is absent, `null`, or not an object; see [[JsonFields]].
     */
   def stringMap(fields: JsonFields, name: String): Map[String, String] =
-    fields
-      .nested(name)
-      .fold(Map.empty)(nested => nested.toMap.flatMap((key, value) => value.strOpt.map(text => key -> text)))
+    fields.stringMap(name)
 
   /** The object at `name` read as a map of text, keeping values of any JSON kind.
     *
@@ -43,6 +41,7 @@ private[hooks] object HookWire:
     */
   def textMap(fields: JsonFields, name: String): Map[String, String] =
     fields
-      .nested(name)
-      .fold(Map.empty): nested =>
-        nested.toMap.map((key, value) => key -> value.strOpt.getOrElse(Json.render(value)))
+      .value(name)
+      .flatMap(_.objOpt)
+      .fold(Map.empty): entries =>
+        entries.iterator.map((key, value) => key -> value.strOpt.getOrElse(Json.render(value))).toMap

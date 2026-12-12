@@ -104,3 +104,9 @@ final class LinkHeaderSuite extends FunSuite:
 
   test("a fragment is not mistaken for part of the last parameter value"):
     assertEquals(LinkHeader.queryParameter("https://x/api?page=4#top", "page"), Some("4"))
+
+  test("a question mark inside a fragment is not mistaken for a query string"):
+    assertEquals(LinkHeader.queryParameter("https://x/api#sec?page=2", "page"), None)
+
+  test("a stray closing angle bracket before the target does not corrupt parameter parsing"):
+    assertEquals(LinkHeader.parse("><https://x/api?page=2>; rel=\"next\""), Map("next" -> "https://x/api?page=2"))

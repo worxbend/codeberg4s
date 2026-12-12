@@ -89,7 +89,7 @@ private[codeberg4s] object VerifyGpgKeyOptionDto:
   val KeyIdKey: String = "key_id"
 
   /** The wire key the signature is sent under. Shared with [[CreateGpgKeyOptionDto]]. */
-  val ArmoredSignatureKey: String = "armored_signature"
+  val ArmoredSignatureKey: String = CreateGpgKeyOptionDto.ArmoredSignatureKey
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: VerifyGpgKey): String =

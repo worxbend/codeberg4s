@@ -213,10 +213,11 @@ fi
 
 # A classpath that resolves but contains no compiled library is the failure mode
 # that would otherwise show up as a hundred confusing mdoc errors.
-if ! printf '%s' "$classpath" | tr ':' '\n' | grep -qE '(codeberg4s|/classes)$'; then
+classpath_entries=$(printf '%s\n' "$classpath" | tr ':' '\n')
+if ! grep -qE '(codeberg4s|/classes)$' <<<"$classpath_entries"; then
   die "the resolved classpath contains no compiled codeberg4s module — refusing to compile snippets against nothing"
 fi
-note "$(printf '%s' "$classpath" | tr ':' '\n' | wc -l) classpath entries"
+note "$(wc -l <<<"$classpath_entries") classpath entries"
 
 # --------------------------------------------------------------------------
 announce "Stage the input tree"
@@ -314,7 +315,7 @@ section_index() {
       printf 'The pages in this section, in order:\n\n'
       for file in "${pages[@]}"; do
         local heading
-        heading=$(grep -m1 -E '^# ' "$file" | sed -E 's/^# +//')
+        heading=$({ grep -m1 -E '^# ' "$file" || [[ $? -eq 1 ]]; } | sed -E 's/^# +//')
         [[ -n "$heading" ]] || heading=$(basename "$file" .md)
         printf -- '- [%s](%s)\n' "$heading" "$(basename "$file")"
       done
@@ -603,7 +604,7 @@ mkdir -p "$HTML_OUT"
 [[ -f "$LAIKA_DRIVER" ]] || die "site/build/laika.scala is missing"
 need scala-cli
 
-version=$(grep -oE 'val +version +=  *"[^"]+"' "$ROOT/build.mill" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+version=$({ grep -m1 -oE 'val +version +=  *"[^"]+"' "$ROOT/build.mill" || [[ $? -eq 1 ]]; } | sed -E 's/.*"([^"]+)".*/\1/')
 [[ -n "$version" ]] || version="unreleased"
 
 laika_args=(--in "$MDOC_OUT" --out "$HTML_OUT" --version "$version")

@@ -87,7 +87,7 @@ object WebhookDto:
       id           = fields.number("id"),
       hookType     = fields.text(HookOptionDto.TypeKey),
       config       = HookConfig.from(HookWire.stringMap(fields, HookOptionDto.ConfigKey)).entries,
-      contentType  = fields.text("content_type"),
+      contentType  = fields.text(HookConfig.ContentTypeKey),
       events       = fields.texts(HookOptionDto.EventsKey),
       url          = fields.text("url"),
       branchFilter = fields.text(HookOptionDto.BranchFilterKey),

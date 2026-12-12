@@ -5,8 +5,8 @@ import com.worxbend.codeberg4s.{PathSegment, ValidationError}
 /** The `basehead` path parameter of `GET /repos/{owner}/{repo}/compare/{basehead}` — two refs joined by `...`.
   *
   * Forgejo spells a comparison as one path parameter, `base...head`, and matches it with a wildcard because either half
-  * may itself contain `/`. `main...renovate/deps` is three URI segments (`main...renovate`, `deps`) and not one, which
-  * is why this is an opaque type over the joined string with a [[segments]] accessor rather than a pair of refs the
+  * may itself contain `/`. `main...renovate/deps` is two URI segments (`main...renovate`, `deps`) and not one, which is
+  * why this is an opaque type over the joined string with a [[segments]] accessor rather than a pair of refs the
   * request builder would have to re-join. See [[RefName]] for the same argument in more detail.
   *
   * The separator is `...`, three dots, which is Git's symmetric-difference spelling and the only one this endpoint

@@ -96,7 +96,9 @@ if [[ ! -x "$PMD_DIR/bin/pmd" ]]; then
   fi
   echo "  fetching PMD $PMD_V into $TOOL_DIR (once) ..."
   mkdir -p "$TOOL_DIR"
-  zip="$TOOL_DIR/pmd-dist-$PMD_V-bin.zip"
+  stage_dir=$(mktemp -d "$TOOL_DIR/.pmd-install.XXXXXX")
+  trap 'rm -rf "$stage_dir"' EXIT
+  zip="$stage_dir/pmd-dist-$PMD_V-bin.zip"
   if ! curl -fsSL -o "$zip" "$PMD_URL"; then
     echo "cpd.sh: could not download PMD $PMD_V from $PMD_URL" >&2
     echo "         (offline? install PMD yourself and re-run with PMD_HOME=/path/to/pmd-bin-$PMD_V)" >&2
@@ -109,11 +111,12 @@ if [[ ! -x "$PMD_DIR/bin/pmd" ]]; then
     echo "cpd.sh: checksum mismatch for $zip" >&2
     echo "         expected $PMD_SHA256" >&2
     echo "         actual   $actual" >&2
-    rm -f "$zip"
     exit 2
   fi
-  unzip -q -o "$zip" -d "$TOOL_DIR"
-  rm -f "$zip"
+  unzip -q -o "$zip" -d "$stage_dir"
+  mv "$stage_dir/pmd-bin-$PMD_V" "$PMD_DIR"
+  rm -rf "$stage_dir"
+  trap - EXIT
 fi
 
 # Confirm the Scala module is present in this PMD build rather than discovering
@@ -130,12 +133,12 @@ fi
 
 present=()
 for dir in "${SOURCE_DIRS[@]}"; do
-  [[ -d "$dir" ]] && present+=("$dir")
+  if [[ ! -d "$dir" ]]; then
+    echo "cpd.sh: configured source directory $dir does not exist" >&2
+    exit 2
+  fi
+  present+=("$dir")
 done
-if [[ ${#present[@]} -eq 0 ]]; then
-  echo "cpd.sh: none of the configured source directories exist" >&2
-  exit 2
-fi
 
 joined=$(IFS=,; echo "${present[*]}")
 

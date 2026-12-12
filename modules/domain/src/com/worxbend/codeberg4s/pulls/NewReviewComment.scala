@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.pulls
 
-import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
+import com.worxbend.codeberg4s.{PositiveId, TrimmedText, ValidationError}
 
 /** One inline remark to write, as `CreatePullReviewComment` expects it.
   *
@@ -138,4 +138,4 @@ object NewReviewComment:
     TrimmedText.nonBlankBody("body", body)
 
   private def validLine(line: Long): Either[ValidationError, Long] =
-    if line < 1L then Left(ValidationError("line", "must be at least 1")) else Right(line)
+    PositiveId.from("line", line)

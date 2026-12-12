@@ -1,12 +1,16 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
+import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.hooks.wire.HookOptionDto
-import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookDecoders}
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
+import com.worxbend.codeberg4s.repositories.hooks.{
+  CreateHook,
+  EditHook,
+  HookId,
+  Webhook,
+  WebhookDecoders,
+  WebhookScopeRequests
+}
 
 import scala.concurrent.Future
 
@@ -238,22 +242,19 @@ object OrganizationHookApi:
       exec.attempt(rail.delete(org, id))
 
   private def listRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(ListOperation, hooksPath(org), PagingQuery.window(params))
+    WebhookScopeRequests.list(ListOperation, hooksPath(org), params)
 
   private def getRequest(org: OrgName, id: HookId): CodebergRequest =
-    read(GetOperation, hookPath(org, id), Nil)
+    WebhookScopeRequests.get(GetOperation, hooksPath(org), id)
 
   private def createRequest(org: OrgName, command: CreateHook): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, hooksPath(org), HookOptionDto.renderCreate(command))
+    WebhookScopeRequests.create(CreateOperation, hooksPath(org), command)
 
   private def editRequest(org: OrgName, id: HookId, command: EditHook): CodebergRequest =
-    write(EditOperation, HttpMethod.Patch, hookPath(org, id), HookOptionDto.renderEdit(command))
+    WebhookScopeRequests.edit(EditOperation, hooksPath(org), id, command)
 
   private def deleteRequest(org: OrgName, id: HookId): CodebergRequest =
-    remove(DeleteOperation, hookPath(org, id))
+    WebhookScopeRequests.delete(DeleteOperation, hooksPath(org), id)
 
   private def hooksPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ HooksSegment
-
-  private def hookPath(org: OrgName, id: HookId): List[String] =
-    hooksPath(org) :+ id.value.toString

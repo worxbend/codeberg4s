@@ -70,28 +70,29 @@ object SharingABackend:
     val backend: Backend[Future] =
       SttpHttpPort.defaultBackend(ConnectTimeout, executionContext)
 
-    // Two clients, one pool. They differ in configuration, not in transport.
-    val codeberg: CodebergClient         = CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous), backend)
-    val mirrored: Option[CodebergClient] = selfHosted().map: uri =>
-      CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous).copy(baseUri = uri), backend)
-
     try
-      ExampleConsole.heading("codeberg.org, through the shared backend")
-      ExampleConsole.line(s"  version ${Await.result(codeberg.version.get(), AwaitLimit).raw}")
+      // Two clients, one pool. They differ in configuration, not in transport.
+      val codeberg: CodebergClient = CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous), backend)
+      try
+        val mirrored: Option[CodebergClient] = selfHosted().map: uri =>
+          CodebergClient.usingBackend(CodebergConfig(Auth.Anonymous).copy(baseUri = uri), backend)
+        try
+          ExampleConsole.heading("codeberg.org, through the shared backend")
+          ExampleConsole.line(s"  version ${Await.result(codeberg.version.get(), AwaitLimit).raw}")
 
-      mirrored match
-        case None         =>
-          ExampleConsole.line("")
-          ExampleConsole.line(s"  set $BaseUriVariable to point a second client at a self-hosted instance")
-        case Some(client) =>
-          ExampleConsole.heading("the self-hosted instance, through the same backend")
-          ExampleConsole.line(s"  version ${Await.result(client.version.get(), AwaitLimit).raw}")
+          mirrored match
+            case None         =>
+              ExampleConsole.line("")
+              ExampleConsole.line(s"  set $BaseUriVariable to point a second client at a self-hosted instance")
+            case Some(client) =>
+              ExampleConsole.heading("the self-hosted instance, through the same backend")
+              ExampleConsole.line(s"  version ${Await.result(client.version.get(), AwaitLimit).raw}")
+        finally mirrored.foreach(client => client.close())
+      finally
+        // Clients first: each releases its own scheduler thread and, because
+        // neither of them owns the backend, leaves the pool running.
+        codeberg.close()
     finally
-      // Clients first: each releases its own scheduler thread and, because
-      // neither of them owns the backend, leaves the pool running.
-      codeberg.close()
-      mirrored.foreach(client => client.close())
-
       // Then the thing this program owns. Closing a backend returns a Future
       // because sttp models it as an effect; the shutdown it starts does not
       // block, nothing here observes the Future, and `discard` says so at the

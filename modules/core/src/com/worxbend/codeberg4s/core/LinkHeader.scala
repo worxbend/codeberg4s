@@ -73,18 +73,20 @@ object LinkHeader:
     * without the parameter, yields `None` rather than an error.
     */
   def queryParameter(target: String, name: String): Option[String] =
-    val start = target.indexOf('?')
+    val withoutFragment = stripFragment(target)
+    val start           = withoutFragment.indexOf('?')
     if start < 0 then None
     else
-      queryOf(target.substring(start + 1))
+      withoutFragment
+        .substring(start + 1)
         .split('&')
         .toList
         .flatMap(part => pairOf(part).toList)
         .collectFirst { case (key, value) if key.equalsIgnoreCase(name) => value }
 
-  private def queryOf(afterQuestionMark: String): String =
-    val fragment = afterQuestionMark.indexOf('#')
-    if fragment < 0 then afterQuestionMark else afterQuestionMark.take(fragment)
+  private def stripFragment(uri: String): String =
+    val fragment = uri.indexOf('#')
+    if fragment < 0 then uri else uri.take(fragment)
 
   private def pairOf(part: String): Option[(String, String)] =
     val separator = part.indexOf('=')
@@ -140,18 +142,21 @@ object LinkHeader:
   private def entriesOf(element: String): List[(String, String)] =
     val found =
       for
-        target <- targetOf(element)
-        rels   <- relsOf(element)
+        (target, paramsRaw) <- targetAndParamsOf(element)
+        rels                <- relsOf(paramsRaw)
       yield rels.map(rel => (rel, target))
     found.getOrElse(Nil)
 
-  private def targetOf(element: String): Option[String] =
+  private def targetAndParamsOf(element: String): Option[(String, String)] =
     val start = element.indexOf('<')
     val end   = if start < 0 then -1 else element.indexOf('>', start + 1)
-    if start < 0 || end < 0 then None else Some(element.substring(start + 1, end).trim).filter(_.nonEmpty)
+    if start < 0 || end < 0 then None
+    else
+      val target = element.substring(start + 1, end).trim
+      Option.when(target.nonEmpty)((target, element.substring(end + 1)))
 
-  private def relsOf(element: String): Option[List[String]] =
-    parametersOf(element)
+  private def relsOf(paramsRaw: String): Option[List[String]] =
+    parametersOf(paramsRaw)
       // equalsIgnoreCase rather than ==, because RFC 5988 parameter names are
       // case-insensitive and .scalafix.conf bans universal equality.
       .collectFirst { case (name, value) if name.equalsIgnoreCase(RelParameter) => unquote(value) }
@@ -159,10 +164,8 @@ object LinkHeader:
       .filter(_.nonEmpty)
 
   /** The `name=value` parameters after the target, split on the semicolons that stand outside quoted values. */
-  private def parametersOf(element: String): List[(String, String)] =
-    val end = element.indexOf('>')
-    if end < 0 then Nil
-    else outsideQuotes(element.substring(end + 1), ';').flatMap(part => pairOf(part).toList)
+  private def parametersOf(paramsRaw: String): List[(String, String)] =
+    outsideQuotes(paramsRaw, ';').flatMap(part => pairOf(part).toList)
 
   private def unquote(value: String): String =
     if value.length >= 2 && value.startsWith("\"") && value.endsWith("\"") then value.substring(1, value.length - 1)

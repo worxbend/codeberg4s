@@ -187,7 +187,7 @@ object RetryEngine:
     */
   @tailrec
   private def doubled(value: Long, times: Int, cap: Long): Long =
-    if times <= 0 || value >= cap then math.min(value, cap)
-    else if value.equals(0L) then 0L
+    if value <= 0L || cap <= 0L then 0L
+    else if times <= 0 || value >= cap then math.min(value, cap)
     else if value > cap / 2L then cap
     else doubled(value * 2, times - 1, cap)

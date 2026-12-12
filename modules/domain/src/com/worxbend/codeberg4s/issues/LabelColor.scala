@@ -1,8 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
-
-import java.util.Locale
+import com.worxbend.codeberg4s.{TrimmedText, ValidationError, WireVocabulary}
 
 /** The background colour of a [[Label]], as a hexadecimal RGB triplet.
   *
@@ -33,13 +31,14 @@ object LabelColor:
     *   the normalised colour, or a [[ValidationError]] on the `"labelColor"` field
     */
   def from(value: String): Either[ValidationError, LabelColor] =
-    TrimmedText.rejectHardControl("labelColor", value).flatMap { raw =>
-      val trimmed = raw.trim
-      val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
-      if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
-        Right(digits.toLowerCase(Locale.ROOT))
-      else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
-    }
+    TrimmedText
+      .rejectHardControl("labelColor", value)
+      .flatMap: raw =>
+        val trimmed = raw.trim
+        val digits  = if trimmed.startsWith("#") then trimmed.substring(1) else trimmed
+        if isTripletLength(digits.length) && digits.forall(isHexadecimalDigit) then
+          Right(WireVocabulary.asciiLowerCase(digits))
+        else Left(ValidationError("labelColor", "must be three or six hexadecimal digits, optionally prefixed with '#'"))
 
   /** Whether `length` is one of the two digit counts Forgejo takes: three-digit shorthand or a six-digit triplet. */
   private def isTripletLength(length: Int): Boolean =

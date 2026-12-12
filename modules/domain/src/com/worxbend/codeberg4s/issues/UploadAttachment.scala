@@ -125,7 +125,7 @@ object UploadAttachment:
   def of(fileName: String, content: Array[Byte]): Either[ValidationError, UploadAttachment] =
     MultipartFileName
       .from(fileName)
-      .map { trimmed =>
+      .map: trimmed =>
         UploadAttachment(
           fileName   = trimmed,
           content    = content,
@@ -133,4 +133,3 @@ object UploadAttachment:
           storedName = None,
           updatedAt  = None,
         )
-      }

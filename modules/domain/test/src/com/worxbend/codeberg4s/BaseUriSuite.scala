@@ -67,6 +67,15 @@ final class BaseUriSuite extends FunSuite:
   test("the Codeberg constant points at the public api root"):
     assertEquals(BaseUri.Codeberg.value, "https://codeberg.org/api/v1")
 
+  test("carriesUserInfo detects credentials even when the scheme is uppercase"):
+    assert(BaseUri.carriesUserInfo("HTTPS://user:secret@forge.example/hook"))
+    assert(BaseUri.carriesUserInfo("HTTP://user:secret@forge.example/hook"))
+    assert(!BaseUri.carriesUserInfo("HTTPS://forge.example/@me"))
+
+  test("SaturatingSum saturates negative underflow at Long.MinValue"):
+    assertEquals(SaturatingSum.of(Seq(Long.MinValue, -1L)), Long.MinValue)
+    assertEquals(SaturatingSum.of(Seq(Long.MaxValue, 1L)), Long.MaxValue)
+
   private val ControlMessage: String = "must not contain a control character"
   private val HostMessage: String    = "must have a host after the scheme"
 

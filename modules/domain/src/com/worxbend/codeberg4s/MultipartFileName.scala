@@ -11,8 +11,7 @@ package com.worxbend.codeberg4s
   */
 private[codeberg4s] object MultipartFileName:
 
-  private val Field: String     = "fileName"
-  private val Forbidden: String = "\"\r\n"
+  private val Field: String = "fileName"
 
   /** Rejects a non-padding control character anywhere in the raw `value`, then trims and rejects a blank result, a
     * quotation mark, a carriage return or a newline, and any remaining control character, in that order. `/` is
@@ -24,8 +23,12 @@ private[codeberg4s] object MultipartFileName:
   def from(value: String): Either[ValidationError, String] =
     TrimmedText
       .nonBlank(Field, value)
-      .flatMap { trimmed =>
-        if trimmed.exists(Forbidden.contains) then
+      .flatMap: trimmed =>
+        if trimmed.exists(isForbidden) then
           Left(ValidationError(Field, "must not contain a quotation mark or a line break"))
         else TrimmedText.rejectControl(Field, trimmed)
-      }
+
+  private def isForbidden(char: Char): Boolean =
+    char match
+      case '"' | '\r' | '\n' => true
+      case _ => false

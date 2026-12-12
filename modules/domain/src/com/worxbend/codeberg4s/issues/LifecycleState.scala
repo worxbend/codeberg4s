@@ -1,9 +1,8 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.{ValidationError, WireVocabulary}
 
 import java.time.Instant
-import java.util.Locale
 
 /** Where an [[Issue]] or a [[Milestone]] is in its open/closed lifecycle, with the closing instant attached to the
   * state that has one.
@@ -58,7 +57,7 @@ object LifecycleState:
     *   the state, or a [[ValidationError]] on the `"state"` field when `state` is neither spelling
     */
   def from(state: String, closedAt: Option[Instant]): Either[ValidationError, LifecycleState] =
-    state.trim.toLowerCase(Locale.ROOT) match
+    WireVocabulary.asciiLowerCase(state.trim) match
       case OpenWire   => Right(Open)
       case ClosedWire => Right(Closed(closedAt))
       case other      => Left(ValidationError("state", s"must be '$OpenWire' or '$ClosedWire', not '$other'"))

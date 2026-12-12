@@ -20,80 +20,98 @@ private[codec] final class FieldIndex private (
   def usesFallback: Boolean = ordered.nonEmpty
 
   def lookup(entries: Vector[(String, JsonValue)], name: String): Int =
-    locate(entries, name, FieldIndex.IgnoreVisit)
+    if usesFallback then binary(entries, name, 0, ordered.length - 1)
+    else probe(entries, name, FieldIndex.slotFor(name, slots.length), 0)
 
   /** Counts real slot visits / string comparisons for deterministic tests, with no process-global counters. */
   def measuredLookup(entries: Vector[(String, JsonValue)], name: String): FieldIndex.Lookup =
-    val visits   = Array(0)
-    val position = locate(entries, name, () => visits(0) += 1)
-    FieldIndex.Lookup(position, if usesFallback then 0 else visits(0), if usesFallback then visits(0) else 0)
-
-  private def locate(entries: Vector[(String, JsonValue)], name: String, visit: () => Unit): Int =
-    if usesFallback then binary(entries, name, 0, ordered.length - 1, visit)
-    else probe(entries, name, FieldIndex.slotFor(name, slots.length), 0, visit)
+    if usesFallback then measuredBinary(entries, name, 0, ordered.length - 1, 0)
+    else measuredProbe(entries, name, FieldIndex.slotFor(name, slots.length), 0)
 
   @tailrec private def probe(
       entries: Vector[(String, JsonValue)],
       name: String,
       slot: Int,
       visited: Int,
-      visit: () => Unit,
   ): Int =
     if visited >= FieldIndex.MaxProbes then -1
     else
-      visit()
       val taken = slots(slot) - 1
       if taken < 0 then -1
       else if entries(taken)._1.contentEquals(name) then taken
-      else probe(entries, name, (slot + 1) & (slots.length - 1), visited + 1, visit)
+      else probe(entries, name, (slot + 1) & (slots.length - 1), visited + 1)
+
+  @tailrec private def measuredProbe(
+      entries: Vector[(String, JsonValue)],
+      name: String,
+      slot: Int,
+      visited: Int,
+  ): FieldIndex.Lookup =
+    if visited >= FieldIndex.MaxProbes then FieldIndex.Lookup(-1, visited, 0)
+    else
+      val nextVisited = visited + 1
+      val taken       = slots(slot) - 1
+      if taken < 0 then FieldIndex.Lookup(-1, nextVisited, 0)
+      else if entries(taken)._1.contentEquals(name) then FieldIndex.Lookup(taken, nextVisited, 0)
+      else measuredProbe(entries, name, (slot + 1) & (slots.length - 1), nextVisited)
 
   @tailrec private def binary(
       entries: Vector[(String, JsonValue)],
       name: String,
       low: Int,
       high: Int,
-      visit: () => Unit,
   ): Int =
     if low > high then -1
     else
       val middle     = low + (high - low) / 2
-      visit()
       val comparison = entries(ordered(middle))._1.compareTo(name)
-      if comparison < 0 then binary(entries, name, middle + 1, high, visit)
-      else if comparison > 0 then binary(entries, name, low, middle - 1, visit)
+      if comparison < 0 then binary(entries, name, middle + 1, high)
+      else if comparison > 0 then binary(entries, name, low, middle - 1)
       else ordered(middle)
 
+  @tailrec private def measuredBinary(
+      entries: Vector[(String, JsonValue)],
+      name: String,
+      low: Int,
+      high: Int,
+      visited: Int,
+  ): FieldIndex.Lookup =
+    if low > high then FieldIndex.Lookup(-1, 0, visited)
+    else
+      val middle      = low + (high - low) / 2
+      val nextVisited = visited + 1
+      val comparison  = entries(ordered(middle))._1.compareTo(name)
+      if comparison < 0 then measuredBinary(entries, name, middle + 1, high, nextVisited)
+      else if comparison > 0 then measuredBinary(entries, name, low, middle - 1, nextVisited)
+      else FieldIndex.Lookup(ordered(middle), 0, nextVisited)
+
 private[codec] object FieldIndex:
-  val MaxProbes: Int                  = 32
-  private val IgnoreVisit: () => Unit = () => ()
+  val MaxProbes: Int = 32
 
   final case class Lookup(position: Int, linearProbes: Int, orderedComparisons: Int)
 
   def build(entries: Vector[(String, JsonValue)]): FieldIndex =
-    val slots  = new Array[Int](JsonValue.indexSize(math.max(1, entries.size)))
-    val probes = Array(0L)
+    val slots = new Array[Int](JsonValue.indexSize(math.max(1, entries.size)))
 
-    @tailrec def place(position: Int, slot: Int, visited: Int): Int =
-      if visited >= MaxProbes then -1
+    @tailrec def step(position: Int, slot: Int, visited: Int, duplicate: Int, probes: Long): FieldIndex =
+      if position >= entries.size then new FieldIndex(slots, Array.emptyIntArray, duplicate, probes, 0L)
+      else if visited >= MaxProbes then comparisonIndex(entries, probes)
       else
-        probes(0) += 1
-        val taken = slots(slot) - 1
+        val nextProbes = probes + 1L
+        val taken      = slots(slot) - 1
+        val nextPos    = position + 1
         if taken < 0 then
-          slots(slot) = position + 1
-          position
-        else if entries(taken)._1.contentEquals(entries(position)._1) then taken
-        else place(position, (slot + 1) & (slots.length - 1), visited + 1)
+          slots(slot) = nextPos
+          val nextSlot = if nextPos < entries.size then slotFor(entries(nextPos)._1, slots.length) else 0
+          step(nextPos, nextSlot, 0, duplicate, nextProbes)
+        else if entries(taken)._1.contentEquals(entries(position)._1) then
+          val repeated = if duplicate < 0 then position else duplicate
+          val nextSlot = if nextPos < entries.size then slotFor(entries(nextPos)._1, slots.length) else 0
+          step(nextPos, nextSlot, 0, repeated, nextProbes)
+        else step(position, (slot + 1) & (slots.length - 1), visited + 1, duplicate, nextProbes)
 
-    @tailrec def buildFrom(position: Int, duplicate: Int): FieldIndex =
-      if position >= entries.size then new FieldIndex(slots, Array.emptyIntArray, duplicate, probes(0), 0L)
-      else
-        val first = place(position, slotFor(entries(position)._1, slots.length), 0)
-        if first < 0 then comparisonIndex(entries, probes(0))
-        else
-          val repeated = if duplicate < 0 && first < position then position else duplicate
-          buildFrom(position + 1, repeated)
-
-    buildFrom(0, -1)
+    if entries.isEmpty then new FieldIndex(slots, Array.emptyIntArray, -1, 0L, 0L)
+    else step(0, slotFor(entries(0)._1, slots.length), 0, -1, 0L)
 
   private def comparisonIndex(entries: Vector[(String, JsonValue)], probes: Long): FieldIndex =
     val comparisons                = Array(0L)

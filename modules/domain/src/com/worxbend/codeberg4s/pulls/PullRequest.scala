@@ -67,7 +67,8 @@ import java.time.Instant
   * @param changedFileCount
   *   how many files the pull request touches; the [[com.worxbend.codeberg4s.pulls.ChangedFile]] listing is the detail
   * @param diffUrl
-  *   the browser URL of the unified diff — a `.diff` document, not JSON, and not fetched by this library
+  *   the browser URL of the unified diff — a `.diff` document, not JSON; use [[DiffRequest]] and [[DiffFormat]] to
+  *   fetch a diff or patch through the client
   * @param patchUrl
   *   the browser URL of the mailbox-format patch series
   * @param dueDate

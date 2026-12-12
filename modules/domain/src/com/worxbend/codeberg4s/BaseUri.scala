@@ -13,10 +13,9 @@ object BaseUri:
   /** The public Codeberg deployment, used when [[CodebergConfig.apply]] is given only an [[auth.Auth]]. */
   val Codeberg: BaseUri = "https://codeberg.org/api/v1"
 
-  private val HttpPrefix: String      = "http://"
-  private val HttpsPrefix: String     = "https://"
-  private val TrailingSlashes: String = "/+$"
-  private val NoHostMessage: String   = "must have a host after the scheme"
+  private val HttpPrefix: String    = "http://"
+  private val HttpsPrefix: String   = "https://"
+  private val NoHostMessage: String = "must have a host after the scheme"
 
   /** Parses a base URI.
     *
@@ -37,16 +36,21 @@ object BaseUri:
     TrimmedText.from("baseUri", value).flatMap: trimmed =>
       schemeOf(trimmed) match
         case None         => Left(invalid("must start with http:// or https://"))
-        case Some(scheme) =>
-          val normalised = trimmed.replaceAll(TrailingSlashes, "")
-          if normalised.length <= scheme.length then Left(invalid(NoHostMessage))
-          else
-            val authority = authorityOf(normalised, scheme)
-            if authority.contains('@') then Left(invalid("must not carry user information before the host"))
-            else if normalised.contains('?') then Left(invalid("must not carry a query string"))
-            else if normalised.contains('#') then Left(invalid("must not carry a fragment"))
-            else if authority.isEmpty || authority.startsWith(":") then Left(invalid(NoHostMessage))
-            else Right(normalised)
+        case Some(scheme) => validateAfterScheme(trimmed, scheme)
+
+  private def validateAfterScheme(trimmed: String, scheme: String): Either[ValidationError, BaseUri] =
+    val normalised = stripTrailingSlashes(trimmed)
+    if normalised.length <= scheme.length then Left(invalid(NoHostMessage))
+    else
+      val authority = authorityOf(normalised, scheme)
+      if authority.contains('@') then Left(invalid("must not carry user information before the host"))
+      else if normalised.contains('?') then Left(invalid("must not carry a query string"))
+      else if normalised.contains('#') then Left(invalid("must not carry a fragment"))
+      else if authority.isEmpty || authority.startsWith(":") then Left(invalid(NoHostMessage))
+      else Right(normalised)
+
+  private def stripTrailingSlashes(value: String): String =
+    value.substring(0, value.lastIndexWhere(c => !c.equals('/')) + 1)
 
   private def schemeOf(value: String): Option[String] =
     if value.startsWith(HttpsPrefix) then Some(HttpsPrefix)
@@ -60,7 +64,7 @@ object BaseUri:
     */
   private[codeberg4s] def carriesUserInfo(value: String): Boolean =
     val trimmed = value.trim
-    schemeOf(trimmed) match
+    schemeOf(WireVocabulary.asciiLowerCase(trimmed.take(HttpsPrefix.length))) match
       case Some(scheme) => authorityOf(trimmed, scheme).contains('@')
       case None         => false
 

@@ -1,12 +1,16 @@
 package com.worxbend.codeberg4s.users.account
 
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
+import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.hooks.wire.HookOptionDto
-import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookDecoders}
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
+import com.worxbend.codeberg4s.repositories.hooks.{
+  CreateHook,
+  EditHook,
+  HookId,
+  Webhook,
+  WebhookDecoders,
+  WebhookScopeRequests
+}
 
 import scala.concurrent.Future
 
@@ -194,23 +198,20 @@ object UserHookApi:
     def delete(id: HookId): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.delete(id))
 
-  private def listRequest(params: PageParams): CodebergRequest =
-    read(ListOperation, hooksPath, PagingQuery.window(params))
-
-  private def getRequest(id: HookId): CodebergRequest =
-    read(GetOperation, hookPath(id), Nil)
-
-  private def createRequest(command: CreateHook): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, hooksPath, HookOptionDto.renderCreate(command))
-
-  private def editRequest(id: HookId, command: EditHook): CodebergRequest =
-    write(EditOperation, HttpMethod.Patch, hookPath(id), HookOptionDto.renderEdit(command))
-
-  private def deleteRequest(id: HookId): CodebergRequest =
-    remove(DeleteOperation, hookPath(id))
-
-  private def hooksPath: List[String] =
+  private val hooksPath: List[String] =
     AccountRequests.path("hooks")
 
-  private def hookPath(id: HookId): List[String] =
-    hooksPath :+ id.value.toString
+  private def listRequest(params: PageParams): CodebergRequest =
+    WebhookScopeRequests.list(ListOperation, hooksPath, params)
+
+  private def getRequest(id: HookId): CodebergRequest =
+    WebhookScopeRequests.get(GetOperation, hooksPath, id)
+
+  private def createRequest(command: CreateHook): CodebergRequest =
+    WebhookScopeRequests.create(CreateOperation, hooksPath, command)
+
+  private def editRequest(id: HookId, command: EditHook): CodebergRequest =
+    WebhookScopeRequests.edit(EditOperation, hooksPath, id, command)
+
+  private def deleteRequest(id: HookId): CodebergRequest =
+    WebhookScopeRequests.delete(DeleteOperation, hooksPath, id)

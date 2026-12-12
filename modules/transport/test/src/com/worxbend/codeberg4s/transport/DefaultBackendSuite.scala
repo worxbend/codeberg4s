@@ -54,14 +54,15 @@ final class DefaultBackendSuite extends FunSuite:
   test("the client is built the way sttp's redirect wrapper needs it"):
     withExecutor: executor =>
       val client = SttpHttpPort.defaultHttpClient(DefaultBackendSuite.ConnectTimeout, executor)
-
-      // sttp wraps every HttpClientFutureBackend in FollowRedirectsBackend,
-      // which applies the redirect policy itself. A JDK client that followed
-      // redirects as well would apply it twice, which is why sttp's own
-      // defaultClient sets NEVER and why this one has to agree.
-      assertEquals(client.followRedirects, HttpClient.Redirect.NEVER)
-      assertEquals(client.connectTimeout.toScala, Some(DefaultBackendSuite.ConnectTimeout.toJava))
-      assertEquals(client.executor.toScala, Option[Executor](executor))
+      try
+        // sttp wraps every HttpClientFutureBackend in FollowRedirectsBackend,
+        // which applies the redirect policy itself. A JDK client that followed
+        // redirects as well would apply it twice, which is why sttp's own
+        // defaultClient sets NEVER and why this one has to agree.
+        assertEquals(client.followRedirects, HttpClient.Redirect.NEVER)
+        assertEquals(client.connectTimeout.toScala, Some(DefaultBackendSuite.ConnectTimeout.toJava))
+        assertEquals(client.executor.toScala, Option[Executor](executor))
+      finally client.shutdown()
 
   test("default backend close is idempotent and never shuts down its caller execution context"):
     withExecutor: executor =>

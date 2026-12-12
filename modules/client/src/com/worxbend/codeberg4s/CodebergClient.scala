@@ -126,8 +126,8 @@ final class CodebergClient private (
     */
   def close(): Unit =
     if closing.compareAndSet(false, true) then
-      timer.close()
-      release.completeWith(closeOwnedBackend()).discard
+      try timer.close()
+      finally release.completeWith(closeOwnedBackend()).discard
 
   /** The outcome of releasing the backend this client owns — where a failed backend close is surfaced.
     *

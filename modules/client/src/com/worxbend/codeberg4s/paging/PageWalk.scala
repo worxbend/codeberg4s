@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.{CodebergError, CodebergException}
 
 import scala.collection.immutable.VectorBuilder
 import scala.concurrent.{ExecutionContext, Future}
+import scala.util.{Failure, Success}
 
 /** Walks a paged endpoint without every listing having to grow its own `listAll`.
   *
@@ -196,6 +197,7 @@ object PageWalk:
 
   /** Puts an `.attempt`-rail result back on the convenience rail, a `Left` becoming a failed `Future`. */
   private def raise[B](walk: Future[Either[CodebergError, B]])(using ExecutionContext): Future[B] =
-    walk.flatMap:
-      case Right(value) => Future.successful(value)
-      case Left(error)  => Future.failed(CodebergException(error))
+    walk.transform:
+      case Success(Right(value)) => Success(value)
+      case Success(Left(error))  => Failure(CodebergException(error))
+      case Failure(cause)        => Failure(cause)

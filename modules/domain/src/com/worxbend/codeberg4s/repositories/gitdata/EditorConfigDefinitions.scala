@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.gitdata
 
+import com.worxbend.codeberg4s.WireVocabulary
+
 /** The EditorConfig properties in force for one file — `GET /repos/{owner}/{repo}/editorconfig/{filepath}`.
   *
   * The instance resolves the repository's `.editorconfig` files for the requested path and answers with the properties
@@ -26,8 +28,12 @@ final case class EditorConfigDefinitions private[codeberg4s] (values: Map[String
     */
   def valueOf(property: String): Option[String] =
     val wanted = property.trim
-
-    values.collectFirst { case (name, value) if name.equalsIgnoreCase(wanted) => value }
+    values
+      .get(wanted)
+      .orElse:
+        val normalized = WireVocabulary.asciiLowerCase(wanted)
+        values.collectFirst:
+          case (name, value) if WireVocabulary.asciiLowerCase(name).contentEquals(normalized) => value
 
   /** Whether the instance found no properties for the path. Not an error: a repository with no `.editorconfig`, or one
     * whose sections do not match this path, legitimately has nothing to say about it.

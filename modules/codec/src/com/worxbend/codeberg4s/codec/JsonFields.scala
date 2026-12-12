@@ -120,7 +120,7 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
 
   /** The elements of the array at `name`; empty when the key is absent, `null`, or not an array. */
   def values(name: String): Vector[JsonValue] =
-    value(name).flatMap(_.arrOpt).fold(Vector.empty)(_.toVector)
+    value(name).flatMap(_.arrOpt).getOrElse(Vector.empty)
 
   /** The elements of the array at `name` that are strings; non-strings are dropped rather than failing. */
   def texts(name: String): Vector[String] =
@@ -129,6 +129,13 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
   /** The elements of the array at `name` that are objects, each as another view. */
   def nestedAll(name: String): Vector[JsonFields] =
     values(name).flatMap(_.objOpt).map(JsonFields.apply)
+
+  /** The nested object at `name` projected to its string-valued entries, dropping any non-string values. */
+  private[codeberg4s] def stringMap(name: String): Map[String, String] =
+    value(name)
+      .flatMap(_.objOpt)
+      .fold(Map.empty[String, String]): entries =>
+        entries.iterator.flatMap((key, entry) => entry.strOpt.map(text => key -> text)).toMap
 
   /** The fields as a map, for the few payloads whose keys are data rather than a schema.
     *

@@ -51,7 +51,8 @@ object Timestamps:
 
   private def parseInstant(value: String): Option[Instant] =
     val trimmed = value.trim
-    fixedLayout(trimmed).orElse(Try(OffsetDateTime.parse(trimmed).toInstant).toOption)
+    if trimmed.isEmpty then None
+    else fixedLayout(trimmed).orElse(Try(OffsetDateTime.parse(trimmed).toInstant).toOption)
 
   /** [[parse]] lifted over an optional wire value, for the common `dto.createdAt.flatMap(...)` shape. */
   def parseOptional(value: Option[String]): Option[Instant] =

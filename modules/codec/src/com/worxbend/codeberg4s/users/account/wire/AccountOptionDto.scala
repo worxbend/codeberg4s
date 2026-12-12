@@ -1,9 +1,7 @@
 package com.worxbend.codeberg4s.users.account.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
-import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.admin.wire.RepositoryOptionDto
-import com.worxbend.codeberg4s.repositories.admin.{ObjectFormat, TrustModel}
 import com.worxbend.codeberg4s.users.account.{
   CreateRepository,
   EmailAddress,

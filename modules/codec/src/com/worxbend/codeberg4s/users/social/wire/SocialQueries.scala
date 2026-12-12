@@ -3,8 +3,6 @@ package com.worxbend.codeberg4s.users.social.wire
 import com.worxbend.codeberg4s.codec.TimeWindowQuery
 import com.worxbend.codeberg4s.users.social.{ActivityFeedQuery, TrackedTimeWindow}
 
-import java.time.format.DateTimeFormatter
-
 /** The query strings this group's endpoints send.
   *
   * Rendering lives beside the DTOs rather than in the API classes for the reason
@@ -22,7 +20,7 @@ private[codeberg4s] object SocialQueries:
   val OnlyPerformedByKey: String = "only-performed-by"
 
   /** The wire key restricting an activity feed to one calendar day. */
-  val DateKey: String = "date"
+  val DateKey: String = TimeWindowQuery.DateKey
 
   /** The wire key of the lower bound of a tracked-time window. */
   val SinceKey: String = TimeWindowQuery.SinceKey
@@ -39,7 +37,7 @@ private[codeberg4s] object SocialQueries:
   def activityFeeds(query: ActivityFeedQuery): List[(String, String)] =
     List(
       query.onlyPerformedBy.map(flag => OnlyPerformedByKey -> flag.toString),
-      query.date.map(day             => DateKey -> SocialQueries.IsoDate.format(day)),
+      TimeWindowQuery.date(query.date),
     ).flatten
 
   /** The window of the tracked-time listing.
@@ -51,6 +49,3 @@ private[codeberg4s] object SocialQueries:
       TimeWindowQuery.since(window.since),
       TimeWindowQuery.before(window.before),
     ).flatten
-
-  /** `yyyy-MM-dd`, the spec's `format: date`. Immutable and safe to share. */
-  private val IsoDate: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

@@ -381,7 +381,7 @@ object IssueAttachmentApi:
       exec.attempt(rail.deleteOnComment(owner, name, comment, id))
 
   private def listForIssueRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    read(ListForIssueOperation, issueAssetsPath(owner, name, number), Nil)
+    listAssetsRequest(ListForIssueOperation, issueAssetsPath(owner, name, number))
 
   private def uploadToIssueRequest(
       owner: Owner,
@@ -389,12 +389,7 @@ object IssueAttachmentApi:
       number: IssueNumber,
       attachment: UploadAttachment,
   ): CodebergRequest =
-    upload(
-      UploadToIssueOperation,
-      issueAssetsPath(owner, name, number),
-      IssueQueries.attachmentUpload(attachment),
-      multipart(attachment),
-    )
+    uploadAssetRequest(UploadToIssueOperation, issueAssetsPath(owner, name, number), attachment)
 
   private def getOnIssueRequest(
       owner: Owner,
@@ -402,7 +397,7 @@ object IssueAttachmentApi:
       number: IssueNumber,
       id: AttachmentId,
   ): CodebergRequest =
-    read(GetOnIssueOperation, issueAssetPath(owner, name, number, id), Nil)
+    getAssetRequest(GetOnIssueOperation, issueAssetsPath(owner, name, number), id)
 
   private def editOnIssueRequest(
       owner: Owner,
@@ -411,12 +406,7 @@ object IssueAttachmentApi:
       id: AttachmentId,
       command: EditAttachment,
   ): CodebergRequest =
-    write(
-      EditOnIssueOperation,
-      HttpMethod.Patch,
-      issueAssetPath(owner, name, number, id),
-      EditAttachmentOptionDto.render(command),
-    )
+    editAssetRequest(EditOnIssueOperation, issueAssetsPath(owner, name, number), id, command)
 
   private def deleteOnIssueRequest(
       owner: Owner,
@@ -424,10 +414,10 @@ object IssueAttachmentApi:
       number: IssueNumber,
       id: AttachmentId,
   ): CodebergRequest =
-    remove(DeleteOnIssueOperation, issueAssetPath(owner, name, number, id))
+    deleteAssetRequest(DeleteOnIssueOperation, issueAssetsPath(owner, name, number), id)
 
   private def listForCommentRequest(owner: Owner, name: RepoName, comment: CommentId): CodebergRequest =
-    read(ListForCommentOperation, commentAssetsPath(owner, name, comment), Nil)
+    listAssetsRequest(ListForCommentOperation, commentAssetsPath(owner, name, comment))
 
   private def uploadToCommentRequest(
       owner: Owner,
@@ -435,12 +425,7 @@ object IssueAttachmentApi:
       comment: CommentId,
       attachment: UploadAttachment,
   ): CodebergRequest =
-    upload(
-      UploadToCommentOperation,
-      commentAssetsPath(owner, name, comment),
-      IssueQueries.attachmentUpload(attachment),
-      multipart(attachment),
-    )
+    uploadAssetRequest(UploadToCommentOperation, commentAssetsPath(owner, name, comment), attachment)
 
   private def getOnCommentRequest(
       owner: Owner,
@@ -448,7 +433,7 @@ object IssueAttachmentApi:
       comment: CommentId,
       id: AttachmentId,
   ): CodebergRequest =
-    read(GetOnCommentOperation, commentAssetPath(owner, name, comment, id), Nil)
+    getAssetRequest(GetOnCommentOperation, commentAssetsPath(owner, name, comment), id)
 
   private def editOnCommentRequest(
       owner: Owner,
@@ -457,12 +442,7 @@ object IssueAttachmentApi:
       id: AttachmentId,
       command: EditAttachment,
   ): CodebergRequest =
-    write(
-      EditOnCommentOperation,
-      HttpMethod.Patch,
-      commentAssetPath(owner, name, comment, id),
-      EditAttachmentOptionDto.render(command),
-    )
+    editAssetRequest(EditOnCommentOperation, commentAssetsPath(owner, name, comment), id, command)
 
   private def deleteOnCommentRequest(
       owner: Owner,
@@ -470,7 +450,27 @@ object IssueAttachmentApi:
       comment: CommentId,
       id: AttachmentId,
   ): CodebergRequest =
-    remove(DeleteOnCommentOperation, commentAssetPath(owner, name, comment, id))
+    deleteAssetRequest(DeleteOnCommentOperation, commentAssetsPath(owner, name, comment), id)
+
+  private def listAssetsRequest(op: String, assetsPath: List[String]): CodebergRequest =
+    read(op, assetsPath, Nil)
+
+  private def uploadAssetRequest(op: String, assetsPath: List[String], attachment: UploadAttachment): CodebergRequest =
+    upload(op, assetsPath, IssueQueries.attachmentUpload(attachment), multipart(attachment))
+
+  private def getAssetRequest(op: String, assetsPath: List[String], id: AttachmentId): CodebergRequest =
+    read(op, assetsPath :+ id.value.toString, Nil)
+
+  private def editAssetRequest(
+      op: String,
+      assetsPath: List[String],
+      id: AttachmentId,
+      command: EditAttachment,
+  ): CodebergRequest =
+    write(op, HttpMethod.Patch, assetsPath :+ id.value.toString, EditAttachmentOptionDto.render(command))
+
+  private def deleteAssetRequest(op: String, assetsPath: List[String], id: AttachmentId): CodebergRequest =
+    remove(op, assetsPath :+ id.value.toString)
 
   private def multipart(upload: UploadAttachment): RequestBody =
     RequestBody.Multipart(AttachmentFieldName, upload.fileName, upload.content, upload.mediaType)
@@ -478,21 +478,5 @@ object IssueAttachmentApi:
   private def issueAssetsPath(owner: Owner, name: RepoName, number: IssueNumber): List[String] =
     IssueRequests.issuePath(owner, name, number) :+ "assets"
 
-  private def issueAssetPath(
-      owner: Owner,
-      name: RepoName,
-      number: IssueNumber,
-      id: AttachmentId,
-  ): List[String] =
-    issueAssetsPath(owner, name, number) :+ id.value.toString
-
   private def commentAssetsPath(owner: Owner, name: RepoName, comment: CommentId): List[String] =
     IssueRequests.commentPath(owner, name, comment) :+ "assets"
-
-  private def commentAssetPath(
-      owner: Owner,
-      name: RepoName,
-      comment: CommentId,
-      id: AttachmentId,
-  ): List[String] =
-    commentAssetsPath(owner, name, comment) :+ id.value.toString

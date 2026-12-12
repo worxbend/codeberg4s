@@ -29,7 +29,7 @@ import java.time.Instant
 final case class AddTrackedTime private[codeberg4s] (
     spent: FiniteDuration,
     userName: Option[String],
-    createdAt: Option[Instant]
+    createdAt: Option[Instant],
 ):
 
   /** Attributes the time to `login` rather than to the authenticated account. */

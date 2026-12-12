@@ -50,6 +50,21 @@ private[codeberg4s] object OrganizationOptionDto:
   /** The wire key of the display name, on both the create and the edit. */
   val FullNameKey: String = "full_name"
 
+  /** The wire key of the organisation description. */
+  val DescriptionKey: String = "description"
+
+  /** The wire key of the organisation email address. */
+  val EmailKey: String = "email"
+
+  /** The wire key of the organisation website URL. */
+  val WebsiteKey: String = "website"
+
+  /** The wire key of the organisation location. */
+  val LocationKey: String = "location"
+
+  /** The wire key of the organisation visibility. */
+  val VisibilityKey: String = "visibility"
+
   /** The wire key deciding whether repository administrators may change team access. */
   val RepoAdminChangeTeamAccessKey: String = "repo_admin_change_team_access"
 
@@ -84,11 +99,11 @@ private[codeberg4s] object OrganizationOptionDto:
   private def profileFields(command: EditOrganization): List[Option[(String, JsonValue)]] =
     List(
       command.fullName.map(text                  => FullNameKey -> JsonValue.Str(text)),
-      command.description.map(text               => "description" -> JsonValue.Str(text)),
-      command.email.map(address                  => "email" -> JsonValue.Str(address)),
-      command.website.map(url                    => "website" -> JsonValue.Str(url)),
-      command.location.map(place                 => "location" -> JsonValue.Str(place)),
-      command.visibility.map(level               => "visibility" -> JsonValue.Str(level.wireName)),
+      command.description.map(text               => DescriptionKey -> JsonValue.Str(text)),
+      command.email.map(address                  => EmailKey -> JsonValue.Str(address)),
+      command.website.map(url                    => WebsiteKey -> JsonValue.Str(url)),
+      command.location.map(place                 => LocationKey -> JsonValue.Str(place)),
+      command.visibility.map(level               => VisibilityKey -> JsonValue.Str(level.wireName)),
       command.repoAdminChangeTeamAccess.map(flag => RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)),
     )
 

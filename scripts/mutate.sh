@@ -78,7 +78,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --command-runner) mode=command-runner; shift ;;
     --mill-plugin) mode=mill-plugin; shift ;;
-    --module) modules+=("$2"); shift 2 ;;
+    --module) modules+=("${2:?--module needs a value}"); shift 2 ;;
     -h|--help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 0 ;;
     *) echo "mutate.sh: unknown option '$1'" >&2; exit 2 ;;
   esac
@@ -145,7 +145,7 @@ stryker4s {
 
   test-runner {
     command = "${STRYKER_TEST_COMMAND:-$MILL}"
-    args    = "${STRYKER_TEST_ARGS:-modules.$module.test --exclude-tags=Property}"
+    args    = "${STRYKER_TEST_ARGS-modules.$module.test --exclude-tags=Property}"
   }
 
   thresholds { high = 95, low = 85, break = $BREAK }

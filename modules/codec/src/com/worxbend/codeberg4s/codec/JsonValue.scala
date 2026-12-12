@@ -241,9 +241,12 @@ object JsonValue:
     * about what fits.
     */
   private[codec] def wholePartAsLong(value: BigDecimal): Option[Long] =
-    val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
-
-    Option.when(whole.isValidLong)(whole.toLong)
+    val intDigits = value.precision.toLong - value.scale.toLong
+    if value.signum.equals(0) || intDigits <= 0L then Some(0L)
+    else if intDigits > 19L then None
+    else
+      val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
+      Option.when(whole.isValidLong)(whole.toLong)
 
   /** How many slots the hash index over an object of `fields` fields gets, for `fields` of at least one.
     *

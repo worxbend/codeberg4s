@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
-import java.util.Locale
+import com.worxbend.codeberg4s.WireVocabulary
 
 /** Whether an [[IssueAttachment]]'s bytes live on the instance or somewhere else.
   *
@@ -52,7 +52,7 @@ object AttachmentKind:
   def from(value: String): AttachmentKind =
     val trimmed = value.trim
 
-    trimmed.toLowerCase(Locale.ROOT) match
+    WireVocabulary.asciiLowerCase(trimmed) match
       case UploadedWire => Uploaded
       case ExternalWire => External
       case _            => Other(trimmed)

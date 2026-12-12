@@ -59,12 +59,14 @@ private[codeberg4s] object NestedMembers:
   private def checkArray(fields: JsonFields, at: JsonPath, name: String)(
       check: (JsonValue, JsonPath) => Either[DecodeFailure, Unit]
   ): Either[DecodeFailure, Unit] =
-    val values                                                 = fields.values(name)
-    val path                                                   = at.field(name)
-    @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
-      if index >= values.size then Right(())
-      else
-        check(values(index), path.index(index)) match
-          case Left(failure) => Left(failure)
-          case Right(_)      => loop(index + 1)
-    loop(0)
+    val values = fields.values(name)
+    if values.isEmpty then Right(())
+    else
+      val path                                                   = at.field(name)
+      @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
+        if index >= values.size then Right(())
+        else
+          check(values(index), path.index(index)) match
+            case Left(failure) => Left(failure)
+            case Right(_)      => loop(index + 1)
+      loop(0)

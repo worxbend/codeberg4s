@@ -1,14 +1,12 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.organizations.wire.OrganizationQueries
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.quota.{
   QuotaDecoders,
   QuotaInfo,
+  QuotaScopeRequests,
   QuotaSubject,
   QuotaUsedArtifact,
   QuotaUsedAttachment,
@@ -209,19 +207,19 @@ object OrganizationQuotaApi:
       exec.attempt(rail.packages(org, params))
 
   private def getRequest(org: OrgName): CodebergRequest =
-    read(GetOperation, quotaPath(org), Nil)
+    QuotaScopeRequests.get(GetOperation, quotaPath(org))
 
   private def checkRequest(org: OrgName, subject: QuotaSubject): CodebergRequest =
-    read(CheckOperation, quotaPath(org) :+ "check", OrganizationQueries.quotaCheck(subject))
+    QuotaScopeRequests.check(CheckOperation, quotaPath(org), subject)
 
   private def artifactsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(ArtifactsOperation, quotaPath(org) :+ "artifacts", PagingQuery.window(params))
+    QuotaScopeRequests.artifacts(ArtifactsOperation, quotaPath(org), params)
 
   private def attachmentsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(AttachmentsOperation, quotaPath(org) :+ "attachments", PagingQuery.window(params))
+    QuotaScopeRequests.attachments(AttachmentsOperation, quotaPath(org), params)
 
   private def packagesRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(PackagesOperation, quotaPath(org) :+ "packages", PagingQuery.window(params))
+    QuotaScopeRequests.packages(PackagesOperation, quotaPath(org), params)
 
   private def quotaPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ QuotaSegment
