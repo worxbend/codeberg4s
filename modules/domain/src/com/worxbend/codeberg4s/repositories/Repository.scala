@@ -10,8 +10,8 @@ import java.time.Instant
   * Curated, not generated (ADR-0001). Forgejo's `Repository` carries 66 keys; roughly half of them configure the merge
   * button, the wiki and the mirror scheduler, and belong to the settings API rather than to a read model. What survives
   * here is identity, the counts a caller displays, the flags a caller branches on, and the timestamps a caller sorts
-  * by. The full payload is preserved in [[com.worxbend.codeberg4s.repositories.wire.RepositoryDto]] for anyone who
-  * needs the rest.
+  * by. The full payload is preserved in `com.worxbend.codeberg4s.repositories.wire.RepositoryDto` for anyone who needs
+  * the rest.
   *
   * `parent` is populated for forks and recurses into the same model — `golden/repository/forks-list.json` shows a fork
   * whose parent is a complete repository object, while `golden/repository/repo-single.json` sends `parent: null`.

@@ -29,10 +29,8 @@ final class ActionSecrecySuite extends FunSuite:
   test("a secret value rejects an empty value"):
     assertEquals(SecretValue.from("").swap.toOption.map(_.field), Some("secretValue"))
 
-  test("the rejection message never echoes the rejected input"):
-    val message = SecretValue.from("").swap.toOption.map(_.message)
-
-    assert(!message.exists(_.contains("BEGIN")), message)
+  test("the rejection message is fixed and never echoes input"):
+    assertEquals(SecretValue.from(""), Left(ValidationError("secretValue", "must not be empty")))
 
   test("toString renders the mask, never the material"):
     assertEquals(secret(Material).toString, SecretValue.Redacted)

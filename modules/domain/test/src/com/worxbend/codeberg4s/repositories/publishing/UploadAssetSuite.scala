@@ -126,6 +126,9 @@ final class UploadAssetSuite extends FunSuite:
     assertNotEquals[Any, Any](upload, "checksums.txt")
     assertNotEquals[Any, Any](upload, 0)
 
+  test("a Unicode-whitespace-only file name is rejected as blank at the domain boundary"):
+    assertEquals(rejected("\u2003"), ValidationError("fileName", "must not be blank"))
+
   private def accepted(fileName: String): UploadAsset = accepted(fileName, Bytes)
 
   private def accepted(fileName: String, content: Array[Byte]): UploadAsset =

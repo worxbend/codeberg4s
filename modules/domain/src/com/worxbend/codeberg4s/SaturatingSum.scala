@@ -5,9 +5,13 @@ package com.worxbend.codeberg4s
   */
 private[codeberg4s] object SaturatingSum:
 
-  /** Adds up `values`, saturating at `Long.MaxValue` rather than wrapping. `0` for no values. */
+  /** Adds up `values`, saturating at `Long.MaxValue` / `Long.MinValue` rather than wrapping. `0` for no values. */
   def of(values: IterableOnce[Long]): Long =
     values.iterator.foldLeft(0L)(add)
+
+  /** Adds `value` to `acc` when present, saturating on overflow/underflow. */
+  def addOption(acc: Long, value: Option[Long]): Long =
+    value.fold(acc)(add(acc, _))
 
   private def add(acc: Long, n: Long): Long =
     if n > 0L && acc > Long.MaxValue - n then Long.MaxValue

@@ -60,7 +60,7 @@ object OrgName:
     /** The name as a string, ready to be used as one path segment.
       *
       * This is also the value to hand to [[com.worxbend.codeberg4s.Owner.from]] when an organisation's repositories are
-      * to be reached through `client.repos` rather than through `client.organizations`; the two types accept the same
-      * characters, so that conversion cannot fail in practice, but it is written out rather than assumed.
+      * to be reached through `client.repos` rather than through `client.organizations`; note that `Owner.from`
+      * additionally rejects `:`, so the `Either` must be handled rather than assumed infallible.
       */
     def value: String = name

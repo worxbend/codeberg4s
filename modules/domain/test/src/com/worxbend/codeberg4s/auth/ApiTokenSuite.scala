@@ -27,8 +27,9 @@ final class ApiTokenSuite extends FunSuite:
     assertEquals(field(ApiToken.from("\u0001" + Secret)), Some("apiToken"))
 
   test("the rejection message never echoes the rejected input"):
-    val message = ApiToken.from(s"$Secret\r\n").swap.toOption.map(_.message)
-    assert(!message.exists(_.contains(Secret)), message)
+    ApiToken.from(s"$Secret\r\nX-Injected: 1") match
+      case Left(error) => assert(!error.message.contains(Secret), error.message)
+      case Right(_)    => fail("expected header-splitting token to be rejected")
 
   test("toString renders the mask, never the material"):
     assertEquals(token(Secret).toString, ApiToken.Redacted)

@@ -32,8 +32,9 @@ final case class EditorConfigDefinitions private[codeberg4s] (values: Map[String
       .get(wanted)
       .orElse:
         val normalized = WireVocabulary.asciiLowerCase(wanted)
-        values.collectFirst:
-          case (name, value) if WireVocabulary.asciiLowerCase(name).contentEquals(normalized) => value
+        (if normalized.contentEquals(wanted) then None else values.get(normalized)).orElse:
+          values.collectFirst:
+            case (name, value) if WireVocabulary.asciiLowerCase(name).contentEquals(normalized) => value
 
   /** Whether the instance found no properties for the path. Not an error: a repository with no `.editorconfig`, or one
     * whose sections do not match this path, legitimately has nothing to say about it.

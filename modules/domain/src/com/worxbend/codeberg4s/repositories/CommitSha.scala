@@ -6,8 +6,8 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError, WireVocabulary}
   *
   * Forgejo renders these as lowercase hexadecimal, and every endpoint that takes one puts it in a request path
   * (`/git/commits/{sha}`, `/git/blobs/{sha}`). A raw `String` would therefore be both a lie about the shape of the
-  * value and a path-forging hazard, which is why this type validates rather than merely wrapping. See [[PathSegment]]
-  * for the rest of that argument.
+  * value and a path-forging hazard, which is why this type validates rather than merely wrapping. See
+  * `com.worxbend.codeberg4s.PathSegment` for the rest of that argument.
   *
   * Both hash algorithms Forgejo supports are accepted: SHA-1 renders as 40 characters and SHA-256 as 64. Abbreviated
   * ids are accepted down to four characters, because that is the shortest prefix Git itself will resolve.

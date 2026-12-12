@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s
 
+import scala.annotation.tailrec
+
 /** Validation shared by every identifier that becomes part of a URI path.
   *
   * This is a security boundary, not a convenience: an identifier such as [[com.worxbend.codeberg4s.Owner]] or
@@ -67,11 +69,34 @@ private[codeberg4s] object PathSegment:
   private def segmentedParts(field: String, candidate: String): Either[ValidationError, String] =
     if candidate.startsWith("/") || candidate.endsWith("/") then
       Left(ValidationError(field, "must not start or end with a slash"))
-    else
-      val parts = candidate.split('/')
-      if parts.exists(_.isEmpty) then Left(ValidationError(field, "must not contain an empty segment"))
-      else if parts.exists(isTraversal) then Left(ValidationError(field, "must not contain a '.' or '..' segment"))
-      else Right(candidate)
+    else if candidate.contains("//") then Left(ValidationError(field, "must not contain an empty segment"))
+    else if hasTraversalSegment(candidate) then Left(ValidationError(field, "must not contain a '.' or '..' segment"))
+    else Right(candidate)
+
+  private def hasTraversalSegment(candidate: String): Boolean =
+    val length = candidate.length
+
+    def isDot(char: Char): Boolean =
+      char match
+        case '.' => true
+        case _   => false
+
+    @tailrec def loop(start: Int): Boolean =
+      if start >= length then false
+      else
+        val slash = candidate.indexOf('/', start)
+        val end   = if slash < 0 then length else slash
+        val size  = end - start
+        val dot   =
+          size match
+            case 1 => isDot(candidate.charAt(start))
+            case 2 => isDot(candidate.charAt(start)) && isDot(candidate.charAt(start + 1))
+            case _ => false
+        if dot then true
+        else if slash < 0 then false
+        else loop(slash + 1)
+
+    loop(0)
 
   /** Accepts `token` unless it is the traversal segment `.` or `..`, which every single-segment rule rejects. */
   private[codeberg4s] def rejectTraversal(field: String, token: String): Either[ValidationError, String] =

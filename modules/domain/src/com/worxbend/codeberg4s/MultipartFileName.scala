@@ -26,7 +26,10 @@ private[codeberg4s] object MultipartFileName:
       .flatMap: trimmed =>
         if trimmed.exists(isForbidden) then
           Left(ValidationError(Field, "must not contain a quotation mark or a line break"))
-        else TrimmedText.rejectControl(Field, trimmed)
+        else
+          TrimmedText
+            .rejectControl(Field, trimmed)
+            .filterOrElse(ContentType.isSafe, ValidationError(Field, "must not be blank"))
 
   private def isForbidden(char: Char): Boolean =
     char match

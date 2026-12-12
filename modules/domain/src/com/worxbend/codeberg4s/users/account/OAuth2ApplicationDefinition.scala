@@ -7,8 +7,10 @@ import com.worxbend.codeberg4s.{TrimmedText, ValidationError}
   * {{{
   * OAuth2ApplicationDefinition
   *   .named("deploy-bot")
-  *   .redirectingTo("https://ci.example/oauth/callback")
-  *   .confidential
+  *   .map(
+  *     _.redirectingTo("https://ci.example/oauth/callback")
+  *       .confidential
+  *   )
   * }}}
   *
   * ==One type, because the API has one model==

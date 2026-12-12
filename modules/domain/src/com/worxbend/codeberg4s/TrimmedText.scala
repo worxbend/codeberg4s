@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s
 
+import scala.annotation.tailrec
+
 /** The one copy of the rule every trimmed, free-text smart constructor applies: reject a control character on the raw
   * value, then trim, then reject a blank result.
   *
@@ -13,9 +15,6 @@ private[codeberg4s] object TrimmedText:
 
   private val ControlMessage: String = "must not contain a control character"
   private val BlankMessage: String   = "must not be blank"
-
-  /** The control characters that count as padding: tab, LF, VT, FF and CR. */
-  private val Padding: String = "\t\n\u000b\f\r"
 
   /** Rejects a non-padding control character anywhere in the raw `value`, then trims it and rejects a blank result.
     *
@@ -42,7 +41,7 @@ private[codeberg4s] object TrimmedText:
     *   the field name to report in a [[ValidationError]]
     */
   def nonBlankBody(field: String, value: String): Either[ValidationError, String] =
-    if trimmedAway(value).exists(isHardControl) then Left(ValidationError(field, ControlMessage))
+    if hasEdgeHardControl(value) then Left(ValidationError(field, ControlMessage))
     else trimNonBlank(field, value)
 
   /** Rejects an already-trimmed value that still carries any control character, whitespace controls included. */
@@ -70,11 +69,36 @@ private[codeberg4s] object TrimmedText:
     value.exists(isHardControl)
 
   private def isHardControl(character: Char): Boolean =
-    character.isControl && !Padding.contains(character)
+    character.isControl && !isPadding(character)
 
-  /** The characters `String.trim` deletes: every leading and every trailing one up to `U+0020`. */
-  private def trimmedAway(value: String): Iterator[Char] =
-    value.iterator.takeWhile(_ <= ' ') ++ value.reverseIterator.takeWhile(_ <= ' ')
+  /** The control characters that count as padding: tab, LF, VT, FF and CR. */
+  private def isPadding(character: Char): Boolean =
+    character match
+      case '\t' | '\n' | '\u000b' | '\f' | '\r' => true
+      case _ => false
+
+  /** Whether any character `String.trim` would delete (leading or trailing `<= ' '`) is a hard control. */
+  private def hasEdgeHardControl(value: String): Boolean =
+    val length = value.length
+
+    @tailrec def scanLeading(index: Int): Int =
+      if index >= length then length
+      else
+        val char = value.charAt(index)
+        if char > ' ' then index
+        else if isHardControl(char) then -1
+        else scanLeading(index + 1)
+
+    @tailrec def scanTrailing(index: Int, stopBefore: Int): Boolean =
+      if index < stopBefore then false
+      else
+        val char = value.charAt(index)
+        if char > ' ' then false
+        else if isHardControl(char) then true
+        else scanTrailing(index - 1, stopBefore)
+
+    val leadEnd = scanLeading(0)
+    leadEnd < 0 || scanTrailing(length - 1, leadEnd)
 
   private def trimNonBlank(field: String, value: String): Either[ValidationError, String] =
     val trimmed = value.trim

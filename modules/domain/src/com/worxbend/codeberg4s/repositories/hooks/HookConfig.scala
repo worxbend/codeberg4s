@@ -1,8 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import com.worxbend.codeberg4s.BaseUri
-
-import java.util.Locale
+import com.worxbend.codeberg4s.{BaseUri, WireVocabulary}
 
 /** A webhook's configuration: an open map of strings that Forgejo stores and passes through.
   *
@@ -126,14 +124,5 @@ object HookConfig:
 
   /** The one credential-refusal rule both entry doors share: [[from]] and [[HookConfig.withEntry]]. */
   private def isRefused(key: String, value: String): Boolean =
-    isRedacted(key) || isUserInfoUrl(key, value)
-
-  private def isRedacted(key: String): Boolean =
-    RedactedKeys.contains(normalizedKey(key))
-
-  /** Lower-casing only feeds the check, so an upper-case scheme is caught; the stored value keeps its case. */
-  private def isUserInfoUrl(key: String, value: String): Boolean =
-    normalizedKey(key).equals(UrlKey) && BaseUri.carriesUserInfo(value.toLowerCase(Locale.ROOT))
-
-  private def normalizedKey(key: String): String =
-    key.trim.toLowerCase(Locale.ROOT)
+    val normalized = WireVocabulary.asciiLowerCase(key.trim)
+    RedactedKeys.contains(normalized) || (normalized.contentEquals(UrlKey) && BaseUri.carriesUserInfo(value))

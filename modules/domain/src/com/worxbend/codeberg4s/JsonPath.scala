@@ -21,13 +21,13 @@ object JsonPath:
 
   /** A path made of nested object field names, outermost first. Use [[index]] to descend into an array. */
   def of(fields: String*): JsonPath =
-    fields.toList.map(name => s".$name")
+    fields.foldRight(Nil: List[String])((name, acc) => s".$name" :: acc)
 
   extension (path: JsonPath)
 
     /** The JSONPath-style rendering, always rooted at `$`. Never contains request or credential material. */
     def render: String =
-      path.mkString("$", "", "")
+      if path.isEmpty then "$" else path.mkString("$", "", "")
 
     /** Descends into the object field `name`. */
     def field(name: String): JsonPath =

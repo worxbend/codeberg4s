@@ -50,7 +50,12 @@ object BaseUri:
       else Right(normalised)
 
   private def stripTrailingSlashes(value: String): String =
-    value.substring(0, value.lastIndexWhere(c => !c.equals('/')) + 1)
+    value.substring(0, value.lastIndexWhere(isNotSlash) + 1)
+
+  private def isNotSlash(char: Char): Boolean =
+    char match
+      case '/' => false
+      case _   => true
 
   private def schemeOf(value: String): Option[String] =
     if value.startsWith(HttpsPrefix) then Some(HttpsPrefix)

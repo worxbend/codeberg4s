@@ -128,17 +128,13 @@ final case class QuotaUsedSize private[codeberg4s] (
     * of wrapping to a negative number that would no longer be a lower bound.
     */
   def reportedTotal: Long =
-    SaturatingSum.of(
-      List(
-        publicRepositories,
-        privateRepositories,
-        gitLfs,
-        artifacts,
-        issueAttachments,
-        releaseAttachments,
-        packages,
-      ).flatten
-    )
+    val s1 = SaturatingSum.addOption(0L, publicRepositories)
+    val s2 = SaturatingSum.addOption(s1, privateRepositories)
+    val s3 = SaturatingSum.addOption(s2, gitLfs)
+    val s4 = SaturatingSum.addOption(s3, artifacts)
+    val s5 = SaturatingSum.addOption(s4, issueAttachments)
+    val s6 = SaturatingSum.addOption(s5, releaseAttachments)
+    SaturatingSum.addOption(s6, packages)
 
 object QuotaUsedSize:
 

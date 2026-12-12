@@ -106,7 +106,7 @@ object CodebergError:
         case DecodingFailed(ctx, snippet, path, cause) =>
           s"${renderContext(ctx)} could not decode ${bound(path.render)}: ${bound(cause)}; body was ${bound(snippet)}"
         case Validation(field, message)                =>
-          s"invalid $field: ${bound(message)}"
+          s"invalid ${bound(field)}: ${bound(message)}"
         case RetriesExhausted(ctx, attempts, last)     =>
           s"${renderContext(ctx)} gave up after $attempts attempts; last failure: ${bound(last.describe)}"
         case WalkTruncated(pagesVisited, resumeFrom)   =>
@@ -133,15 +133,29 @@ object CodebergError:
     // carries caller-supplied path segments and query values. Both are bounded
     // so neither side decides how long this library's log lines are.
     val requestId = ctx.requestId.fold("")(id => s" [request-id ${bound(id)}]")
-    s"${ctx.operation} ${ctx.method.wireName} ${bound(ctx.uri)}$requestId after ${ctx.durationMs}ms"
+    s"${bound(ctx.operation)} ${ctx.method.wireName} ${bound(ctx.uri)}$requestId after ${ctx.durationMs}ms"
 
   private def renderDetails(errors: List[String]): String =
-    if errors.isEmpty then ""
-    else
-      val shown   = errors.take(MaxDetails).map(bound)
-      val omitted = errors.length - shown.length
-      val tail    = if omitted <= 0 then shown else shown :+ s"and $omitted more"
-      tail.mkString(" (", "; ", ")")
+    errors match
+      case Nil          => ""
+      case head :: tail =>
+        val sb                                                   = new StringBuilder(" (")
+        sb.append(bound(head))
+        @scala.annotation.tailrec
+        def loop(remaining: List[String], shownCount: Int): Unit =
+          remaining match
+            case Nil                                     => ()
+            case next :: rest if shownCount < MaxDetails =>
+              sb.append("; ")
+              sb.append(bound(next))
+              loop(rest, shownCount + 1)
+            case rest                                    =>
+              sb.append("; and ")
+              sb.append(rest.length)
+              sb.append(" more")
+        loop(tail, 1)
+        sb.append(')')
+        sb.toString
 
   private def bound(value: String): String =
     if value.length <= MaxSnippetLength then value else s"${value.take(MaxSnippetLength)}$Ellipsis"

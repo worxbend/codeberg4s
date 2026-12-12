@@ -6,7 +6,7 @@ import com.worxbend.codeberg4s.{Owner, RepoName}
   * dependency call.
   *
   * '''Derived from `spec/swagger.v1.json`''': `IssueMeta` declares `owner`, `repo` and `index`, and it is the request
-  * body of all six of `POST`/`DELETE` on `…/issues/{index}/blocks` and `…/issues/{index}/dependencies`. No golden
+  * body of all four of `POST`/`DELETE` on `…/issues/{index}/blocks` and `…/issues/{index}/dependencies`. No golden
   * capture of those requests exists.
   *
   * '''Cross-repository on purpose.''' The whole reason the body repeats an owner and a repository the URL already names

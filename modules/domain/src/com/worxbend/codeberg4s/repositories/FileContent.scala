@@ -59,7 +59,8 @@ object FileContent:
     */
   private def decodeBase64(payload: String): Option[Array[Byte]] =
     if payload.forall(isAllowedBase64) then
-      Try(JavaBase64.getDecoder.decode(payload.filterNot(isLineBreak))).toOption
+      val compact = if payload.exists(isLineBreak) then payload.filterNot(isLineBreak) else payload
+      Try(JavaBase64.getDecoder.decode(compact)).toOption
     else None
 
   /** What Go's `base64.StdEncoding`, which Forgejo decodes `content_base64` with, accepts: a payload `decoded` reads,
@@ -72,7 +73,9 @@ object FileContent:
       case _ => false
 
   private def isAllowedBase64(character: Char): Boolean =
-    isLineBreak(character) || character.equals('=') || isStandardAlphabet(character)
+    character match
+      case '\r' | '\n' | '=' => true
+      case _ => isStandardAlphabet(character)
 
   private def isLineBreak(character: Char): Boolean =
     character match

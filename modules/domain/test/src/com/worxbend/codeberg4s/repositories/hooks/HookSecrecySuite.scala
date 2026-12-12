@@ -30,10 +30,8 @@ final class HookSecrecySuite extends FunSuite:
   test("a hook secret rejects an empty value, because Forgejo reads that as no signing at all"):
     assertEquals(HookSecret.from("").swap.toOption.map(_.field), Some("hookSecret"))
 
-  test("the rejection message never echoes the rejected input"):
-    val message = HookSecret.from("").swap.toOption.map(_.message)
-
-    assert(!message.exists(_.contains("BEGIN")), message)
+  test("the rejection message is fixed and never echoes input"):
+    assertEquals(HookSecret.from(""), Left(ValidationError("hookSecret", "must not be empty")))
 
   test("toString renders the mask, never the material"):
     assertEquals(secret(Material).toString, HookSecret.Redacted)

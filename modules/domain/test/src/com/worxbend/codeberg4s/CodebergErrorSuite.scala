@@ -140,6 +140,16 @@ final class CodebergErrorSuite extends FunSuite:
     assert(!described.contains(secret), "describe leaked the token")
     assert(described.contains(ApiToken.Redacted), described)
 
+  test("describe bounds oversized Validation field and CallContext operation"):
+    val oversized = "x" * (CodebergError.MaxSnippetLength + 500)
+    val valErr    = CodebergError.Validation(oversized, "bad")
+    val apiErr    = CodebergError.Api(Context.copy(operation = oversized), 500, ApiErrorBody.Empty, None)
+
+    assert(!valErr.describe.contains(oversized), valErr.describe)
+    assert(valErr.describe.startsWith(s"invalid ${"x" * CodebergError.MaxSnippetLength}...: bad"), valErr.describe)
+    assert(!apiErr.describe.contains(oversized), apiErr.describe)
+    assert(apiErr.describe.startsWith(s"${"x" * CodebergError.MaxSnippetLength}... GET "), apiErr.describe)
+
   private def token(value: String): ApiToken =
     ApiToken.from(value) match
       case Right(parsed) => parsed

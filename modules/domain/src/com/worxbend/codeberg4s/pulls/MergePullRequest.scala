@@ -99,7 +99,8 @@ object MergePullRequest:
     style match
       case MergeStyle.RebaseUpdateOnly =>
         Left(ValidationError("mergeStyle", "must be a style the merge endpoint accepts, not rebase-update-only"))
-      case accepted                    =>
+      case accepted @ (MergeStyle.Merge | MergeStyle.Rebase | MergeStyle.RebaseMerge | MergeStyle.Squash |
+          MergeStyle.FastForwardOnly | MergeStyle.ManuallyMerged) =>
         Right(
           MergePullRequest(
             style                  = accepted,

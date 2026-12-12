@@ -54,9 +54,9 @@ final class AuthSuite extends FunSuite:
     )
 
   test("a basic username rejection never echoes the rejected input"):
-    val message = Auth.basic("dependabot:leaked", password(Secret)).swap.toOption.map(_.message)
-
-    assert(!message.exists(_.contains("dependabot")), message)
+    Auth.basic("dependabot:leaked", password(Secret)) match
+      case Left(error) => assert(!error.message.contains("dependabot"), error.message)
+      case Right(_)    => fail("expected colon-bearing username to be rejected")
 
   test("anonymous carries no credential at all"):
     assertEquals(Auth.Anonymous.toString, "Anonymous")

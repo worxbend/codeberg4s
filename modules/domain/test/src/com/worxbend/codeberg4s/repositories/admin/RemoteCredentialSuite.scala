@@ -36,10 +36,8 @@ final class RemoteCredentialSuite extends FunSuite:
   test("a remote credential rejects an empty value, which is almost always an unset variable"):
     assertEquals(RemoteCredential.from("").swap.toOption.map(_.field), Some("remoteCredential"))
 
-  test("the rejection message never echoes the rejected input"):
-    val message = RemoteCredential.from("").swap.toOption.map(_.message)
-
-    assert(!message.exists(_.contains("ghp_")), message)
+  test("the rejection message is fixed and never echoes input"):
+    assertEquals(RemoteCredential.from(""), Left(ValidationError("remoteCredential", "must not be empty")))
 
   test("toString renders the mask, never the material"):
     assertEquals(credential(Material).toString, RemoteCredential.Redacted)

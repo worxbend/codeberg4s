@@ -18,8 +18,8 @@ import java.time.Instant
   * `golden/user/user-single-org-shaped.json` is that capture — and `GET /orgs/forgejo` answers with this shape. The two
   * are different projections of one account, not different accounts, and neither payload carries a field saying which
   * it is. The distinction lives in the endpoint. Practically: read [[com.worxbend.codeberg4s.users.User]] when the
-  * caller only needs identity and avatar, and read this when it needs [[visibility]] or [[repoAdminChangeTeamAccess]],
-  * which the user projection does not carry.
+  * caller only needs identity, avatar and visibility, and read this when it needs [[repoAdminChangeTeamAccess]], which
+  * the user projection does not carry.
   *
   * ==Visibility is Forgejo's one `VisibleType`, not an organisation-specific set==
   *

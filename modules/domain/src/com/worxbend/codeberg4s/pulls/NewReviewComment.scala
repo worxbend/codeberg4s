@@ -105,10 +105,10 @@ object NewReviewComment:
     case New
     case Old
 
-    def anchor(remark: NewReviewComment, line: Long): NewReviewComment =
+    def create(path: String, body: String, line: Long): NewReviewComment =
       this match
-        case New => remark.copy(newPosition = Some(line))
-        case Old => remark.copy(oldPosition = Some(line))
+        case New => NewReviewComment(body, path, newPosition = Some(line), oldPosition = None, extraLinesCount = None)
+        case Old => NewReviewComment(body, path, newPosition = None, oldPosition = Some(line), extraLinesCount = None)
 
   private def positioned(
       path: String,
@@ -120,16 +120,7 @@ object NewReviewComment:
       file   <- validPath(path)
       number <- validLine(line)
       remark <- validBody(body)
-    yield side.anchor(
-      NewReviewComment(
-        body            = remark,
-        path            = file,
-        newPosition     = None,
-        oldPosition     = None,
-        extraLinesCount = None,
-      ),
-      number,
-    )
+    yield side.create(file, remark, number)
 
   private def validPath(path: String): Either[ValidationError, String] =
     TrimmedText.nonBlank("path", path)

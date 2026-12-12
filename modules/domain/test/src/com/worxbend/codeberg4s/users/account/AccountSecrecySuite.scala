@@ -35,9 +35,9 @@ final class AccountSecrecySuite extends FunSuite:
     assertEquals(ClientSecret.from("   ").swap.toOption.map(_.field), Some("clientSecret"))
 
   test("the rejection message never echoes the rejected input"):
-    val message = ClientSecret.from("   ").swap.toOption.map(_.message)
-
-    assert(!message.exists(_.contains("gto_")), message)
+    ClientSecret.from(s"\u0001$Material") match
+      case Left(error) => assert(!error.message.contains(Material), error.message)
+      case Right(_)    => fail("expected leading hard-control secret to be rejected")
 
   test("a client secret rejects a control character at either edge rather than trimming it into another credential"):
     val rejected = Vector("\u0001gto_abc", "gto_abc\u0000").map(ClientSecret.from(_).swap.toOption)
