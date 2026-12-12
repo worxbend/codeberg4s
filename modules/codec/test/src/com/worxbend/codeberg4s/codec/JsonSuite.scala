@@ -370,3 +370,9 @@ final class JsonSuite extends FunSuite:
     assertEquals(Json.reasonOf(new RuntimeException("first line\nsecond line")), "first line")
     assertEquals(Json.reasonOf(new RuntimeException("  padded  ")), "padded")
     assertEquals(Json.reasonOf(new RuntimeException("y" * 500)), ("y" * Json.MaxReasonLength) + "...")
+
+  test("bound does not split a UTF-16 surrogate pair at MaxReasonLength"):
+    val prefix  = "a" * (Json.MaxReasonLength - 1)
+    val bounded = Json.bound(s"$prefix😀tail")
+
+    assertEquals(bounded, s"$prefix...")

@@ -19,6 +19,8 @@ import com.worxbend.codeberg4s.paging.PageParams
   */
 private[codeberg4s] object PagingQuery:
 
+  private val PageKey: String = "page"
+
   /** The `page` and `limit` parameters, as almost every Forgejo listing spells them.
     *
     * '''Both, always.''' `golden/MANIFEST.md` records that `limit` alone is silently ignored on some Forgejo endpoints
@@ -31,7 +33,7 @@ private[codeberg4s] object PagingQuery:
     * care, but a fixed order makes a recorded request comparable between runs.
     */
   def window(params: PageParams): List[(String, String)] =
-    List("page" -> params.page.value.toString, "limit" -> params.size.value.toString)
+    List(PageKey -> params.page.value.toString, "limit" -> params.size.value.toString)
 
   /** The `page` parameter on its own, for a route that declares no size parameter at all.
     *
@@ -41,7 +43,7 @@ private[codeberg4s] object PagingQuery:
     * decided by the `Link` header, as it is everywhere else.
     */
   def pageOnly(params: PageParams): List[(String, String)] =
-    List("page" -> params.page.value.toString)
+    List(PageKey -> params.page.value.toString)
 
   /** The `page` and `per_page` parameters, which one route spells that way.
     *
@@ -50,4 +52,4 @@ private[codeberg4s] object PagingQuery:
     * single word is why this function exists rather than [[window]] being reused.
     */
   def perPageWindow(params: PageParams): List[(String, String)] =
-    List("page" -> params.page.value.toString, "per_page" -> params.size.value.toString)
+    List(PageKey -> params.page.value.toString, "per_page" -> params.size.value.toString)

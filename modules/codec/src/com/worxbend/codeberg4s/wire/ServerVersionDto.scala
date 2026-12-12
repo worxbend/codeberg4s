@@ -23,7 +23,7 @@ final case class ServerVersionDto(version: Option[String]) extends WireModel[Ser
     * string: an instance that cannot name itself has not answered the question that was asked.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ServerVersion] =
-    Wire.required(at, "version", version).map(ServerVersion.apply)
+    Wire.required(at, "version", version.filterNot(_.isBlank)).map(ServerVersion.apply)
 
 object ServerVersionDto:
 

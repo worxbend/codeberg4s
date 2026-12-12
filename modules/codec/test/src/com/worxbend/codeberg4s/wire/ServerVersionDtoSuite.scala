@@ -37,6 +37,13 @@ final class ServerVersionDtoSuite extends FunSuite with GoldenFixtures:
         assert(failure.message.contains("version"), failure.message)
       case Right(value)  => fail(s"expected a failure, converted $value")
 
+  test("a blank version string is a decoding failure at $.version"):
+    ServerVersionDto(Some("   ")).toDomain match
+      case Left(failure) =>
+        assertEquals(failure.path.render, "$.version")
+        assert(failure.message.contains("version"), failure.message)
+      case Right(value)  => fail(s"expected a failure, converted $value")
+
   test("a garbage body is a DecodeFailure, not an exception"):
     assert(Json.decode[ServerVersionDto]("not json at all").isLeft)
     assert(Json.decode[ServerVersionDto]("""{"version":"1.2.3""").isLeft)

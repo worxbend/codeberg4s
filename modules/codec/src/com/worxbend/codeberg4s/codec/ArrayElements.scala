@@ -22,6 +22,8 @@ import scala.annotation.tailrec
   */
 private[codeberg4s] object ArrayElements:
 
+  private val EmptyResult: Either[DecodeFailure, Vector[Nothing]] = Right(Vector.empty)
+
   /** Converts every element in order, answering the '''first''' failure or all of the converted values.
     *
     * Written as a loop over a `Vector.newBuilder` rather than as a fold over `Either`, because the fold cost one tuple,
@@ -34,20 +36,22 @@ private[codeberg4s] object ArrayElements:
     *   converts a single element, given the element and its zero-based position
     */
   def convert[D, A](values: Vector[D])(one: (D, Int) => Either[DecodeFailure, A]): Either[DecodeFailure, Vector[A]] =
-    val converted = Vector.newBuilder[A]
-    converted.sizeHint(values.size)
+    if values.isEmpty then EmptyResult
+    else
+      val converted = Vector.newBuilder[A]
+      converted.sizeHint(values.size)
 
-    @tailrec
-    def loop(index: Int): Either[DecodeFailure, Vector[A]] =
-      if index < values.size then
-        one(values(index), index) match
-          case Left(failure)  => Left(failure)
-          case Right(element) =>
-            converted.addOne(element)
-            loop(index + 1)
-      else Right(converted.result())
+      @tailrec
+      def loop(index: Int): Either[DecodeFailure, Vector[A]] =
+        if index < values.size then
+          one(values(index), index) match
+            case Left(failure)  => Left(failure)
+            case Right(element) =>
+              converted.addOne(element)
+              loop(index + 1)
+        else Right(converted.result())
 
-    loop(0)
+      loop(0)
 
   /** Converts every element in order, giving each one its own path inside the response document.
     *

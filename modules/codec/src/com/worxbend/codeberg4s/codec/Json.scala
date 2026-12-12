@@ -144,7 +144,7 @@ object Json:
     * `parsed` is by-name so that the parse happens inside the `try` rather than at the call site, which is the whole
     * point of routing both overloads through here.
     */
-  private def read(parsed: => JsonValue): Either[DecodeFailure, JsonValue] =
+  private inline def read(parsed: => JsonValue): Either[DecodeFailure, JsonValue] =
     try Right(parsed)
     catch case NonFatal(error) => Left(DecodeFailure(JsonPath.Root, reasonOf(error)))
 
@@ -165,5 +165,10 @@ object Json:
       .map(bound)
       .getOrElse(error.getClass.getName)
 
-  private def bound(line: String): String =
-    if line.length <= MaxReasonLength then line else s"${line.take(MaxReasonLength)}$Ellipsis"
+  private[codec] def bound(line: String): String =
+    if line.length <= MaxReasonLength then line
+    else
+      val cut =
+        if Character.isHighSurrogate(line.charAt(MaxReasonLength - 1)) then MaxReasonLength - 1
+        else MaxReasonLength
+      s"${line.substring(0, cut)}$Ellipsis"

@@ -1,0 +1,40 @@
+package com.worxbend.codeberg4s.client
+
+import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.codec.WireModel
+import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
+import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
+
+import munit.FunSuite
+
+final class WireDecodeSuite extends FunSuite:
+
+  private final case class Item(value: String) extends WireModel[String]:
+    override def toDomainAt(at: JsonPath): Either[DecodeFailure, String] = Right(value)
+
+  private def sensitiveDecode[A](result: Either[DecodeFailure, A]): Decode[A] =
+    new Decode[A]:
+      override def apply(body: ResponseBody): Either[DecodeFailure, A] = result
+      override def sensitive: Boolean                                  = true
+
+  test("single preserves sensitive flag and maps domain conversion"):
+    val decoder = WireDecode.single(sensitiveDecode(Right(Item("ok"))))(_.toDomain)
+
+    assert(decoder.sensitive)
+    assertEquals(decoder(ResponseBody.utf8("{}")), Right("ok"))
+
+  test("vector and searchResults preserve sensitive flag"):
+    val vecDecoder = WireDecode.vector(sensitiveDecode(Right(Vector(Item("a")))))
+    val searchDecoder = WireDecode.searchResults(sensitiveDecode(Right(SearchEnvelopeDto(Some(true), Vector(Item("b"))))))
+
+    assert(vecDecoder.sensitive)
+    assert(searchDecoder.sensitive)
+    assertEquals(vecDecoder(ResponseBody.utf8("[]")), Right(Vector("a")))
+    assertEquals(searchDecoder(ResponseBody.utf8("{}")), Right(Vector("b")))
+
+  test("optional preserves sensitive flag and treats blank body as None"):
+    val decoder = WireDecode.optional(sensitiveDecode(Right("token-secret")))
+
+    assert(decoder.sensitive)
+    assertEquals(decoder(ResponseBody.utf8("   \t\n ")), Right(None))
+    assertEquals(decoder(ResponseBody.utf8("payload")), Right(Some("token-secret")))

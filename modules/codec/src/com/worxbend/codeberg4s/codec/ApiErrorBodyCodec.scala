@@ -40,9 +40,17 @@ object ApiErrorBodyCodec:
     *   what could be understood, never an error
     */
   def parse(body: String): ApiErrorBody =
-    Json
-      .decode[ApiErrorBody](body)
-      .getOrElse(ApiErrorBody.Empty)
+    if !startsWithObject(body, 0) then ApiErrorBody.Empty
+    else Json.decode[ApiErrorBody](body).getOrElse(ApiErrorBody.Empty)
+
+  @scala.annotation.tailrec
+  private def startsWithObject(body: String, index: Int): Boolean =
+    if index >= body.length then false
+    else
+      body.charAt(index) match
+        case ' ' | '\t' | '\r' | '\n' => startsWithObject(body, index + 1)
+        case '{' => true
+        case _   => false
 
   /** The reader behind [[parse]]. Exposed so a caller decoding an error body inside a larger document — a batch
     * endpoint, a test — reuses exactly the same leniency.

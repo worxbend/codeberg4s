@@ -21,6 +21,11 @@ import java.time.Instant
   */
 object Wire:
 
+  private val RightNone: Either[DecodeFailure, Option[Nothing]] = Right(None)
+
+  private def missing(at: JsonPath, field: String): Left[DecodeFailure, Nothing] =
+    Left(DecodeFailure(at.field(field), s"required field '$field' is missing, null, or not of the expected JSON kind"))
+
   /** Demands a field the domain cannot represent without.
     *
     * The message names all three wire shapes [[JsonFields]] folds into one `None` — absent, `null`, and present with a
@@ -36,9 +41,9 @@ object Wire:
     *   the value, or a failure at `at.field(field)`
     */
   def required[A](at: JsonPath, field: String, value: Option[A]): Either[DecodeFailure, A] =
-    value.toRight(
-      DecodeFailure(at.field(field), s"required field '$field' is missing, null, or not of the expected JSON kind")
-    )
+    value match
+      case Some(present) => Right(present)
+      case None          => missing(at, field)
 
   /** Demands a field and puts it through a domain smart constructor in one step.
     *
@@ -49,10 +54,12 @@ object Wire:
   def validated[A, B](at: JsonPath, field: String, value: Option[A])(
       construct: A => Either[ValidationError, B]
   ): Either[DecodeFailure, B] =
-    for
-      present   <- required(at, field, value)
-      validated <- construct(present).left.map(error => DecodeFailure(at.field(field), error.message))
-    yield validated
+    value match
+      case None          => missing(at, field)
+      case Some(present) =>
+        construct(present) match
+          case Right(built) => Right(built)
+          case Left(error)  => Left(DecodeFailure(at.field(field), error.message))
 
   /** Runs an optional field through a smart constructor, keeping absence and rejecting a bad value.
     *
@@ -74,7 +81,7 @@ object Wire:
       construct: A => Either[ValidationError, B]
   ): Either[DecodeFailure, Option[B]] =
     value match
-      case None          => Right(None)
+      case None          => RightNone
       case Some(present) =>
         construct(present) match
           case Right(built) => Right(Some(built))
@@ -100,8 +107,11 @@ object Wire:
       convert: (A, JsonPath) => Either[DecodeFailure, B]
   ): Either[DecodeFailure, Option[B]] =
     dto match
-      case None        => Right(None)
-      case Some(value) => convert(value, at.field(field)).map(Some.apply)
+      case None        => RightNone
+      case Some(value) =>
+        convert(value, at.field(field)) match
+          case Right(built)  => Right(Some(built))
+          case Left(failure) => Left(failure)
 
   /** Converts a nested DTO the domain cannot do without, rooting its own failures at the field it was read from.
     *
@@ -120,7 +130,9 @@ object Wire:
   def requiredNested[A, B](at: JsonPath, field: String, dto: Option[A])(
       convert: (A, JsonPath) => Either[DecodeFailure, B]
   ): Either[DecodeFailure, B] =
-    required(at, field, dto).flatMap(convert(_, at.field(field)))
+    dto match
+      case None        => missing(at, field)
+      case Some(value) => convert(value, at.field(field))
 
   /** The largest whole-second count a [[scala.concurrent.duration.FiniteDuration]] can hold, since it stores nanos. */
   private val MaxSeconds: Long = Long.MaxValue / 1_000_000_000L
@@ -139,11 +151,8 @@ object Wire:
     *   the duration, or a failure at `at.field(field)` that does not echo the raw value
     */
   private[codeberg4s] def seconds(at: JsonPath, field: String, value: Long): Either[DecodeFailure, FiniteDuration] =
-    Either.cond(
-      value >= -MaxSeconds && value <= MaxSeconds,
-      value.seconds,
-      DecodeFailure(at.field(field), s"$field is outside the representable duration range"),
-    )
+    if value >= -MaxSeconds && value <= MaxSeconds then Right(value.seconds)
+    else Left(DecodeFailure(at.field(field), s"$field is outside the representable duration range"))
 
   /** Turns a wire count of epoch seconds into an instant, failing instead of throwing when it cannot be represented.
     *
@@ -158,8 +167,5 @@ object Wire:
     *   the instant, or a failure at `at.field(field)` that does not echo the raw value
     */
   private[codeberg4s] def epochSecond(at: JsonPath, field: String, value: Long): Either[DecodeFailure, Instant] =
-    Either.cond(
-      value >= Instant.MIN.getEpochSecond && value <= Instant.MAX.getEpochSecond,
-      Instant.ofEpochSecond(value),
-      DecodeFailure(at.field(field), s"$field is outside the representable instant range"),
-    )
+    if value >= Instant.MIN.getEpochSecond && value <= Instant.MAX.getEpochSecond then Right(Instant.ofEpochSecond(value))
+    else Left(DecodeFailure(at.field(field), s"$field is outside the representable instant range"))

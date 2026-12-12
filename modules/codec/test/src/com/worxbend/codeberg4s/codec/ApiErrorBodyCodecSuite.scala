@@ -102,3 +102,8 @@ final class ApiErrorBodyCodecSuite extends FunSuite with GoldenFixtures:
     val parsed = ApiErrorBodyCodec.parse("""{"message":"boom","trace_id":"abc","retry_after":30}""")
 
     assertEquals(parsed.message, Some("boom"))
+
+  test("leading whitespace before a JSON object still parses"):
+    val parsed = ApiErrorBodyCodec.parse(" \t\r\n  {\"message\":\"boom\"}")
+
+    assertEquals(parsed.message, Some("boom"))

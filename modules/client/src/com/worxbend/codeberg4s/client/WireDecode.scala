@@ -30,7 +30,9 @@ private[codeberg4s] object WireDecode:
     *   the DTO's own projection, which reports the JSON path of whatever the domain required and did not get
     */
   def single[D, A](wire: Decode[D])(toDomain: D => Either[DecodeFailure, A]): Decode[A] =
-    (body: ResponseBody) => wire(body).flatMap(toDomain)
+    new Decode[A]:
+      override def apply(body: ResponseBody): Either[DecodeFailure, A] = wire(body).flatMap(toDomain)
+      override def sensitive: Boolean                                  = wire.sensitive
 
   /** A decoder for a response whose whole body is a JSON array, converted element by element.
     *
@@ -75,4 +77,7 @@ private[codeberg4s] object WireDecode:
     *   the decoder for the body when there is one
     */
   def optional[A](present: Decode[A]): Decode[Option[A]] =
-    (body: ResponseBody) => if body.isBlank then Right(None) else present(body).map(Some.apply)
+    new Decode[Option[A]]:
+      override def apply(body: ResponseBody): Either[DecodeFailure, Option[A]] =
+        if body.isBlank then Right(None) else present(body).map(Some.apply)
+      override def sensitive: Boolean                                          = present.sensitive
