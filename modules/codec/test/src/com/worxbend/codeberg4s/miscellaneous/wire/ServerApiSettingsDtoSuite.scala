@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.codec.GoldenFixtures
-import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.codec.{GoldenFixtures, Json}
 import com.worxbend.codeberg4s.miscellaneous.ServerApiSettings
 
 import munit.FunSuite
@@ -44,6 +44,27 @@ final class ServerApiSettingsDtoSuite extends FunSuite with GoldenFixtures:
   test("an instance that will not say what its default page size is fails at $.default_paging_num"):
     ServerApiSettingsDto(Some(50L), None, None, None).toDomain match
       case Left(failure) => assertEquals(failure.path.render, "$.default_paging_num")
+      case Right(value)  => fail(s"expected a failure, converted $value")
+
+  test("zero or negative max_response_items fails at $.max_response_items"):
+    Vector(0L, -1L).foreach: invalid =>
+      ServerApiSettingsDto(Some(invalid), Some(30L), None, None).toDomain match
+        case Left(failure) => assertEquals(failure.path.render, "$.max_response_items")
+        case Right(value)  => fail(s"expected a failure for $invalid, converted $value")
+
+  test("zero or negative default_paging_num fails at $.default_paging_num"):
+    Vector(0L, -5L).foreach: invalid =>
+      ServerApiSettingsDto(Some(50L), Some(invalid), None, None).toDomain match
+        case Left(failure) => assertEquals(failure.path.render, "$.default_paging_num")
+        case Right(value)  => fail(s"expected a failure for $invalid, converted $value")
+
+  test("non-root toDomainAt prefixes positivity failures with the enclosing path"):
+    ServerApiSettingsDto(Some(0L), Some(30L), None, None).toDomainAt(JsonPath.Root.field("settings")) match
+      case Left(failure) => assertEquals(failure.path.render, "$.settings.max_response_items")
+      case Right(value)  => fail(s"expected a failure, converted $value")
+
+    ServerApiSettingsDto(Some(50L), Some(-2L), None, None).toDomainAt(JsonPath.Root.field("settings")) match
+      case Left(failure) => assertEquals(failure.path.render, "$.settings.default_paging_num")
       case Right(value)  => fail(s"expected a failure, converted $value")
 
   test("the two fields describing other endpoints stay optional"):

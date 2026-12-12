@@ -102,6 +102,14 @@ final class ContentEntryKindsSuite extends FunSuite with GoldenFixtures:
       case None  => ()
       case other => fail(s"expected no payload, got $other")
 
+  test("an unknown content type fails at type with a fixed message that does not echo the declared value"):
+    val body    = Json.render(JsonValue.Obj.from(derived(FileCapture, Seq("type" -> JsonValue.Str("secret-kind")))))
+    val failure = Json.decode[ContentEntryDto](body).flatMap(_.toDomain).swap.toOption
+
+    assertEquals(failure.map(_.path.render), Some("$.type"))
+    assertEquals(failure.map(_.message), Some("unknown content type"))
+    assert(!failure.exists(_.message.contains("secret-kind")))
+
   /** The first contents object of a capture, as a plain map, with `overrides` applied on top. */
   private def derived(fixture: String, overrides: Seq[(String, JsonValue)]): Map[String, JsonValue] =
     val parsed = Json.parse(golden(fixture)).getOrElse(fail(s"$fixture is not valid JSON"))

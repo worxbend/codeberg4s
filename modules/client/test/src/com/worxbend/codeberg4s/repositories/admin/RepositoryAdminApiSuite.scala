@@ -7,6 +7,7 @@ import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
+import com.worxbend.codeberg4s.core.ApiPipeline
 import com.worxbend.codeberg4s.issues.TrackedTimeQuery
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
@@ -613,8 +614,28 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
   test("a 200 whose payload does not fit the model becomes DecodingFailed, never an escaping codec exception"):
     onApi(responding(200, """{"remote_address":"https://example.test"}""")): api =>
       api.mirrors.attempt.pushMirror(Handle, Name, Mirror).map:
-        case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.remote_name")
+        case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$")
         case other                                             => fail(s"expected a decoding failure, got $other")
+
+  test("a push-mirror body that does not decode withholds raw remote_address credentials from failure diagnostics"):
+    val undecodable = """{"remote_address":"https://bot:secret@remote.example/owner/repo.git"}"""
+    val single      = onApi(responding(200, undecodable))(api => api.mirrors.attempt.pushMirror(Handle, Name, Mirror))
+    val listing     =
+      onApi(responding(200, s"[$undecodable]"))(api => api.mirrors.attempt.pushMirrors(Handle, Name, PageParams.First))
+
+    for
+      one  <- single
+      many <- listing
+    yield
+      for (outcome, rawLength) <- List((one, undecodable.length), (many, undecodable.length + 2)) do
+        outcome match
+          case Left(error @ CodebergError.DecodingFailed(_, snippet, path, _)) =>
+            assertEquals(path.render, "$")
+            assertEquals(snippet, ApiPipeline.redactedSnippet(rawLength))
+            assert(!snippet.contains("secret"), s"the credential reached the snippet: $snippet")
+            assert(!error.describe.contains("secret"), s"the credential reached the description: ${error.describe}")
+          case other                                                           =>
+            fail(s"expected a decoding failure, got $other")
 
   test("a failure carries the operation id of the endpoint it came from, so an alert can name it"):
     onApi(responding(403, RepositoryAdminApiSuite.ForbiddenBody)): api =>

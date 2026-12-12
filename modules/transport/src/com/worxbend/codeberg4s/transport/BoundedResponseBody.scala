@@ -82,27 +82,13 @@ private[transport] object BoundedResponseBody:
       // ByteArrayOutputStream cannot grow past MaxArrayBytes even if the caller's
       // Long limit is larger. Small bodies under such limits still work.
       val effectiveLimit = math.min(limit, MaxArrayBytes)
-      if effectiveLimit <= 0L then
-        if stream.read() < 0 then Right(Array.emptyByteArray)
-        else
-          Left(
-            TransportFailure(
-              TransportCause.ResponseTooLarge(s"decoded stream length limit of $effectiveLimit bytes exceeded")
-            )
-          )
+      if effectiveLimit <= 0L then readAtLimit(stream, effectiveLimit, Array.emptyByteArray)
       else
         val output = ByteArrayOutputStream()
         val buffer = new Array[Byte](math.min(effectiveLimit, BufferSize.toLong).toInt)
         @tailrec
-        def read(remaining: Long): Either[TransportFailure, Array[Byte]] =
-          if remaining <= 0L then
-            if stream.read() < 0 then Right(output.toByteArray)
-            else
-              Left(
-                TransportFailure(
-                  TransportCause.ResponseTooLarge(s"decoded stream length limit of $effectiveLimit bytes exceeded")
-                )
-              )
+        def readLoop(remaining: Long): Either[TransportFailure, Array[Byte]] =
+          if remaining <= 0L then readAtLimit(stream, effectiveLimit, output.toByteArray)
           else
             val requested = math.min(remaining, buffer.length.toLong).toInt
             val count     = stream.read(buffer, 0, requested)
@@ -115,12 +101,28 @@ private[transport] object BoundedResponseBody:
               )
             else if count > 0 then
               output.write(buffer, 0, count)
-              read(remaining - count.toLong)
-            else
-              // Defensive progress for foreign streams returning zero on a read.
-              val byte = stream.read()
-              if byte < 0 then Right(output.toByteArray)
-              else
-                output.write(byte)
-                read(remaining - 1L)
-        read(effectiveLimit)
+              readLoop(remaining - count.toLong)
+            else if readSingleByte(stream, output) then readLoop(remaining - 1L)
+            else Right(output.toByteArray)
+        readLoop(effectiveLimit)
+
+  private def readAtLimit(
+      stream: InputStream,
+      effectiveLimit: Long,
+      bytes: => Array[Byte],
+  ): Either[TransportFailure, Array[Byte]] =
+    if stream.read() < 0 then Right(bytes)
+    else
+      Left(
+        TransportFailure(
+          TransportCause.ResponseTooLarge(s"decoded stream length limit of $effectiveLimit bytes exceeded")
+        )
+      )
+
+  private def readSingleByte(stream: InputStream, output: ByteArrayOutputStream): Boolean =
+    // Defensive progress for foreign streams returning zero on a read.
+    val byte = stream.read()
+    if byte < 0 then false
+    else
+      output.write(byte)
+      true

@@ -53,6 +53,6 @@ object CompareDto:
   def fromFields(fields: JsonFields): CompareDto =
     CompareDto(
       totalCommits = fields.number("total_commits"),
-      commits      = fields.nestedAll("commits").map(CommitDto.fromFields),
-      files        = fields.nestedAll("files").map(CommitAffectedFileDto.fromFields),
+      commits      = fields.mapObjects("commits")(CommitDto.fromFields),
+      files        = fields.mapObjects("files")(CommitAffectedFileDto.fromFields),
     )

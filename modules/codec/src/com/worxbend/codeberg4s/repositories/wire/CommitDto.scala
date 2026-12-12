@@ -94,7 +94,7 @@ object CommitDto:
       commit    = fields.nested("commit").map(RepoCommitDto.fromFields),
       author    = fields.nested("author").map(UserDto.fromFields),
       committer = fields.nested("committer").map(UserDto.fromFields),
-      parents   = fields.nestedAll("parents").map(CommitMetaDto.fromFields),
-      files     = fields.nestedAll("files").map(CommitAffectedFileDto.fromFields),
+      parents   = fields.mapObjects("parents")(CommitMetaDto.fromFields),
+      files     = fields.mapObjects("files")(CommitAffectedFileDto.fromFields),
       stats     = fields.nested("stats").map(CommitStatsDto.fromFields),
     )

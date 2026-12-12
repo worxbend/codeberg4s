@@ -58,7 +58,7 @@ object GitTreeDto:
     GitTreeDto(
       sha        = fields.text("sha"),
       url        = fields.text("url"),
-      entries    = fields.nestedAll("tree").map(GitEntryDto.fromFields),
+      entries    = fields.mapObjects("tree")(GitEntryDto.fromFields),
       page       = fields.number("page"),
       totalCount = fields.number("total_count"),
       truncated  = fields.boolean("truncated"),

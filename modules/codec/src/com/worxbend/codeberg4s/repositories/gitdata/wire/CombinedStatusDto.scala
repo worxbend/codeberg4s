@@ -71,7 +71,7 @@ object CombinedStatusDto:
       sha        = fields.text("sha"),
       state      = fields.text("state"),
       totalCount = fields.number("total_count"),
-      statuses   = fields.nestedAll("statuses").map(CommitStatusDto.fromFields),
+      statuses   = fields.mapObjects("statuses")(CommitStatusDto.fromFields),
       repository = fields.nested("repository").map(RepositoryDto.fromFields),
       commitUrl  = fields.text("commit_url"),
       url        = fields.text("url"),

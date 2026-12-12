@@ -1,7 +1,12 @@
 package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
-import com.worxbend.codeberg4s.issues.{DueDateChange, EditIssue, MilestoneChange}
+import com.worxbend.codeberg4s.issues.{DueDateChange, EditIssue, IssueStateChange, LabelId, MilestoneChange, MilestoneId}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
+
+import java.time.Instant
 
 /** Forgejo's `EditIssueOption` request model — the body of `PATCH /repos/{owner}/{repo}/issues/{index}`.
   *
@@ -26,11 +31,31 @@ import com.worxbend.codeberg4s.issues.{DueDateChange, EditIssue, MilestoneChange
   */
 private[codeberg4s] object EditIssueOptionDto:
 
+  /** The wire key of the title, shared with `CreateIssueOption` and both pull-request bodies. */
+  val TitleKey: String = "title"
+
+  /** The wire key of the Markdown body, shared with `CreateIssueOption` and both pull-request bodies. */
+  val BodyKey: String = "body"
+
+  /** The wire key of the assignee login list, shared with `CreateIssueOption` and both pull-request bodies. */
+  val AssigneesKey: String = "assignees"
+
+  /** The wire key of the label id list, shared with `CreateIssueOption` and both pull-request bodies. */
+  val LabelsKey: String = "labels"
+
   /** The wire key of the milestone, shared with `CreateIssueOption` and both pull-request bodies. */
   val MilestoneKey: String = "milestone"
 
+  /** The wire key of the lifecycle state change, shared with `EditPullRequestOptionDto`. */
+  val StateKey: String = "state"
+
   /** The wire key of a deadline, shared with `CreateIssueOption` and both pull-request bodies. */
   val DueDateKey: String = "due_date"
+
+  /** The wire key of the Git reference, shared with `CreateIssueOption`. */
+  val RefKey: String = "ref"
+
+  private val UnsetDueDateKey: String = "unset_due_date"
 
   /** The number Forgejo reads as "no milestone". Not a `MilestoneId`, which refuses anything below one — that refusal
     * is what keeps this spelling out of every other request.
@@ -39,18 +64,47 @@ private[codeberg4s] object EditIssueOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditIssue): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    appendEditHeaderFields(builder, command.title, command.body, command.assignees)
+    appendEditTrackingFields(builder, command.milestone, command.state)
+    command.dueDate.foreach(change => builder.addOne(dueDateField(change)).discard)
+    command.ref.foreach(reference  => builder.addOne(RefKey -> JsonValue.Str(reference)).discard)
+    Json.render(JsonValue.Obj(builder.result()))
 
-  private def fields(command: EditIssue): List[(String, JsonValue)] =
-    List(
-      command.title.map(text       => "title" -> JsonValue.Str(text)),
-      command.body.map(text        => "body" -> JsonValue.Str(text)),
-      command.assignees.map(logins => "assignees" -> WireValues.strings(logins)),
-      command.milestone.map(milestoneField),
-      command.state.map(change     => "state" -> JsonValue.Str(change.wireValue)),
-      command.dueDate.map(dueDateField),
-      command.ref.map(reference    => "ref" -> JsonValue.Str(reference)),
-    ).flatten
+  /** Appends the optional fields shared by `CreateIssueOption` and `CreatePullRequestOption` in wire order. */
+  private[codeberg4s] def appendCreateOptionalFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      body: Option[String],
+      assignees: Vector[String],
+      labels: Vector[LabelId],
+      milestone: Option[MilestoneId],
+      dueDate: Option[Instant],
+  ): Unit =
+    body.foreach(text      => builder.addOne(BodyKey -> JsonValue.Str(text)).discard)
+    if assignees.nonEmpty then builder.addOne(AssigneesKey -> WireValues.strings(assignees)).discard
+    if labels.nonEmpty then builder.addOne(LabelsKey -> WireValues.identifiers(labels.map(_.value))).discard
+    milestone.foreach(id   => builder.addOne(MilestoneKey -> WireValues.identifier(id.value)).discard)
+    dueDate.foreach(moment => builder.addOne(DueDateKey -> JsonValue.Str(Timestamps.render(moment))).discard)
+
+  /** Appends the text and assignee replacement fields shared by `EditIssueOption` and `EditPullRequestOption`. */
+  private[codeberg4s] def appendEditHeaderFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      title: Option[String],
+      body: Option[String],
+      assignees: Option[Vector[String]],
+  ): Unit =
+    title.foreach(text       => builder.addOne(TitleKey -> JsonValue.Str(text)).discard)
+    body.foreach(text        => builder.addOne(BodyKey -> JsonValue.Str(text)).discard)
+    assignees.foreach(logins => builder.addOne(AssigneesKey -> WireValues.strings(logins)).discard)
+
+  /** Appends the milestone and state transition fields shared by `EditIssueOption` and `EditPullRequestOption`. */
+  private[codeberg4s] def appendEditTrackingFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      milestone: Option[MilestoneChange],
+      state: Option[IssueStateChange],
+  ): Unit =
+    milestone.foreach(change => builder.addOne(milestoneField(change)).discard)
+    state.foreach(change     => builder.addOne(StateKey -> JsonValue.Str(change.wireValue)).discard)
 
   /** The one key a milestone change becomes: the id to move into, or [[NoMilestone]] to move out.
     *
@@ -69,5 +123,5 @@ private[codeberg4s] object EditIssueOptionDto:
     */
   def dueDateField(change: DueDateChange): (String, JsonValue) =
     change match
-      case DueDateChange.DueBy(moment) => DueDateKey       -> JsonValue.Str(Timestamps.render(moment))
-      case DueDateChange.Clear         => "unset_due_date" -> JsonValue.Bool(true)
+      case DueDateChange.DueBy(moment) => DueDateKey      -> JsonValue.Str(Timestamps.render(moment))
+      case DueDateChange.Clear         => UnsetDueDateKey -> JsonValue.Bool(true)

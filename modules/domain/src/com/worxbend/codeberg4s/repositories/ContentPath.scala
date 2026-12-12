@@ -53,7 +53,7 @@ object ContentPath:
     def value: String = path
 
     /** The path split on `/`, for appending to a request path one segment at a time. */
-    def segments: List[String] = path.split('/').toList
+    def segments: List[String] = PathSegment.split(path)
 
     /** The last segment — the file or directory's own name.
       *

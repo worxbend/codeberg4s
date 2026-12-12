@@ -1,12 +1,14 @@
 package com.worxbend.codeberg4s.core
 
 import com.worxbend.codeberg4s.ApiErrorBody
+import com.worxbend.codeberg4s.BaseUri
 import com.worxbend.codeberg4s.CallContext
 import com.worxbend.codeberg4s.CodebergConfig
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.TransportCause
+import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
@@ -92,6 +94,32 @@ final class ApiPipelineSuite extends FunSuite:
 
     assertEquals(result, Right("payload"))
     assertEquals(http.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***"))
+
+  test("the URI is scrubbed per segment, per query parameter, and across boundaries when auth carries secrets"):
+    given Decode[String] = body => Right(body.text)
+    val secret           = "sec/ret"
+    val token            = ApiToken.from(secret).getOrElse(fail("valid test token"))
+    val base             = BaseUri.from("https://codeberg.org/api/v1").getOrElse(fail("valid test base uri"))
+    val authedConfig     = config.copy(auth = Auth.Token(token), baseUri = base)
+    val http             = FakeHttpPort.always(responseOf(200, "payload"))
+    val pipeline         = ApiPipeline[Exec.Result](http, authedConfig, FakeTimer(0L), silent, stubErrorBody)(using
+      Exec.eitherExec)(using JitterSource.Deterministic)
+    val request          = CodebergRequest(
+      operation = "repos.get",
+      method    = HttpMethod.Get,
+      path      = List("repos", s"pre $secret", "sec", "ret"),
+      query     = List(("Token", "raw-token"), ("q", s"find $secret"), ("ok", "a b")),
+      headers   = Nil,
+      body      = None,
+    )
+
+    val result = pipeline.call[String](request, RetryEligibility.IdempotentOnly)
+
+    assertEquals(result, Right("payload"))
+    assertEquals(
+      http.uris,
+      Vector("https://codeberg.org/api/v1/repos/pre%20%2A%2A%2A/***?Token=***&q=find%20%2A%2A%2A&ok=a%20b"),
+    )
 
   test("an ordinary call reads its body under the configured response bound"):
     given Decode[String] = body => Right(body.text)

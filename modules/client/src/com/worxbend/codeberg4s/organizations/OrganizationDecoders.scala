@@ -3,17 +3,12 @@ package com.worxbend.codeberg4s.organizations
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
-import com.worxbend.codeberg4s.issues.Label
-import com.worxbend.codeberg4s.issues.wire.LabelDto
+import com.worxbend.codeberg4s.issues.{IssueDecoders, Label}
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationDto, OrganizationPermissionsDto, TeamDto}
-import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.repositories.admin.RepositoryActivity
-import com.worxbend.codeberg4s.repositories.admin.wire.ActivityDto
-import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
-import com.worxbend.codeberg4s.users.User
-import com.worxbend.codeberg4s.users.social.BlockedUser
-import com.worxbend.codeberg4s.users.social.wire.BlockedUserDto
-import com.worxbend.codeberg4s.users.wire.UserDto
+import com.worxbend.codeberg4s.repositories.admin.{RepositoryActivity, RepositoryAdminDecoders}
+import com.worxbend.codeberg4s.repositories.{Repository, RepositoryDecoders}
+import com.worxbend.codeberg4s.users.social.{BlockedUser, SocialDecoders}
+import com.worxbend.codeberg4s.users.{User, UserDecoders}
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 /** Every response shape the five API classes of this package can receive, decoded once and shared.
@@ -47,11 +42,11 @@ import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
   * [[com.worxbend.codeberg4s.repositories.hooks.WebhookDecoders]] and [[com.worxbend.codeberg4s.quota.QuotaDecoders]],
   * shared with the repository and account surfaces, so the sensitive marking on webhooks holds on every route at once.
   */
-private[organizations] object OrganizationDecoders:
+private[codeberg4s] object OrganizationDecoders:
 
   /** One organisation object, as `GET /orgs/{org}` returns it. */
   val organization: Decode[Organization] =
-    WireDecode.single(Json.decoder[OrganizationDto])(_.toDomain)
+    WireDecode.model(Json.decoder[OrganizationDto])
 
   /** A bare array of organisation objects, as `GET /orgs` and `GET /users/{username}/orgs` return it. */
   val organizations: Decode[Vector[Organization]] =
@@ -59,7 +54,7 @@ private[organizations] object OrganizationDecoders:
 
   /** One team object, as `GET /teams/{id}` returns it. */
   val team: Decode[Team] =
-    WireDecode.single(Json.decoder[TeamDto])(_.toDomain)
+    WireDecode.model(Json.decoder[TeamDto])
 
   /** A bare array of team objects, as `GET /orgs/{org}/teams` returns it. */
   val teams: Decode[Vector[Team]] =
@@ -67,19 +62,19 @@ private[organizations] object OrganizationDecoders:
 
   /** A bare array of user objects, as the member and team-member listings return it. */
   val users: Decode[Vector[User]] =
-    WireDecode.vector(Json.decoder[Vector[UserDto]])
+    UserDecoders.users
 
   /** A bare array of repository objects, as the organisation and team repository listings return it. */
   val repositories: Decode[Vector[Repository]] =
-    WireDecode.vector(Json.decoder[Vector[RepositoryDto]])
+    RepositoryDecoders.repositories
 
   /** One user object, as `GET /teams/{id}/members/{username}` returns it. */
   val user: Decode[User] =
-    WireDecode.single(Json.decoder[UserDto])(_.toDomain)
+    UserDecoders.user
 
   /** One repository object, as `GET /teams/{id}/repos/{org}/{repo}` returns it. */
   val repository: Decode[Repository] =
-    WireDecode.single(Json.decoder[RepositoryDto])(_.toDomain)
+    RepositoryDecoders.repository
 
   /** The `{"ok", "data"}` envelope the team search returns; see the object note. */
   val teamSearchResults: Decode[Vector[Team]] =
@@ -87,19 +82,19 @@ private[organizations] object OrganizationDecoders:
 
   /** One label object, as the organisation label routes return it. */
   val label: Decode[Label] =
-    WireDecode.single(Json.decoder[LabelDto])(_.toDomain)
+    IssueDecoders.label
 
   /** A bare array of label objects; `golden/organization/org-labels-list.json` is a capture of exactly this. */
   val labels: Decode[Vector[Label]] =
-    WireDecode.vector(Json.decoder[Vector[LabelDto]])
+    IssueDecoders.labels
 
   /** A bare array of activity entries, as the organisation and team feeds return them. */
   val activities: Decode[Vector[RepositoryActivity]] =
-    WireDecode.vector(Json.decoder[Vector[ActivityDto]])
+    RepositoryAdminDecoders.activities
 
   /** A bare array of block records, as `GET /orgs/{org}/list_blocked` returns it. */
   val blockedUsers: Decode[Vector[BlockedUser]] =
-    WireDecode.vector(Json.decoder[Vector[BlockedUserDto]])
+    SocialDecoders.blockedUsers
 
   /** The five effective permission flags, as `GET /users/{username}/orgs/{org}/permissions` returns them. */
   val permissions: Decode[OrganizationPermissions] =

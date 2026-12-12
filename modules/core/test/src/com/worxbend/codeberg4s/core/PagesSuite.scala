@@ -213,3 +213,8 @@ final class PagesSuite extends FunSuite:
     assertEquals(ListEnvelope.countOf(Some(-1L)), None)
     assertEquals(ListEnvelope.countOf(Some(Int.MaxValue.toLong + 1L)), None)
     assertEquals(ListEnvelope.countOf(None), None)
+
+  test("ListEnvelope is covariant in its item type"):
+    val specific: ListEnvelope[String] = ListEnvelope(Vector("item"), Some(1))
+    val widened: ListEnvelope[AnyRef]  = specific
+    assertEquals(widened.items, Vector("item"))

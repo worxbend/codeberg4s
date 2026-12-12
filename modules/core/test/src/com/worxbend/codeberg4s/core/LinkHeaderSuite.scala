@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.core
 
 import munit.FunSuite
 
+import scala.collection.immutable.TreeMap
+
 final class LinkHeaderSuite extends FunSuite:
 
   private val forgejoHeader: String =
@@ -83,6 +85,18 @@ final class LinkHeaderSuite extends FunSuite:
 
   test("an empty header yields an empty map"):
     assertEquals(LinkHeader.parse(""), Map.empty[String, String])
+
+  test("a blank header yields an empty map"):
+    assertEquals(LinkHeader.parse("  \t\n  "), Map.empty[String, String])
+
+  test("parsed Link headers are backed by a TreeMap"):
+    val parsed = LinkHeader.parse(
+      "<a?page=1>; rel=\"first\",<a?page=2>; rel=\"prev\",<a?page=4>; rel=\"next\",<a?page=9>; rel=\"last\",<a?alt>; rel=\"alternate\"",
+    )
+    assert(parsed.match
+      case _: TreeMap[?, ?] => true
+      case _                => false)
+    assertEquals(parsed.size, 5)
 
   test("an unreadable element is skipped while its readable neighbour survives"):
     assertEquals(LinkHeader.parse("garbage,<a?page=2>; rel=\"next\""), Map("next" -> "a?page=2"))

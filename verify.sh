@@ -85,7 +85,13 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-12 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.26.0 at 40
-# tokens — 135 groups, after Loop 1/20 deduplicated domain enum/token parsers,
+# tokens — 121 groups, after Loop 2/20 (FIX-09) deduplicated Attachment/ReleaseAsset
+# projections, CreateRepoOption bridges, shared client *Decoders, and aligned
+# PlainText/QuotaQueries/GitDataQueries.blobs. Previously on 2026-12-12 it read
+# 128 groups, after Loop 2/20 deduplicated codec request DTO field
+# builders across issues, pulls, milestones, wiki pages, teams, releases, and
+# attachments. Previously on 2026-12-12 it read 135 groups, after Loop 1/20
+# deduplicated domain enum/token parsers,
 # header parameter parsing, diagnostic text bounding, CreateRepoOption field
 # rendering, envelope decoders, and ValidationError mapping. Earlier on
 # 2026-09-30 it read 151 groups, after the review fixes collapsed the duplicated
@@ -145,7 +151,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=135
+readonly CPD_BASELINE_GROUPS=121
 
 with_slow=false
 nightly=false

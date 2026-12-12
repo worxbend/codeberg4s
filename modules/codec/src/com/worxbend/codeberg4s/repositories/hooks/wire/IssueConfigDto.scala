@@ -74,7 +74,7 @@ object IssueConfigDto:
   def fromFields(fields: JsonFields): IssueConfigDto =
     IssueConfigDto(
       blankIssuesEnabled = fields.boolean("blank_issues_enabled"),
-      contactLinks       = fields.nestedAll(ContactLinksKey).map(IssueContactLinkDto.fromFields),
+      contactLinks       = fields.mapObjects(ContactLinksKey)(IssueContactLinkDto.fromFields),
     )
 
 /** Forgejo's `IssueConfigValidation` model — the verdict on a repository's issue config.

@@ -93,6 +93,24 @@ final class AccessTokenDtoSuite extends FunSuite:
       case Left(problem) => assertEquals(problem.path.render, "$[1].id")
       case Right(tokens) => fail(s"expected the second element to fail, got $tokens")
 
+  test("malformed scopes or repositories elements fail at their original member index"):
+    Vector("null", "7", "{}").foreach: bad =>
+      val decoded = Json.decode[AccessTokenDto](s"""{"id": 42, "scopes": ["read:repository", $bad]}""")
+      assertEquals(decoded.swap.toOption.map(_.path.render), Some("$.scopes[1]"))
+
+    val nested = Json.decode[Vector[AccessTokenDto]]("""[{"id": 1}, {"id": 2, "scopes": ["read:issue", 7]}]""")
+    assertEquals(nested.swap.toOption.map(_.path.render), Some("$[1].scopes[1]"))
+
+    val badRepo =
+      Json.decode[AccessTokenDto]("""{"id": 42, "repositories": [{"owner": "forgejo", "name": "a"}, null]}""")
+    assertEquals(badRepo.swap.toOption.map(_.path.render), Some("$.repositories[1]"))
+
+  test("whole wrong-kind scopes and repositories containers retain lenient empty vectors"):
+    val dto = decode("""{"id": 42, "scopes": 7, "repositories": "wrong-kind"}""")
+
+    assertEquals(dto.scopes, Vector.empty[String])
+    assertEquals(dto.repositories, Vector.empty)
+
   // --- the credential -------------------------------------------------------
 
   test("a creation response yields the credential, and only through the conversion meant for it"):

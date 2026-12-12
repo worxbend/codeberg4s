@@ -73,7 +73,7 @@ object Redaction:
     * `https://forge.example?x=a@b`, renders as `https://b`. That is wrong but leaks nothing, which is the right
     * direction to fail for a credential boundary.
     */
-  private def appendSafeBase(builder: JStringBuilder, baseUri: String): Unit =
+  private[core] def appendSafeBase(builder: JStringBuilder, baseUri: String): Unit =
     val marker = baseUri.indexOf(AuthorityMarker)
     if marker < 0 then appendBeforeTail(builder, baseUri, 0, baseUri.length)
     else
@@ -124,7 +124,7 @@ object Redaction:
     SensitiveQueryParameters.contains(name.toLowerCase(Locale.ROOT))
 
   @tailrec
-  private def appendPath(builder: JStringBuilder, remaining: List[String]): Unit =
+  private[core] def appendPath(builder: JStringBuilder, remaining: List[String]): Unit =
     remaining match
       case Nil             => ()
       case segment :: rest =>
@@ -132,7 +132,7 @@ object Redaction:
         appendPercentEncoded(builder, segment)
         appendPath(builder, rest)
 
-  private def appendQuery(builder: JStringBuilder, query: List[(String, String)]): Unit =
+  private[core] def appendQuery(builder: JStringBuilder, query: List[(String, String)]): Unit =
     @tailrec def loop(remaining: List[(String, String)]): Unit =
       remaining match
         case Nil                   => ()
@@ -172,7 +172,7 @@ object Redaction:
       appendOctets(encoded, value)
       encoded.toString
 
-  private def appendPercentEncoded(target: JStringBuilder, value: String): Unit =
+  private[core] def appendPercentEncoded(target: JStringBuilder, value: String): Unit =
     if allUnreserved(value, 0) then target.append(value).discard
     else appendOctets(target, value)
 

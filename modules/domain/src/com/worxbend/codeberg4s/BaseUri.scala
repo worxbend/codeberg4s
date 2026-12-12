@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s
 
+import scala.annotation.tailrec
+
 /** The root of a Forgejo API v1 deployment, for example `https://codeberg.org/api/v1`.
   *
   * The base URI is configuration, not a constant: the same client must work against codeberg.org and against any
@@ -62,16 +64,37 @@ object BaseUri:
     else if value.startsWith(HttpPrefix) then Some(HttpPrefix)
     else None
 
-  /** Whether an `http` or `https` value carries user information in its authority.
+  /** Whether a URI value with a `<scheme>://...` or scheme-relative (`//...`) authority carries user information before
+    * the host.
     *
     * The same check [[com.worxbend.codeberg4s.repositories.hooks.HookConfig]] uses before it stores a webhook URL: a
     * rendered value can reach a log, and user information is a credential.
     */
   private[codeberg4s] def carriesUserInfo(value: String): Boolean =
     val trimmed = value.trim
-    schemeOf(WireVocabulary.asciiLowerCase(trimmed.take(HttpsPrefix.length))) match
-      case Some(scheme) => authorityOf(trimmed, scheme).contains('@')
-      case None         => false
+    val start   = authorityStart(trimmed)
+    if start < 0 then false
+    else
+      val end = authorityEnd(trimmed, start)
+      val at  = trimmed.indexOf('@', start)
+      at >= 0 && at < end
+
+  /** Index where a URI authority starts after `//` or `<scheme>://`, or `-1` when `value` has neither. */
+  private[codeberg4s] def authorityStart(value: String): Int =
+    if value.startsWith("//") then 2
+    else
+      val schemeEnd = value.indexOf("://")
+      if schemeEnd > 0 && isValidScheme(value, schemeEnd) then schemeEnd + 3
+      else -1
+
+  /** Whether an already-trimmed `value` begins with `//`, `http://`, or `https://` (ASCII case-insensitive). */
+  private[codeberg4s] def isHttpOrRelativeScheme(value: String): Boolean =
+    value.startsWith("//") || schemeOf(WireVocabulary.asciiLowerCase(value.take(HttpsPrefix.length))).isDefined
+
+  /** The index at which the authority ends: the first `/`, `?` or `#` at or after `start`, or `value.length`. */
+  private[codeberg4s] def authorityEnd(value: String, start: Int): Int =
+    val boundary = value.indexWhere(endsAuthority, start)
+    if boundary < 0 then value.length else boundary
 
   /** The authority: the run between the scheme and the first `/`, `?` or `#`.
     *
@@ -80,12 +103,22 @@ object BaseUri:
     * `https:///api/v1` or `http://:3000/api/v1`, has no host.
     */
   private def authorityOf(value: String, scheme: String): String =
-    value.substring(scheme.length, authorityEnd(value, scheme))
+    value.substring(scheme.length, authorityEnd(value, scheme.length))
 
-  /** The index at which the authority ends: the first `/`, `?` or `#` after the scheme, or the end of the value. */
-  private def authorityEnd(value: String, scheme: String): Int =
-    val boundary = value.indexWhere(endsAuthority, scheme.length)
-    if boundary < 0 then value.length else boundary
+  private def isValidScheme(value: String, end: Int): Boolean =
+    @tailrec def restValid(index: Int): Boolean =
+      if index >= end then true
+      else if isSchemeContinuation(value.charAt(index)) then restValid(index + 1)
+      else false
+    end > 0 && isAsciiAlpha(value.charAt(0)) && restValid(1)
+
+  private def isAsciiAlpha(char: Char): Boolean = (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z')
+
+  private def isSchemeContinuation(char: Char): Boolean =
+    isAsciiAlpha(char) || (char >= '0' && char <= '9') ||
+    (char match
+      case '+' | '-' | '.' => true
+      case _ => false)
 
   private def endsAuthority(char: Char): Boolean =
     char match

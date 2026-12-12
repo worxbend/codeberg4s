@@ -34,6 +34,12 @@ private[codeberg4s] object WireDecode:
       override def apply(body: ResponseBody): Either[DecodeFailure, A] = wire(body).flatMap(toDomain)
       override def sensitive: Boolean                                  = wire.sensitive
 
+  /** A decoder that reads one [[com.worxbend.codeberg4s.codec.WireModel]] document as `D` and converts it via
+    * [[com.worxbend.codeberg4s.codec.WireModel.toDomain]].
+    */
+  def model[D <: WireModel[A], A](wire: Decode[D]): Decode[A] =
+    single(wire)(_.toDomain)
+
   /** A decoder for a response whose whole body is a JSON array, converted element by element.
     *
     * This is [[single]] with the one detail every list endpoint would otherwise repeat filled in: the array is the

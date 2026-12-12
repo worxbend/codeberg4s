@@ -3,10 +3,8 @@ package com.worxbend.codeberg4s.users.account
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
-import com.worxbend.codeberg4s.organizations.Team
-import com.worxbend.codeberg4s.organizations.wire.TeamDto
-import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
+import com.worxbend.codeberg4s.organizations.{OrganizationDecoders, Team}
+import com.worxbend.codeberg4s.repositories.{Repository, RepositoryDecoders}
 import com.worxbend.codeberg4s.users.account.wire.{EmailDto, OAuth2ApplicationDto, UserSettingsDto}
 
 /** Every response shape the five API classes of this package can receive, decoded once and shared.
@@ -31,7 +29,7 @@ private[account] object UserAccountDecoders:
 
   /** One OAuth2 application. Treat reads as sensitive too: an untrusted response may carry `client_secret`. */
   val application: Decode[OAuth2Application] =
-    Decode.sensitive(WireDecode.single(Json.decoder[OAuth2ApplicationDto])(_.toDomain))
+    Decode.sensitive(WireDecode.model(Json.decoder[OAuth2ApplicationDto]))
 
   /** The same object as [[application]], from the responses that '''do''' carry `client_secret`.
     *
@@ -58,12 +56,12 @@ private[account] object UserAccountDecoders:
 
   /** One repository object, as the creation returns it. */
   val repository: Decode[Repository] =
-    WireDecode.single(Json.decoder[RepositoryDto])(_.toDomain)
+    RepositoryDecoders.repository
 
   /** A bare array of repository objects, as the account's repository listing returns it. */
   val repositories: Decode[Vector[Repository]] =
-    WireDecode.vector(Json.decoder[Vector[RepositoryDto]])
+    RepositoryDecoders.repositories
 
   /** A bare array of team objects, as the account's team listing returns it. */
   val teams: Decode[Vector[Team]] =
-    WireDecode.vector(Json.decoder[Vector[TeamDto]])
+    OrganizationDecoders.teams

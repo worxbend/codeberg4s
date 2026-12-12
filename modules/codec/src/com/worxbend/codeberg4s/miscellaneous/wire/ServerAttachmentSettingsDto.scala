@@ -3,6 +3,9 @@ package com.worxbend.codeberg4s.miscellaneous.wire
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.miscellaneous.ServerAttachmentSettings
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
 
 /** Forgejo's `GeneralAttachmentSettings` model, field for field.
   *
@@ -69,4 +72,31 @@ object ServerAttachmentSettingsDto:
     )
 
   private def split(raw: Option[String]): Vector[String] =
-    raw.fold(Vector.empty)(_.split(TypeSeparator).toVector.map(_.trim).filter(_.nonEmpty))
+    raw match
+      case None        => Vector.empty
+      case Some(value) => if value.isEmpty then Vector.empty else splitNonEmpty(value)
+
+  private def splitNonEmpty(value: String): Vector[String] =
+    val length  = value.length
+    val builder = Vector.newBuilder[String]
+
+    @tailrec def trimLeft(index: Int, limit: Int): Int =
+      if index < limit && value.charAt(index) <= ' ' then trimLeft(index + 1, limit) else index
+
+    @tailrec def trimRight(index: Int, start: Int): Int =
+      if index > start && value.charAt(index - 1) <= ' ' then trimRight(index - 1, start) else index
+
+    @tailrec def loop(start: Int): Vector[String] =
+      if start >= length then builder.result()
+      else
+        val comma = value.indexOf(TypeSeparator, start)
+        val end   = if comma < 0 then length else comma
+        val left  = trimLeft(start, end)
+        val right = trimRight(end, left)
+        if right > left then
+          val entry = if left <= 0 && right >= length then value else value.substring(left, right)
+          builder.addOne(entry).discard
+        if comma < 0 then builder.result()
+        else loop(comma + 1)
+
+    loop(0)

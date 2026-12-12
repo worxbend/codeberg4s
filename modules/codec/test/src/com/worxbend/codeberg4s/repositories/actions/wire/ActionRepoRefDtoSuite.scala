@@ -15,6 +15,14 @@ final class ActionRepoRefDtoSuite extends FunSuite:
   test("a full_name with a leading slash is rejected"):
     assertEquals(fromFullName("/o/r"), None)
 
+  test("a full_name without exactly two non-empty segments is rejected"):
+    assertEquals(fromFullName("or"), None)
+    assertEquals(fromFullName("/"), None)
+    assertEquals(fromFullName("o/"), None)
+    assertEquals(fromFullName("/r"), None)
+    assertEquals(fromFullName("o/r/extra"), None)
+    assertEquals(fromFullName(" o / r "), Some("o/r"))
+
   test("owner.login and name win over full_name when they form a valid slug"):
     val dto = ActionRepoRefDto(name = Some("real"), ownerLogin = Some("owner"), fullName = Some("other/thing"))
 

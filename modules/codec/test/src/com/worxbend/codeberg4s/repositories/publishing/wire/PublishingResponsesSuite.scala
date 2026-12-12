@@ -64,6 +64,9 @@ final class PublishingResponsesSuite extends FunSuite with GoldenFixtures:
   test("an attachment body missing its name fails at the root"):
     assertEquals(assetFailure("""{"id":1}""").path.render, "$.name")
 
+  test("an attachment body accepts id zero unlike issue attachments"):
+    assertEquals(asset("""{"id":0,"name":"checksums.txt"}""").id, 0L)
+
   test("an absent size or download count is zero, never a failure"):
     val decoded = asset("""{"id":1,"name":"checksums.txt"}""")
 

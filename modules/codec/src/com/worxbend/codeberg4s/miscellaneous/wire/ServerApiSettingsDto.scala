@@ -1,9 +1,9 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.miscellaneous.ServerApiSettings
+import com.worxbend.codeberg4s.{JsonPath, ValidationError}
 
 /** Forgejo's `GeneralAPISettings` model, field for field.
   *
@@ -30,15 +30,19 @@ final case class ServerApiSettingsDto(
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *
-    * `max_response_items` and `default_paging_num` are required, because they are the answer to the question the call
-    * asked: a caller reads this endpoint precisely to learn the two numbers, and defaulting either to `0` would hand
-    * back a page size no endpoint would accept while looking like a successful call. The other two describe endpoints
-    * whose behaviour a caller can discover without them, so they stay optional.
+    * `max_response_items` and `default_paging_num` are required and must be at least `1`, because they are the answer
+    * to the question the call asked: a caller reads this endpoint precisely to learn the two numbers, and a missing,
+    * zero, or negative value would hand back a page size no endpoint would accept while looking like a successful call.
+    * The other two describe endpoints whose behaviour a caller can discover without them, so they stay optional.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ServerApiSettings] =
     for
-      maxItems <- Wire.required(at, "max_response_items", maxResponseItems)
-      paging   <- Wire.required(at, "default_paging_num", defaultPagingNum)
+      maxItems <- Wire.validated(at, "max_response_items", maxResponseItems)(
+                    ServerApiSettingsDto.positiveLimit("maxResponseItems", _)
+                  )
+      paging   <- Wire.validated(at, "default_paging_num", defaultPagingNum)(
+                    ServerApiSettingsDto.positiveLimit("defaultPagingNum", _)
+                  )
     yield ServerApiSettings(
       maxResponseItems = maxItems,
       defaultPagingNum = paging,
@@ -47,6 +51,12 @@ final case class ServerApiSettingsDto(
     )
 
 object ServerApiSettingsDto:
+
+  private val MinPositiveLimit: Long = 1L
+
+  private def positiveLimit(field: String, value: Long): Either[ValidationError, Long] =
+    if value >= MinPositiveLimit then Right(value)
+    else Left(ValidationError(field, s"must be at least $MinPositiveLimit"))
 
   /** Reads a `/settings/api` body. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

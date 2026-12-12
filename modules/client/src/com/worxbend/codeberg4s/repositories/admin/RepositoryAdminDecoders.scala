@@ -1,11 +1,10 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.client.WireDecode
+import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
-import com.worxbend.codeberg4s.issues.wire.{IssueDto, TrackedTimeDto}
-import com.worxbend.codeberg4s.issues.{Issue, TrackedTime}
-import com.worxbend.codeberg4s.miscellaneous.{PlainText, SigningKey}
+import com.worxbend.codeberg4s.issues.{Issue, IssueDecoders, TrackedTime}
+import com.worxbend.codeberg4s.miscellaneous.SigningKey
 import com.worxbend.codeberg4s.repositories.admin.wire.{
   ActivityDto,
   FilesResponseDto,
@@ -16,12 +15,10 @@ import com.worxbend.codeberg4s.repositories.admin.wire.{
   TopicSearchEnvelopeDto,
   WatchInfoDto
 }
-import com.worxbend.codeberg4s.repositories.gitdata.FileChange
-import com.worxbend.codeberg4s.repositories.gitdata.wire.FileResponseDto
-import com.worxbend.codeberg4s.repositories.wire.{BranchDto, ContentEntryDto, RepositoryDto}
-import com.worxbend.codeberg4s.repositories.{Branch, ContentEntry, Repository}
-import com.worxbend.codeberg4s.users.User
-import com.worxbend.codeberg4s.users.wire.UserDto
+import com.worxbend.codeberg4s.repositories.gitdata.{FileChange, GitDataDecoders}
+import com.worxbend.codeberg4s.repositories.wire.ContentEntryDto
+import com.worxbend.codeberg4s.repositories.{Branch, ContentEntry, Repository, RepositoryDecoders}
+import com.worxbend.codeberg4s.users.{User, UserDecoders}
 
 /** Every response shape [[RepositoryAdminApi]] can receive, decoded once and shared.
   *
@@ -35,7 +32,7 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   * [[com.worxbend.codeberg4s.repositories.admin.wire.TopicSearchEnvelopeDto]]. `GET /repos/{owner}/{repo}/languages` is
   * a bare object with no fixed keys, which no field-by-field DTO can express, so it has one of its own. And
   * `GET /repos/{owner}/{repo}/signing-key.gpg` answers `text/plain`, so it is read by
-  * [[com.worxbend.codeberg4s.miscellaneous.PlainText]] and never by a JSON parser.
+  * [[com.worxbend.codeberg4s.client.PlainText]] and never by a JSON parser.
   *
   * ==Two models come from other groups on purpose==
   *
@@ -43,23 +40,23 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   * same `FileResponse` the diff-patch endpoint does. Both reuse the DTO that already exists rather than declaring a
   * second reading of the same wire model, which is what would let the two drift.
   */
-private[admin] object RepositoryAdminDecoders:
+private[codeberg4s] object RepositoryAdminDecoders:
 
   /** A repository object, as create, edit, migrate, transfer and convert all answer. */
   val repository: Decode[Repository] =
-    WireDecode.single(Json.decoder[RepositoryDto])(_.toDomain)
+    RepositoryDecoders.repository
 
   /** One branch object, as the branch create answers. */
   val branch: Decode[Branch] =
-    WireDecode.single(Json.decoder[BranchDto])(_.toDomain)
+    RepositoryDecoders.branch
 
   /** A bare array of user objects, as the assignee, reviewer, stargazer and subscriber listings all return. */
   val users: Decode[Vector[User]] =
-    WireDecode.vector(Json.decoder[Vector[UserDto]])
+    UserDecoders.users
 
   /** A bare array of issue objects, as the pinned-issue listing returns. */
   val issues: Decode[Vector[Issue]] =
-    WireDecode.vector(Json.decoder[Vector[IssueDto]])
+    IssueDecoders.issues
 
   /** A bare array of content entries, as the root contents listing returns. */
   val contents: Decode[Vector[ContentEntry]] =
@@ -71,15 +68,19 @@ private[admin] object RepositoryAdminDecoders:
 
   /** A bare array of tracked-time entries, the same shape the per-issue listings decode. */
   val trackedTimes: Decode[Vector[TrackedTime]] =
-    WireDecode.vector(Json.decoder[Vector[TrackedTimeDto]])
+    IssueDecoders.trackedTimes
 
-  /** One push-mirror object. */
+  /** One push-mirror object.
+    *
+    * Marked [[com.worxbend.codeberg4s.core.Decode.sensitive]] because a raw `remote_address` in a malformed payload
+    * could carry embedded credentials that must not appear in failure excerpts.
+    */
   val pushMirror: Decode[PushMirror] =
-    WireDecode.single(Json.decoder[PushMirrorDto])(_.toDomain)
+    Decode.sensitive(WireDecode.model(Json.decoder[PushMirrorDto]))
 
-  /** A bare array of push-mirror objects. */
+  /** A bare array of push-mirror objects; sensitive for the same reason as [[pushMirror]]. */
   val pushMirrors: Decode[Vector[PushMirror]] =
-    WireDecode.vector(Json.decoder[Vector[PushMirrorDto]])
+    Decode.sensitive(WireDecode.vector(Json.decoder[Vector[PushMirrorDto]]))
 
   /** The subscription object, which only a watcher ever receives — a non-watcher gets a `404`. */
   val watchStatus: Decode[WatchStatus] =
@@ -103,15 +104,15 @@ private[admin] object RepositoryAdminDecoders:
 
   /** The single-file write response, shared with `POST /repos/{owner}/{repo}/diffpatch`. */
   val fileChange: Decode[FileChange] =
-    WireDecode.single(Json.decoder[FileResponseDto])(_.toDomain)
+    GitDataDecoders.fileChange
 
   /** The batch write response. */
   val fileChangeSet: Decode[FileChangeSet] =
-    WireDecode.single(Json.decoder[FilesResponseDto])(_.toDomain)
+    WireDecode.model(Json.decoder[FilesResponseDto])
 
   /** The repository's signing key, exactly as the instance sent it.
     *
-    * Never parsed, for the reason [[com.worxbend.codeberg4s.miscellaneous.PlainText]] gives: an armored key begins
+    * Never parsed, for the reason [[com.worxbend.codeberg4s.client.PlainText]] gives: an armored key begins
     * `-----BEGIN`, which is not JSON by any reading. An empty body is a success meaning "this repository signs
     * nothing", not a failure — see [[com.worxbend.codeberg4s.miscellaneous.SigningKey.from]].
     */

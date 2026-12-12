@@ -104,6 +104,17 @@ private[codeberg4s] object PathSegment:
     if isTraversal(token) then Left(ValidationError(field, "must not be '.' or '..'"))
     else Right(token)
 
+  /** Splits `value` on `/` without regex or array allocation, fast-pathing slash-free values. */
+  private[codeberg4s] def split(value: String): List[String] =
+    val lastSlash = value.lastIndexOf('/')
+    if lastSlash < 0 then value :: Nil
+    else
+      @tailrec def loop(end: Int, slash: Int, acc: List[String]): List[String] =
+        if slash < 0 then value.substring(0, end) :: acc
+        else loop(slash, value.lastIndexOf('/', slash - 1), value.substring(slash + 1, end) :: acc)
+
+      loop(value.length, lastSlash, Nil)
+
   /** Whether `segment` is `.` or `..`: the one traversal predicate, shared by every path-bound validator. */
   private[codeberg4s] def isTraversal(segment: String): Boolean =
     segment match

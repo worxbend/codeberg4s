@@ -15,8 +15,7 @@ import com.worxbend.codeberg4s.issues.wire.{
   TimelineCommentDto,
   TrackedTimeDto
 }
-import com.worxbend.codeberg4s.users.User
-import com.worxbend.codeberg4s.users.wire.UserDto
+import com.worxbend.codeberg4s.users.{User, UserDecoders}
 
 /** Every response shape the issue group's sub-APIs can receive, decoded once and shared.
   *
@@ -31,11 +30,11 @@ import com.worxbend.codeberg4s.users.wire.UserDto
   * `golden/issue/search.json` is a capture of that endpoint and its top level is `[`, not `{`; `docs/HAZARDS.md` §3
   * records the two envelope endpoints by name and this is not one of them. Decoding it as an envelope fails.
   */
-private[issues] object IssueDecoders:
+private[codeberg4s] object IssueDecoders:
 
   /** One issue object, as the blocking and dependency writes return it. */
   val issue: Decode[Issue] =
-    WireDecode.single(Json.decoder[IssueDto])(_.toDomain)
+    WireDecode.model(Json.decoder[IssueDto])
 
   /** A bare array of issue objects — the cross-repository search, the blocks listing and the dependency listing. */
   val issues: Decode[Vector[Issue]] =
@@ -47,7 +46,7 @@ private[issues] object IssueDecoders:
     * blank body is a malformed response and is reported as one rather than being read as "no comment".
     */
   val presentComment: Decode[Comment] =
-    WireDecode.single(Json.decoder[CommentDto])(_.toDomain)
+    WireDecode.model(Json.decoder[CommentDto])
 
   /** One comment object, on the endpoints where an empty body is also a success.
     *
@@ -65,7 +64,7 @@ private[issues] object IssueDecoders:
 
   /** One label object. */
   val label: Decode[Label] =
-    WireDecode.single(Json.decoder[LabelDto])(_.toDomain)
+    WireDecode.model(Json.decoder[LabelDto])
 
   /** A bare array of label objects, as the per-issue label calls return it. */
   val labels: Decode[Vector[Label]] =
@@ -73,7 +72,7 @@ private[issues] object IssueDecoders:
 
   /** One milestone object. */
   val milestone: Decode[Milestone] =
-    WireDecode.single(Json.decoder[MilestoneDto])(_.toDomain)
+    WireDecode.model(Json.decoder[MilestoneDto])
 
   /** A bare array of milestone objects, as the repository's milestone listing returns it. */
   val milestones: Decode[Vector[Milestone]] =
@@ -81,7 +80,7 @@ private[issues] object IssueDecoders:
 
   /** One attachment object. */
   val attachment: Decode[IssueAttachment] =
-    WireDecode.single(Json.decoder[AttachmentDto])(_.toDomain)
+    WireDecode.model(Json.decoder[AttachmentDto])
 
   /** A bare array of attachment objects. */
   val attachments: Decode[Vector[IssueAttachment]] =
@@ -89,7 +88,7 @@ private[issues] object IssueDecoders:
 
   /** One reaction object, as adding a reaction returns it. */
   val reaction: Decode[Reaction] =
-    WireDecode.single(Json.decoder[ReactionDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ReactionDto])
 
   /** A bare array of reaction objects — one element per account per emoji, never a tally. */
   val reactions: Decode[Vector[Reaction]] =
@@ -105,11 +104,11 @@ private[issues] object IssueDecoders:
 
   /** A bare array of user objects, as the subscriber listing returns it. */
   val users: Decode[Vector[User]] =
-    WireDecode.vector(Json.decoder[Vector[UserDto]])
+    UserDecoders.users
 
   /** One tracked-time entry, as adding time returns it. */
   val trackedTime: Decode[TrackedTime] =
-    WireDecode.single(Json.decoder[TrackedTimeDto])(_.toDomain)
+    WireDecode.model(Json.decoder[TrackedTimeDto])
 
   /** A bare array of tracked-time entries. */
   val trackedTimes: Decode[Vector[TrackedTime]] =

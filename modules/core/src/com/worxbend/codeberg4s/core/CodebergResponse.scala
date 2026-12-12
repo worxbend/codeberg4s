@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s.core
 import com.worxbend.codeberg4s.paging.PageNumber
 
 import scala.annotation.tailrec
+import scala.collection.immutable.TreeMap
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import java.util.Locale
@@ -77,7 +78,10 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     * [[lastPage]] all go through it and page one alone would otherwise parse the same string three times.
     */
   lazy val links: Map[String, String] =
-    LinkHeader.parse(headers.getOrElse(LinkHeader.Name, Nil).mkString(","))
+    headers.get(LinkHeader.Name) match
+      case None | Some(Nil) => Map.empty
+      case Some(raw :: Nil) => LinkHeader.parse(raw)
+      case Some(values)     => LinkHeader.parse(values.mkString(","))
 
   /** The page number of `rel="next"`, and nothing else.
     *
@@ -153,10 +157,29 @@ object CodebergResponse:
     * lowercasing, which is the common case and costs one pass over the keys rather than a rebuilt map.
     */
   private def lowercased(headers: Map[String, List[String]]): Map[String, List[String]] =
-    if headers.isEmpty || headers.keysIterator.forall(name => isAlreadyLowercase(name, 0)) then headers
+    if headers.isEmpty || allLowercase(headers.keysIterator) then headers
+    else buildLowercased(headers.iterator, TreeMap.empty)
+
+  @tailrec
+  private def allLowercase(keys: Iterator[String]): Boolean =
+    if !keys.hasNext then true
+    else if isAlreadyLowercase(keys.next(), 0) then allLowercase(keys)
+    else false
+
+  @tailrec
+  private def buildLowercased(
+      entries: Iterator[(String, List[String])],
+      acc: TreeMap[String, List[String]],
+  ): TreeMap[String, List[String]] =
+    if !entries.hasNext then acc
     else
-      headers.toList
-        .groupMapReduce((name, _) => name.toLowerCase(Locale.ROOT))((_, values) => values)(_ ++ _)
+      entries.next() match
+        case (name, values) =>
+          val key     = name.toLowerCase(Locale.ROOT)
+          val updated = acc.get(key) match
+            case Some(existing) => existing ++ values
+            case None           => values
+          buildLowercased(entries, acc.updated(key, updated))
 
   @tailrec
   private def isAlreadyLowercase(name: String, index: Int): Boolean =

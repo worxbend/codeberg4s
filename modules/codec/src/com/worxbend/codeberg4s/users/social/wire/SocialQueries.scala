@@ -19,13 +19,19 @@ private[codeberg4s] object SocialQueries:
   /** The wire key restricting an activity feed to the account's own actions. Hyphenated, not underscored. */
   val OnlyPerformedByKey: String = "only-performed-by"
 
-  /** The wire key restricting an activity feed to one calendar day. */
+  /** MiMa 0.1.x compatibility forwarder to [[com.worxbend.codeberg4s.codec.TimeWindowQuery.DateKey]]: the wire key
+    * restricting an activity feed to one calendar day.
+    */
   val DateKey: String = TimeWindowQuery.DateKey
 
-  /** The wire key of the lower bound of a tracked-time window. */
+  /** MiMa 0.1.x compatibility forwarder to [[com.worxbend.codeberg4s.codec.TimeWindowQuery.SinceKey]]: the wire key of
+    * the lower bound of a tracked-time window.
+    */
   val SinceKey: String = TimeWindowQuery.SinceKey
 
-  /** The wire key of the upper bound of a tracked-time window. */
+  /** MiMa 0.1.x compatibility forwarder to [[com.worxbend.codeberg4s.codec.TimeWindowQuery.BeforeKey]]: the wire key of
+    * the upper bound of a tracked-time window.
+    */
   val BeforeKey: String = TimeWindowQuery.BeforeKey
 
   /** The filters of the activity-feed listing, in the order the spec declares them.

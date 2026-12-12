@@ -1,9 +1,11 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.{AttachmentId, AttachmentKind, IssueAttachment}
+import com.worxbend.codeberg4s.{JsonPath, ValidationError}
+
+import java.time.Instant
 
 /** Forgejo's `Attachment` model, field for field — the response of all ten attachment endpoints in this group.
   *
@@ -38,19 +40,17 @@ final case class AttachmentDto(
     * heard of becomes [[com.worxbend.codeberg4s.issues.AttachmentKind.Other]] rather than failing the attachment.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, IssueAttachment] =
-    for
-      identifier <- Wire.validated(at, "id", id)(AttachmentId.from)
-      fileName   <- Wire.required(at, "name", name)
-    yield IssueAttachment(
-      id                 = identifier,
-      name               = fileName,
-      size               = size.getOrElse(0L),
-      downloadCount      = downloadCount.getOrElse(0L),
-      kind               = attachmentType.map(AttachmentKind.from),
-      uuid               = uuid,
-      browserDownloadUrl = browserDownloadUrl,
-      createdAt          = Timestamps.parseOptional(createdAt),
-    )
+    AttachmentDto.convertAt(at, this, AttachmentId.from): (identifier, fileName, byteSize, downloads, created) =>
+      IssueAttachment(
+        id                 = identifier,
+        name               = fileName,
+        size               = byteSize,
+        downloadCount      = downloads,
+        kind               = attachmentType.map(AttachmentKind.from),
+        uuid               = uuid,
+        browserDownloadUrl = browserDownloadUrl,
+        createdAt          = created,
+      )
 
 object AttachmentDto:
 
@@ -64,13 +64,47 @@ object AttachmentDto:
     * the field spellings rather than repeating them.
     */
   def fromFields(fields: JsonFields): AttachmentDto =
-    AttachmentDto(
-      id                 = fields.number("id"),
-      name               = fields.text("name"),
-      size               = fields.number("size"),
-      downloadCount      = fields.number("download_count"),
-      createdAt          = fields.text("created_at"),
-      uuid               = fields.text("uuid"),
-      browserDownloadUrl = fields.text("browser_download_url"),
-      attachmentType     = fields.text("type"),
+    projectFields(fields)(AttachmentDto.apply)
+
+  /** Shared wire-fields projection for Forgejo's `Attachment` model, reused by
+    * [[com.worxbend.codeberg4s.repositories.wire.ReleaseAssetDto]].
+    */
+  private[codeberg4s] def projectFields[D](fields: JsonFields)(
+      build: (
+          Option[Long],
+          Option[String],
+          Option[Long],
+          Option[Long],
+          Option[String],
+          Option[String],
+          Option[String],
+          Option[String],
+      ) => D
+  ): D =
+    build(
+      fields.number("id"),
+      fields.text("name"),
+      fields.number("size"),
+      fields.number("download_count"),
+      fields.text("created_at"),
+      fields.text("uuid"),
+      fields.text("browser_download_url"),
+      fields.text("type"),
+    )
+
+  /** Shared `wire -> domain` conversion for Forgejo's `Attachment` model, parameterised over `id` validation. */
+  private[codeberg4s] def convertAt[I, A](
+      at: JsonPath,
+      raw: AttachmentDto,
+      validateId: Long => Either[ValidationError, I],
+  )(build: (I, String, Long, Long, Option[Instant]) => A): Either[DecodeFailure, A] =
+    for
+      identifier <- Wire.validated(at, "id", raw.id)(validateId)
+      fileName   <- Wire.required(at, "name", raw.name)
+    yield build(
+      identifier,
+      fileName,
+      raw.size.getOrElse(0L),
+      raw.downloadCount.getOrElse(0L),
+      Timestamps.parseOptional(raw.createdAt),
     )

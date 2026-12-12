@@ -112,7 +112,7 @@ final case class ContentEntryDto(
       .flatMap: declared =>
         ContentKind
           .parse(declared)
-          .toRight(DecodeFailure(at.field("type"), s"unknown content type '$declared'"))
+          .toRight(DecodeFailure(at.field("type"), "unknown content type"))
 
 object ContentEntryDto:
 

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
-import com.worxbend.codeberg4s.repositories.publishing.CreateRelease
+import com.worxbend.codeberg4s.repositories.publishing.{CreateRelease, EditRelease}
 
 /** Forgejo's `CreateReleaseOption` request model — the body of `POST /repos/{owner}/{repo}/releases`.
   *
@@ -40,15 +39,14 @@ private[codeberg4s] object CreateReleaseOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateRelease): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateRelease): List[(String, JsonValue)] =
-    List(
-      Some(TagNameKey -> JsonValue.Str(command.tagName.value)),
-      command.target.map(commitish => TargetCommitishKey -> JsonValue.Str(commitish)),
-      command.name.map(title       => NameKey -> JsonValue.Str(title)),
-      command.body.map(notes       => BodyKey -> JsonValue.Str(notes)),
-      Option.when(command.isDraft)(DraftKey                      -> JsonValue.Bool(true)),
-      Option.when(command.isPrerelease)(PrereleaseKey            -> JsonValue.Bool(true)),
-      Option.when(command.hidesArchiveLinks)(HideArchiveLinksKey -> JsonValue.Bool(true)),
-    ).flatten
+    EditReleaseOptionDto.render(
+      EditRelease(
+        tagName           = Some(command.tagName),
+        target            = command.target,
+        name              = command.name,
+        body              = command.body,
+        isDraft           = Option.when(command.isDraft)(true),
+        isPrerelease      = Option.when(command.isPrerelease)(true),
+        hidesArchiveLinks = Option.when(command.hidesArchiveLinks)(true),
+      )
+    )

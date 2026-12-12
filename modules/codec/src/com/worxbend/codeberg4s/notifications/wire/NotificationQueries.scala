@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.notifications.wire
 
 import com.worxbend.codeberg4s.codec.{TimeWindowQuery, Timestamps}
 import com.worxbend.codeberg4s.notifications.{NotificationQuery, NotificationStatus}
+import com.worxbend.codeberg4s.syntax.discard
 
 import java.time.Instant
 
@@ -26,18 +27,33 @@ import java.time.Instant
   */
 private[codeberg4s] object NotificationQueries:
 
+  /** The wire key requesting read notifications as well as unread ones. */
+  private val AllKey: String = "all"
+
+  /** The repeating wire key filtering by notification status. */
+  private val StatusTypesKey: String = "status-types"
+
+  /** The repeating wire key filtering by notification subject kind. */
+  private val SubjectTypeKey: String = "subject-type"
+
+  /** The wire key carrying the mark-read timestamp cursor. */
+  private val LastReadAtKey: String = "last_read_at"
+
+  /** The wire key carrying the target status for mark-read and thread updates. */
+  private val ToStatusKey: String = "to-status"
+
   /** The filters of both notification listings, in the order the spec declares them.
     *
     * `since` and `before` are rendered by [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
     */
   def notifications(query: NotificationQuery): List[(String, String)] =
-    List(
-      Option.when(query.includeRead)("all" -> "true").toList,
-      query.statuses.map(status => "status-types" -> status.wireValue).toList,
-      query.subjects.map(subject => "subject-type" -> subject.wireValue).toList,
-      TimeWindowQuery.since(query.since).toList,
-      TimeWindowQuery.before(query.before).toList,
-    ).flatten
+    val builder                     = List.newBuilder[(String, String)]
+    if query.includeRead then builder.addOne(AllKey -> "true").discard
+    query.statuses.foreach(status                     => builder.addOne(StatusTypesKey -> status.wireValue).discard)
+    query.subjects.foreach(subject                    => builder.addOne(SubjectTypeKey -> subject.wireValue).discard)
+    TimeWindowQuery.since(query.since).foreach(pair   => builder.addOne(pair).discard)
+    TimeWindowQuery.before(query.before).foreach(pair => builder.addOne(pair).discard)
+    builder.result()
 
   /** The `last_read_at` cursor and `to-status` of the two mark-read `PUT`s — `/notifications` and
     * `/repos/{owner}/{repo}/notifications`.
@@ -50,8 +66,10 @@ private[codeberg4s] object NotificationQueries:
     * `NotificationApi.markAllRead`.
     */
   def markRead(lastReadAt: Option[Instant], toStatus: Option[NotificationStatus]): List[(String, String)] =
-    lastReadAt.map(moment => "last_read_at" -> Timestamps.render(moment)).toList ++
-      NotificationQueries.toStatus(toStatus)
+    val builder = List.newBuilder[(String, String)]
+    lastReadAt.foreach(moment => builder.addOne(LastReadAtKey -> Timestamps.render(moment)).discard)
+    toStatus.foreach(wanted   => builder.addOne(ToStatusKey -> wanted.wireValue).discard)
+    builder.result()
 
   /** The `to-status` of the thread `PATCH` — `/notifications/threads/{id}`.
     *
@@ -60,4 +78,4 @@ private[codeberg4s] object NotificationQueries:
     * instance's default applies.
     */
   def toStatus(status: Option[NotificationStatus]): List[(String, String)] =
-    status.map(wanted => "to-status" -> wanted.wireValue).toList
+    status.map(wanted => ToStatusKey -> wanted.wireValue).toList

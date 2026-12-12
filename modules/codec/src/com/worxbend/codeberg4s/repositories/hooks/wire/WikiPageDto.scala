@@ -194,10 +194,6 @@ final case class WikiCommitListDto(entries: Vector[WikiCommitDto], count: Option
 
 object WikiCommitListDto:
 
-  /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
-  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArray(fields, at, EntriesKey)
-
   /** The wire key the revisions sit under. */
   val EntriesKey: String = "commits"
 
@@ -206,3 +202,8 @@ object WikiCommitListDto:
     JsonDecoder.envelopeOf[WikiCommitDto, WikiCommitListDto](EntriesKey)((fields, decoded) =>
       WikiCommitListDto(entries = decoded, count = fields.number("count"))
     )
+
+  /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
+  @deprecated("Superseded by JsonDecoder.envelopeOf; retained for 0.1.x MiMa binary compatibility", "0.1.2")
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.objectArray(fields, at, EntriesKey)

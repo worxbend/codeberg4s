@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.users.wire
 
 import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.UserSearchQuery
 
 /** The query strings this group's endpoints send.
@@ -16,14 +17,24 @@ import com.worxbend.codeberg4s.users.UserSearchQuery
   */
 private[codeberg4s] object UserQueries:
 
+  /** The wire key of the free-text account search filter. */
+  private val QueryKey: String = "q"
+
+  /** The wire key restricting account search to a numeric user id. */
+  private val UserIdKey: String = "uid"
+
+  /** The wire key of the account search sort ordering. */
+  private val SortKey: String = "sort"
+
   /** The parameters of `GET /users/search`, in the order the spec declares them, then the paging window.
     *
     * A blank keyword never reaches here as an empty `q`: it is dropped when the query is built, because omitting the
     * parameter and sending it empty ask the same question — see [[com.worxbend.codeberg4s.users.UserSearchQuery.of]].
     */
   def search(query: UserSearchQuery, params: PageParams): List[(String, String)] =
-    List(
-      query.text.map(keywords => "q" -> keywords),
-      query.userId.map(id     => "uid" -> id.toString),
-      query.sort.map(order    => "sort" -> order.wireValue),
-    ).flatten ++ PagingQuery.window(params)
+    val builder = List.newBuilder[(String, String)]
+    query.text.foreach(keywords => builder.addOne(QueryKey -> keywords).discard)
+    query.userId.foreach(id     => builder.addOne(UserIdKey -> id.toString).discard)
+    query.sort.foreach(order    => builder.addOne(SortKey -> order.wireValue).discard)
+    builder.addAll(PagingQuery.window(params)).discard
+    builder.result()

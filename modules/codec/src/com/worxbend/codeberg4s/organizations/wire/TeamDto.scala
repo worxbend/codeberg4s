@@ -1,9 +1,12 @@
 package com.worxbend.codeberg4s.organizations.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.organizations.{Team, TeamId, TeamPermission}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.TreeMap
 
 /** Forgejo's `Team` model, field for field.
   *
@@ -64,11 +67,15 @@ final case class TeamDto(
 
 object TeamDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, TeamOptionDto.UnitsKey)
+
   /** Reads a `Team` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
   given JsonDecoder[TeamDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object, reusing [[OrganizationDto.fromFields]] for the embedded organisation and the
     * keys [[TeamOptionDto]] renders, so that no field spelling is written twice.
@@ -92,4 +99,11 @@ object TeamDto:
 
   /** The raw levels with each value parsed, dropping any level [[TeamPermission.parse]] does not recognise. */
   private def parsedLevels(raw: Map[String, String]): Map[String, TeamPermission] =
-    raw.flatMap((unit, level) => TeamPermission.parse(level).map(parsed => (unit, parsed)))
+    if raw.isEmpty then TreeMap.empty[String, TeamPermission]
+    else
+      val builder = TreeMap.newBuilder[String, TeamPermission]
+      raw.foreach: (unit, level) =>
+        TeamPermission.parse(level) match
+          case Some(parsed) => builder.addOne((unit, parsed)).discard
+          case None         => ()
+      builder.result()

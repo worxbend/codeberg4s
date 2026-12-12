@@ -52,6 +52,14 @@ final class BoundedResponseBodySuite extends FunSuite:
     assertEquals(stream.consumed.get(), 4)
     assert(stream.closed.get())
 
+  test("a foreign stream returning zero from bulk reads stops cleanly at EOF before limit"):
+    val zeroBulk = new ByteArrayInputStream(bytes):
+      override def read(buffer: Array[Byte], offset: Int, length: Int): Int = 0
+    val stream   = Probe(zeroBulk)
+    assertEquals(BoundedResponseBody.read(stream, 5L).map(_.toList), Right(bytes.toList))
+    assertEquals(stream.consumed.get(), 4)
+    assert(stream.closed.get())
+
   test("a negative internal limit is refused without reading and still closes"):
     val stream = Probe(ByteArrayInputStream(bytes))
     val result = BoundedResponseBody.read(stream, -1L)

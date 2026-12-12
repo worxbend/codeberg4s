@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.users.account.wire
 
 import com.worxbend.codeberg4s.quota.QuotaSubject
+import com.worxbend.codeberg4s.quota.wire.QuotaQueries
 import com.worxbend.codeberg4s.users.account.RepositoryOrder
 
 /** The query strings the `/user` account endpoints send.
@@ -21,8 +22,8 @@ private[codeberg4s] object AccountQueries:
   /** The query parameter `GET /user/repos` takes its ordering from. */
   val OrderByParameter: String = "order_by"
 
-  /** The query parameter `GET /user/quota/check` takes its subject from. */
-  val SubjectParameter: String = "subject"
+  /** Binary-compatibility forwarder to [[com.worxbend.codeberg4s.quota.wire.QuotaQueries.SubjectParameter]]. */
+  val SubjectParameter: String = QuotaQueries.SubjectParameter
 
   /** The `order_by` parameter of the repository listing.
     *
@@ -33,6 +34,6 @@ private[codeberg4s] object AccountQueries:
   def repositoryOrder(order: RepositoryOrder): List[(String, String)] =
     order.wireValue.toList.map(value => OrderByParameter -> value)
 
-  /** The `subject` parameter of the quota check, which the spec marks required and which is therefore always sent. */
+  /** Binary-compatibility forwarder to [[com.worxbend.codeberg4s.quota.wire.QuotaQueries.quotaCheck]]. */
   def quotaCheck(subject: QuotaSubject): List[(String, String)] =
-    List(SubjectParameter -> subject.value)
+    QuotaQueries.quotaCheck(subject)

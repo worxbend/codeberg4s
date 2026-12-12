@@ -25,11 +25,11 @@ import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
   * `GET /repos/{owner}/{repo}/topics` wraps its names in `{"topics"}`. `docs/HAZARDS.md` §3 records the first two;
   * `golden/repository/topics.json` is the evidence for the third.
   */
-private[repositories] object RepositoryDecoders:
+private[codeberg4s] object RepositoryDecoders:
 
   /** A repository object, as `GET /repos/{owner}/{repo}` returns it. */
   val repository: Decode[Repository] =
-    WireDecode.single(Json.decoder[RepositoryDto])(_.toDomain)
+    WireDecode.model(Json.decoder[RepositoryDto])
 
   /** A bare array of repository objects, as the fork listing returns it. */
   val repositories: Decode[Vector[Repository]] =
@@ -41,7 +41,7 @@ private[repositories] object RepositoryDecoders:
 
   /** One branch object. */
   val branch: Decode[Branch] =
-    WireDecode.single(Json.decoder[BranchDto])(_.toDomain)
+    WireDecode.model(Json.decoder[BranchDto])
 
   /** A bare array of branch objects. */
   val branches: Decode[Vector[Branch]] =
@@ -57,7 +57,7 @@ private[repositories] object RepositoryDecoders:
 
   /** One release object. */
   val release: Decode[Release] =
-    WireDecode.single(Json.decoder[ReleaseDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ReleaseDto])
 
   /** A bare array of release objects. */
   val releases: Decode[Vector[Release]] =

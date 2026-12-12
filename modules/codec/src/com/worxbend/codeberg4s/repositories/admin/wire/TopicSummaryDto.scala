@@ -82,12 +82,13 @@ final case class TopicSearchEnvelopeDto(entries: Vector[TopicSummaryDto])
 
 object TopicSearchEnvelopeDto:
 
-  /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
-  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArray(fields, at, EntriesKey)
-
   /** The wire key the results sit under, so the decoder can report `$.topics[2].id` rather than `$[2].id`. */
   val EntriesKey: String = "topics"
+
+  /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
+  @deprecated("Superseded by JsonDecoder.envelopeOf; retained for 0.1.x MiMa binary compatibility", "0.1.2")
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.objectArray(fields, at, TopicSearchEnvelopeDto.EntriesKey)
 
   /** Reads a `TopicSearchResults` object. */
   given JsonDecoder[TopicSearchEnvelopeDto] =

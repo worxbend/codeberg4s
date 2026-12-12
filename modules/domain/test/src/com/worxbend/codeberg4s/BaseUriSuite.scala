@@ -72,6 +72,38 @@ final class BaseUriSuite extends FunSuite:
     assert(BaseUri.carriesUserInfo("HTTP://user:secret@forge.example/hook"))
     assert(!BaseUri.carriesUserInfo("HTTPS://forge.example/@me"))
 
+  test("carriesUserInfo detects userinfo in scheme-relative and general scheme authorities"):
+    Vector(
+      "//user:pass@forge.example/hook",
+      "//token@forge.example/hook",
+      "//user:pass@forge.example?q=1",
+      "//user:pass@forge.example#frag",
+      "//user:pass@forge.example",
+      "  //user:pass@forge.example/hook  ",
+      "ftp://user:pass@files.example/archive.tar.gz",
+      "ssh://git@codeberg.org/owner/repo.git",
+      "git+https://user:pass@forge.example/owner/repo.git",
+      "CUSTOM+1.0://user@host.example?x=1",
+    ).foreach: candidate =>
+      assert(BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to detect '$candidate'")
+
+  test("carriesUserInfo accepts @ outside authority and strings without a scheme authority"):
+    Vector(
+      "https://forge.example/@me",
+      "https://forge.example?user=@me",
+      "https://forge.example#@me",
+      "//forge.example/@me",
+      "//forge.example?user=@me",
+      "//forge.example#@me",
+      "///@me",
+      "https:///@me",
+      "git+https://forge.example/@team/repo",
+      "foo/bar://user@host",
+      "not valid://user@host",
+      "git@codeberg.org:owner/repo.git",
+    ).foreach: candidate =>
+      assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
+
   test("SaturatingSum saturates negative underflow at Long.MinValue"):
     assertEquals(SaturatingSum.of(Seq(Long.MinValue, -1L)), Long.MinValue)
     assertEquals(SaturatingSum.of(Seq(Long.MaxValue, 1L)), Long.MaxValue)

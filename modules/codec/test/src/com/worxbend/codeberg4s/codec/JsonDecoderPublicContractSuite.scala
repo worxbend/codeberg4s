@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto
+import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 import munit.FunSuite
 
@@ -124,7 +126,7 @@ final class JsonDecoderPublicContractSuite extends FunSuite:
       JsonDecoder.checkedObjectOf(_.text("k"))((fields, at) => NestedMembers.strings(fields, at, "tags")).map(identity)
 
     assert(!mappedLeaf.needsPath)
-    assert(mappedChecked.needsPath)
+    assert(!mappedChecked.needsPath)
     assertEquals(
       JsonDecoder.arrayOf(mappedLeaf).decode(JsonValue.Arr(JsonValue.Str("a"), JsonValue.Bool(true))),
       Left(DecodeFailure(JsonPath.Root.index(1), "expected a string but found a boolean"))
@@ -156,4 +158,51 @@ final class JsonDecoderPublicContractSuite extends FunSuite:
         )
       ),
       Left(DecodeFailure(JsonPath.Root.index(1).field("items").index(1), "expected a string but found a boolean")),
+    )
+
+  test("WireModel, SearchEnvelopeDto, and WorkflowRunsEnvelopeDto are covariant in their element type"):
+    val model: WireModel[String]              = (_: JsonPath) => Right("ok")
+    val widenedModel: WireModel[CharSequence] = model
+    assertEquals(widenedModel.toDomain, Right("ok"))
+
+    val search: SearchEnvelopeDto[String]              = SearchEnvelopeDto(Some(true), Vector("hit"))
+    val widenedSearch: SearchEnvelopeDto[CharSequence] = search
+    assertEquals(widenedSearch.data, Vector("hit"))
+
+    val runs: WorkflowRunsEnvelopeDto[String]              = WorkflowRunsEnvelopeDto(Some(1L), Vector("run"))
+    val widenedRuns: WorkflowRunsEnvelopeDto[CharSequence] = runs
+    assertEquals(widenedRuns.entries, Vector("run"))
+
+  test("decodeAt at a non-root path preserves success and rebases failures for non-contextual decoders"):
+    val nonRoot      = JsonPath.of("outer").index(2)
+    val stringReader = JsonDecoder[String]
+    val mappedReader = stringReader.map(_.length)
+    val objectReader = JsonDecoder.objectOfEither(fields =>
+      fields.text("name").toRight(DecodeFailure(JsonPath.Root.field("name"), "name is absent"))
+    )
+
+    assert(!stringReader.needsPath)
+    assert(!mappedReader.needsPath)
+    assert(!objectReader.needsPath)
+
+    assertEquals(stringReader.decodeAt(JsonValue.Str("ok"), nonRoot), Right("ok"))
+    assertEquals(
+      stringReader.decodeAt(JsonValue.Bool(false), nonRoot),
+      Left(DecodeFailure(nonRoot, "expected a string but found a boolean")),
+    )
+
+    assertEquals(mappedReader.decodeAt(JsonValue.Str("abc"), nonRoot), Right(3))
+    assertEquals(
+      mappedReader.decodeAt(JsonValue.Int64(7L), nonRoot),
+      Left(DecodeFailure(nonRoot, "expected a string but found a number")),
+    )
+
+    assertEquals(objectReader.decodeAt(JsonValue.Obj("name" -> JsonValue.Str("ok")), nonRoot), Right("ok"))
+    assertEquals(
+      objectReader.decodeAt(JsonValue.Obj(Vector.empty), nonRoot),
+      Left(DecodeFailure(nonRoot.field("name"), "name is absent")),
+    )
+    assertEquals(
+      objectReader.decodeAt(JsonValue.Null, nonRoot),
+      Left(DecodeFailure(nonRoot, "expected an object but found null")),
     )

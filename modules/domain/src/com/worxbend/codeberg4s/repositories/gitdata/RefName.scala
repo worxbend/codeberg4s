@@ -52,4 +52,4 @@ object RefName:
       *
       * A slashed ref must not be percent-encoded into a single segment — see the type's own note.
       */
-    def segments: List[String] = ref.split('/').toList
+    def segments: List[String] = PathSegment.split(ref)

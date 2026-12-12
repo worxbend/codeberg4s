@@ -1,7 +1,10 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.issues.CreateIssue
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateIssueOption` request model — the body of `POST /repos/{owner}/{repo}/issues`.
   *
@@ -18,18 +21,20 @@ import com.worxbend.codeberg4s.issues.CreateIssue
   */
 private[codeberg4s] object CreateIssueOptionDto:
 
+  private val ClosedKey: String = "closed"
+
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateIssue): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateIssue): List[(String, JsonValue)] =
-    List(
-      Some("title" -> JsonValue.Str(command.title)),
-      command.body.map(text => "body" -> JsonValue.Str(text)),
-      Option.when(command.assignees.nonEmpty)("assignees" -> WireValues.strings(command.assignees)),
-      Option.when(command.labels.nonEmpty)("labels"       -> WireValues.identifiers(command.labels.map(_.value))),
-      command.milestone.map(id   => EditIssueOptionDto.MilestoneKey -> WireValues.identifier(id.value)),
-      command.dueDate.map(moment => EditIssueOptionDto.DueDateKey -> JsonValue.Str(Timestamps.render(moment))),
-      command.ref.map(reference  => "ref" -> JsonValue.Str(reference)),
-      Option.when(command.closed)("closed" -> JsonValue.Bool(true)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(EditIssueOptionDto.TitleKey -> JsonValue.Str(command.title)).discard
+    EditIssueOptionDto.appendCreateOptionalFields(
+      builder,
+      command.body,
+      command.assignees,
+      command.labels,
+      command.milestone,
+      command.dueDate,
+    )
+    command.ref.foreach(reference => builder.addOne(EditIssueOptionDto.RefKey -> JsonValue.Str(reference)).discard)
+    if command.closed then builder.addOne(ClosedKey -> JsonValue.Bool(true)).discard
+    Json.render(JsonValue.Obj(builder.result()))

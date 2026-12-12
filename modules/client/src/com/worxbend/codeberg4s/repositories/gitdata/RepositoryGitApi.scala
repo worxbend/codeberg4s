@@ -430,9 +430,6 @@ object RepositoryGitApi:
   /** The stable operation id of [[RepositoryGitApi.applyDiffPatch]]. */
   val ApplyDiffPatchOperation: String = "repos.diffpatch.apply"
 
-  /** The separator Forgejo's multi-blob read expects between object ids in its `shas` parameter. */
-  private val ShaSeparator: String = ","
-
   /** The typed rail of [[RepositoryGitApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a
     * value.
     *
@@ -537,7 +534,7 @@ object RepositoryGitApi:
     read(GetBlobOperation, gitPath(owner, name, "blobs") :+ sha.value, Nil)
 
   private def blobsRequest(owner: Owner, name: RepoName, shas: Vector[CommitSha]): CodebergRequest =
-    read(GetBlobsOperation, gitPath(owner, name, "blobs"), List("shas" -> shas.map(_.value).mkString(ShaSeparator)))
+    read(GetBlobsOperation, gitPath(owner, name, "blobs"), GitDataQueries.blobs(shas))
 
   private def treeRequest(
       owner: Owner,

@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.core
 
-import com.worxbend.codeberg4s.syntax.discard
-
 import scala.annotation.tailrec
+import scala.collection.immutable.TreeMap
 
 import java.util.Locale
 
@@ -58,11 +57,14 @@ object LinkHeader:
     *   the readable links, empty when nothing in `value` could be read
     */
   def parse(value: String): Map[String, String] =
-    HeaderParameters
-      .splitElements(value)
-      .flatMap(entriesOf)
-      .foldLeft(Map.empty[String, String]):
-        case (found, (rel, target)) => if found.contains(rel) then found else found.updated(rel, target)
+    if value.isBlank then Map.empty
+    else
+      @tailrec def loop(elements: List[String], acc: TreeMap[String, String]): Map[String, String] =
+        elements match
+          case Nil             => acc
+          case element :: rest => loop(rest, addElement(element, acc))
+
+      loop(HeaderParameters.splitElements(value), TreeMap.empty)
 
   /** The first value of the query parameter `name` in `target`, when it carries one.
     *
@@ -89,31 +91,20 @@ object LinkHeader:
 
       loop(start + 1)
 
-  private def entriesOf(element: String): List[(String, String)] =
-    val found =
-      for
-        (target, paramsRaw) <- targetAndParamsOf(element)
-        rels                <- relsOf(paramsRaw)
-      yield rels.map(rel => (rel, target))
-    found.getOrElse(Nil)
-
-  private def targetAndParamsOf(element: String): Option[(String, String)] =
+  private def addElement(element: String, acc: TreeMap[String, String]): TreeMap[String, String] =
     val start = element.indexOf('<')
     val end   = if start < 0 then -1 else element.indexOf('>', start + 1)
-    if start < 0 || end < 0 then None
+    if start < 0 || end < 0 then acc
     else
       val target = HeaderParameters.trimmedSubstring(element, start + 1, end)
-      Option.when(target.nonEmpty)((target, element.substring(end + 1)))
+      if target.isEmpty then acc
+      else
+        HeaderParameters.findParameterFrom(element, end + 1, RelParameter) match
+          case None           => acc
+          case Some(declared) => addTokens(declared, target, acc)
 
-  private def relsOf(paramsRaw: String): Option[List[String]] =
-    HeaderParameters
-      .findParameter(paramsRaw, RelParameter)
-      .map(splitLowercasedTokens)
-      .filter(_.nonEmpty)
-
-  private def splitLowercasedTokens(declared: String): List[String] =
-    val length  = declared.length
-    val builder = List.newBuilder[String]
+  private def addTokens(declared: String, target: String, initial: TreeMap[String, String]): TreeMap[String, String] =
+    val length = declared.length
 
     @tailrec def skipWhitespace(index: Int): Int =
       if index >= length || !declared.charAt(index).isWhitespace then index
@@ -123,12 +114,13 @@ object LinkHeader:
       if index >= length || declared.charAt(index).isWhitespace then index
       else scanToken(index + 1)
 
-    @tailrec def loop(index: Int): Unit =
+    @tailrec def loop(index: Int, acc: TreeMap[String, String]): TreeMap[String, String] =
       val start = skipWhitespace(index)
-      if start < length then
-        val end = scanToken(start)
-        builder.addOne(declared.substring(start, end).toLowerCase(Locale.ROOT)).discard
-        loop(end)
+      if start >= length then acc
+      else
+        val end     = scanToken(start)
+        val rel     = declared.substring(start, end).toLowerCase(Locale.ROOT)
+        val nextAcc = if acc.contains(rel) then acc else acc.updated(rel, target)
+        loop(end, nextAcc)
 
-    loop(0)
-    builder.result()
+    loop(0, initial)

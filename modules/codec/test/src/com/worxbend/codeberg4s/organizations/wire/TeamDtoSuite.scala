@@ -7,6 +7,8 @@ import com.worxbend.codeberg4s.organizations.TeamPermission
 
 import munit.FunSuite
 
+import scala.collection.immutable.TreeMap
+
 /** [[TeamDto]] against hand-written bodies, because no golden capture of a team exists.
   *
   * `golden/MANIFEST.md` records `GET /orgs/{org}/teams` answering `401 token is required` anonymously, so the bodies
@@ -71,6 +73,16 @@ final class TeamDtoSuite extends FunSuite:
 
     assertEquals(team.unitPermissions, Map("repo.code" -> TeamPermission.Read))
 
+  test("parsed unitPermissions stays backed by a TreeMap even with more than four colliding keys"):
+    val keys  = Vector("AaAa", "AaBB", "BBAa", "BBBB", "AaAaAa", "AaAaBB", "AaBBAa", "AaBBBB")
+    val pairs = keys.map(key => s""""$key":"write"""").mkString(",")
+    val team  = domainTeam(s"""{"id":1,"name":"t","units_map":{$pairs}}""")
+
+    assert(team.unitPermissions.match
+      case _: TreeMap[?, ?] => true
+      case _                => false)
+    assertEquals(team.unitPermissions.size, keys.size)
+
   test("a units_map entry whose value is not a string is dropped, matching the leniency elsewhere"):
     val dto = decodeTeam("""{"id":1,"name":"t","units_map":{"repo.code":"read","repo.wiki":7}}""")
 
@@ -81,6 +93,16 @@ final class TeamDtoSuite extends FunSuite:
 
     assertEquals(team.units, Vector.empty[String])
     assertEquals(team.unitPermissions, Map.empty[String, TeamPermission])
+
+  test("malformed units elements fail at their member index while wrong-kind containers remain lenient"):
+    Vector("null", "7", "true", "{}", "[]").foreach: bad =>
+      val decoded = Json.decode[TeamDto](s"""{"id":1,"name":"t","units":["repo.code",$bad]}""")
+      assertEquals(decoded.swap.toOption.map(_.path.render), Some("$.units[1]"))
+
+    val nested = Json.decode[Vector[TeamDto]]("""[{"id":1,"name":"a"},{"id":2,"name":"b","units":[null]}]""")
+    assertEquals(nested.swap.toOption.map(_.path.render), Some("$[1].units[0]"))
+
+    assertEquals(domainTeam("""{"id":1,"name":"t","units":"repo.code"}""").units, Vector.empty[String])
 
   test("an absent field and an explicit null produce the same DTO"):
     val absent = Json.decode[TeamDto]("""{"id":1,"name":"t"}""")
@@ -107,17 +129,71 @@ final class TeamDtoSuite extends FunSuite:
       case Left(failure) => assertEquals(failure.path.render, "$.id")
       case Right(team)   => fail(s"expected a failure, converted $team")
 
-  test("a team whose id is zero cannot be converted, because zero is not a row id"):
-    Json.decode[TeamDto]("""{"id":0,"name":"owners"}""").flatMap(_.toDomain) match
-      case Left(failure) =>
-        assertEquals(failure.path.render, "$.id")
-        assertEquals(failure.message, "must be at least 1")
-      case Right(team)   => fail(s"expected a failure, converted $team")
+  test("a team whose id is zero or negative cannot be converted, because row ids start at 1"):
+    Vector(0L, -1L).foreach: badId =>
+      Json.decode[TeamDto](s"""{"id":$badId,"name":"owners"}""").flatMap(_.toDomain) match
+        case Left(failure) =>
+          assertEquals(failure.path.render, "$.id")
+          assertEquals(failure.message, "must be at least 1")
+        case Right(team)   => fail(s"expected a failure, converted $team")
 
-  test("a team without a name cannot be converted"):
-    Json.decode[TeamDto]("""{"id":7}""").flatMap(_.toDomain) match
-      case Left(failure) => assertEquals(failure.path.render, "$.name")
-      case Right(team)   => fail(s"expected a failure, converted $team")
+  test("wrong-kind and overflowing ids decode as None and fail conversion at $.id"):
+    Vector(
+      """{"id":"42","name":"owners"}""",
+      """{"id":true,"name":"owners"}""",
+      """{"id":{},"name":"owners"}""",
+      """{"id":[],"name":"owners"}""",
+      """{"id":null,"name":"owners"}""",
+      """{"id":9223372036854775808,"name":"owners"}""",
+      """{"id":-9223372036854775809,"name":"owners"}""",
+      """{"id":1e30,"name":"owners"}""",
+    ).foreach: body =>
+      val dto = decodeTeam(body)
+      assertEquals(dto.id, None)
+      assertEquals(dto.toDomain.swap.toOption.map(_.path.render), Some("$.id"))
+
+  test("a team without a name or with a blank or wrong-kind name cannot be converted"):
+    Vector(
+      """{"id":7}""",
+      """{"id":7,"name":null}""",
+      """{"id":7,"name":""}""",
+      """{"id":7,"name":"   "}""",
+      """{"id":7,"name":42}""",
+    ).foreach: body =>
+      val dto = decodeTeam(body)
+      assertEquals(dto.name, None)
+      assertEquals(dto.toDomain.swap.toOption.map(_.path.render), Some("$.name"))
+
+  test("toDomainAt roots both team and embedded organization failures at the provided path"):
+    val nestedAt = JsonPath.Root.field("teams").index(2)
+
+    val valid = decodeTeam(TeamDtoSuite.FullTeam).toDomainAt(nestedAt)
+    assert(valid.isRight)
+
+    assertEquals(
+      decodeTeam("""{"name":"owners"}""").toDomainAt(nestedAt).swap.toOption.map(_.path.render),
+      Some("$.teams[2].id"),
+    )
+    assertEquals(
+      decodeTeam("""{"id":7,"name":"   "}""").toDomainAt(nestedAt).swap.toOption.map(_.path.render),
+      Some("$.teams[2].name"),
+    )
+    assertEquals(
+      decodeTeam("""{"id":7,"name":"owners","organization":{"name":"forgejo"}}""")
+        .toDomainAt(nestedAt)
+        .swap
+        .toOption
+        .map(_.path.render),
+      Some("$.teams[2].organization.id"),
+    )
+    assertEquals(
+      decodeTeam("""{"id":7,"name":"owners","organization":{"id":70422,"name":"   "}}""")
+        .toDomainAt(nestedAt)
+        .swap
+        .toOption
+        .map(_.path.render),
+      Some("$.teams[2].organization.name"),
+    )
 
   test("an unusable embedded organisation reports its failure at the nested path"):
     Json.decode[TeamDto]("""{"id":7,"name":"owners","organization":{"name":"forgejo"}}""").flatMap(_.toDomain) match

@@ -17,7 +17,7 @@ package com.worxbend.codeberg4s.core
   * @tparam A
   *   the decoded item type
   */
-final case class ListEnvelope[A](items: Vector[A], totalCount: Option[Int])
+final case class ListEnvelope[+A](items: Vector[A], totalCount: Option[Int])
 
 object ListEnvelope:
 

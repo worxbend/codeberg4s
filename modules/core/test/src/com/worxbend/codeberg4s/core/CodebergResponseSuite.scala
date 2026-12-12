@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.core
 
 import munit.FunSuite
 
+import scala.collection.immutable.TreeMap
 import scala.concurrent.duration.DurationInt
 
 final class CodebergResponseSuite extends FunSuite:
@@ -121,6 +122,35 @@ final class CodebergResponseSuite extends FunSuite:
 
     val nonAscii = CodebergResponse(200, Map("X-CafÉ" -> List("espresso")), ResponseBody.Empty)
     assertEquals(nonAscii.headers, Map("x-café" -> List("espresso")))
+
+  test("slow-path lowercasing returns a TreeMap and preserves multi-value order across case variants"):
+    val raw      = Map(
+      "X-Aa" -> List("1"),
+      "x-aa" -> List("2"),
+      "X-Bb" -> List("3"),
+      "X-Cc" -> List("4"),
+      "X-Dd" -> List("5"),
+      "X-Ee" -> List("6"),
+    )
+    val response = CodebergResponse(200, raw, ResponseBody.Empty)
+    assert(response.headers.match
+      case _: TreeMap[?, ?] => true
+      case _                => false)
+    assertEquals(response.headers.get("x-aa").map(_.sorted), Some(List("1", "2")))
+    assertEquals(response.headers.size, 5)
+
+  test("links short-circuits on absent or empty Link header values and joins multiple Link values"):
+    val absent = CodebergResponse(200, Map.empty, ResponseBody.Empty)
+    val empty  = CodebergResponse(200, Map("link" -> Nil), ResponseBody.Empty)
+    val multi  = CodebergResponse(
+      200,
+      Map("link" -> List("<a?page=2>; rel=\"next\"", "<a?page=9>; rel=\"last\"")),
+      ResponseBody.Empty,
+    )
+
+    assertEquals(absent.links, Map.empty[String, String])
+    assertEquals(empty.links, Map.empty[String, String])
+    assertEquals(multi.links, Map("next" -> "a?page=2", "last" -> "a?page=9"))
 
   private def headers(entries: (String, String)*): CodebergResponse =
     CodebergResponse(200, entries.map((name, value) => (name, List(value))).toMap, ResponseBody.Empty)

@@ -69,6 +69,22 @@ final class IssueRequestBodySuite extends FunSuite with ValidatedFixtures:
       """{"title":"the build is red","closed":true}""",
     )
 
+  test("a full issue create emits every optional field in wire key order"):
+    val command = issue
+      .withBody("since 1bdb1938")
+      .assignedTo(Vector("alice", "bob"))
+      .labelled(Vector(Bug, Upstream))
+      .inMilestone(Release)
+      .dueBy(Friday)
+      .onRef("refs/heads/main")
+      .createdClosed
+
+    assertEquals(
+      CreateIssueOptionDto.render(command),
+      """{"title":"the build is red","body":"since 1bdb1938","assignees":["alice","bob"],"labels":[102,11356],""" +
+        """"milestone":3109,"due_date":"2026-08-07T17:00:00Z","ref":"refs/heads/main","closed":true}""",
+    )
+
   test("an empty edit is a well-formed request that changes nothing"):
     assertEquals(EditIssueOptionDto.render(EditIssue.Empty), "{}")
 
@@ -111,6 +127,22 @@ final class IssueRequestBodySuite extends FunSuite with ValidatedFixtures:
     assertEquals(
       EditIssueOptionDto.render(EditIssue.Empty.withoutMilestone.inMilestone(Release)),
       """{"milestone":3109}""",
+    )
+
+  test("a full issue edit emits every set field in wire key order"):
+    val command = EditIssue.Empty
+      .withTitle("still red")
+      .withBody("updated body")
+      .assignedTo(Vector("alice"))
+      .inMilestone(Release)
+      .close
+      .dueBy(Friday)
+      .onRef("refs/heads/main")
+
+    assertEquals(
+      EditIssueOptionDto.render(command),
+      """{"title":"still red","body":"updated body","assignees":["alice"],"milestone":3109,"state":"closed",""" +
+        """"due_date":"2026-08-07T17:00:00Z","ref":"refs/heads/main"}""",
     )
 
   test("a comment sends its body and nothing else"):

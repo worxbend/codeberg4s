@@ -17,7 +17,7 @@ import com.worxbend.codeberg4s.codec.JsonDecoder
   * @param data
   *   the results; empty when `data` is absent, `null`, or not an array
   */
-final case class SearchEnvelopeDto[A](ok: Option[Boolean], data: Vector[A])
+final case class SearchEnvelopeDto[+A](ok: Option[Boolean], data: Vector[A])
 
 object SearchEnvelopeDto:
 

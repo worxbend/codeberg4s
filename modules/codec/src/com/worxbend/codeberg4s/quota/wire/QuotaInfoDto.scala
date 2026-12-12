@@ -66,7 +66,7 @@ object QuotaInfoDto:
   /** Projects an already-decoded object, flattening the `used` tree; see the class note. */
   def fromFields(fields: JsonFields): QuotaInfoDto =
     QuotaInfoDto(
-      groups = fields.nestedAll("groups").map(QuotaGroupDto.fromFields),
+      groups = fields.mapObjects("groups")(QuotaGroupDto.fromFields),
       used   = usedFrom(fields.nested("used")),
     )
 
@@ -120,7 +120,7 @@ object QuotaGroupDto:
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): QuotaGroupDto =
-    QuotaGroupDto(name = fields.text("name"), rules = fields.nestedAll("rules").map(QuotaRuleDto.fromFields))
+    QuotaGroupDto(name = fields.text("name"), rules = fields.mapObjects("rules")(QuotaRuleDto.fromFields))
 
 /** Forgejo's `QuotaRuleInfo` model — one limit and what it counts.
   *

@@ -39,4 +39,4 @@ object TagName:
     def value: String = tag
 
     /** The name split on `/`, for appending to a request path one segment at a time. */
-    def segments: List[String] = tag.split('/').toList
+    def segments: List[String] = PathSegment.split(tag)

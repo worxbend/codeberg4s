@@ -36,6 +36,7 @@ import sttp.model.Uri
 
 import munit.FunSuite
 
+import scala.collection.immutable.TreeMap
 import scala.collection.mutable
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.Await
@@ -266,6 +267,29 @@ final class SttpHttpPortSuite extends FunSuite:
     send(port, awkwardRequest).map: result =>
       assertEquals(headersOf(result).get("x-total-count"), Some(List("1590")))
       assertEquals(headersOf(result).get("link"), Some(List("<a>; rel=\"next\"", "<b>", "<c>")))
+
+  test("grouped response headers are backed by a TreeMap for empty and multi-header responses"):
+    val emptyPort = SttpHttpPort(recording(responding(200, Nil, "[]")), configFor(Auth.Anonymous), Idle)
+    val many      = List(
+      Header("X-AaAa", "1"),
+      Header("X-AaBB", "2"),
+      Header("X-BBAa", "3"),
+      Header("X-BBBB", "4"),
+      Header("X-Extra", "5"),
+    )
+    val manyPort  = SttpHttpPort(recording(responding(200, many, "[]")), configFor(Auth.Anonymous), Idle)
+
+    for
+      emptyResult <- send(emptyPort, awkwardRequest)
+      manyResult  <- send(manyPort, awkwardRequest)
+    yield
+      assert(headersOf(emptyResult).match
+        case _: TreeMap[?, ?] => true
+        case _                => false)
+      assert(headersOf(manyResult).match
+        case _: TreeMap[?, ?] => true
+        case _                => false)
+      assertEquals(headersOf(manyResult).size, 5)
 
   test("an unresolvable host is a DNS failure"):
     causeOf(new UnknownHostException("forge.invalid")).map: cause =>

@@ -1,8 +1,9 @@
 package com.worxbend.codeberg4s.repositories.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.issues.wire.AttachmentDto
 import com.worxbend.codeberg4s.repositories.ReleaseAsset
 
 /** Forgejo's `Attachment` — one element of a release's `assets` array.
@@ -43,17 +44,27 @@ final case class ReleaseAssetDto(
     * absent `size` or `download_count` becomes `0`.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ReleaseAsset] =
-    for
-      identifier <- Wire.required(at, "id", id)
-      fileName   <- Wire.required(at, "name", name)
-    yield ReleaseAsset(
-      id                 = identifier,
-      name               = fileName,
-      size               = size.getOrElse(0L),
-      downloadCount      = downloadCount.getOrElse(0L),
-      createdAt          = Timestamps.parseOptional(createdAt),
+    AttachmentDto.convertAt(at, asAttachment, Right.apply): (identifier, fileName, byteSize, downloads, created) =>
+      ReleaseAsset(
+        id                 = identifier,
+        name               = fileName,
+        size               = byteSize,
+        downloadCount      = downloads,
+        createdAt          = created,
+        uuid               = uuid,
+        browserDownloadUrl = browserDownloadUrl,
+      )
+
+  private def asAttachment: AttachmentDto =
+    AttachmentDto(
+      id                 = id,
+      name               = name,
+      size               = size,
+      downloadCount      = downloadCount,
+      createdAt          = createdAt,
       uuid               = uuid,
       browserDownloadUrl = browserDownloadUrl,
+      attachmentType     = assetType,
     )
 
 object ReleaseAssetDto:
@@ -64,13 +75,4 @@ object ReleaseAssetDto:
 
   /** Projects an already-decoded object, for the release DTO that embeds these. */
   def fromFields(fields: JsonFields): ReleaseAssetDto =
-    ReleaseAssetDto(
-      id                 = fields.number("id"),
-      name               = fields.text("name"),
-      size               = fields.number("size"),
-      downloadCount      = fields.number("download_count"),
-      createdAt          = fields.text("created_at"),
-      uuid               = fields.text("uuid"),
-      browserDownloadUrl = fields.text("browser_download_url"),
-      assetType          = fields.text("type"),
-    )
+    AttachmentDto.projectFields(fields)(ReleaseAssetDto.apply)

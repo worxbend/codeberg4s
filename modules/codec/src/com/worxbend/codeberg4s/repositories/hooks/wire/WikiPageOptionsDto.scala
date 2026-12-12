@@ -1,7 +1,11 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
-import com.worxbend.codeberg4s.repositories.hooks.{CreateWikiPage, EditWikiPage}
+import com.worxbend.codeberg4s.repositories.FileContent
+import com.worxbend.codeberg4s.repositories.hooks.{CreateWikiPage, EditWikiPage, WikiPageName}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateWikiPageOptions` request model — the body of both `POST /repos/{owner}/{repo}/wiki/new` and
   * `PATCH /repos/{owner}/{repo}/wiki/page/{pageName}`.
@@ -30,20 +34,19 @@ private[codeberg4s] object WikiPageOptionsDto:
 
   /** Renders `command` as the JSON body to `POST`. `title` and `content_base64` are always emitted. */
   def renderCreate(command: CreateWikiPage): String =
-    val fields = List(
-      Some(TitleKey   -> JsonValue.Str(command.title.value)),
-      Some(ContentKey -> JsonValue.Str(command.content.raw)),
-      command.message.map(text => MessageKey -> JsonValue.Str(text)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    renderFields(Some(command.title), command.content, command.message)
 
   /** Renders `command` as the JSON body to `PATCH`. `title` is emitted only when the edit renames the page. */
   def renderEdit(command: EditWikiPage): String =
-    val fields = List(
-      command.renamedTo.map(title => TitleKey -> JsonValue.Str(title.value)),
-      Some(ContentKey -> JsonValue.Str(command.content.raw)),
-      command.message.map(text => MessageKey -> JsonValue.Str(text)),
-    ).flatten
+    renderFields(command.renamedTo, command.content, command.message)
 
-    Json.render(JsonValue.Obj.from(fields))
+  private def renderFields(
+      title: Option[WikiPageName],
+      content: FileContent,
+      message: Option[String],
+  ): String =
+    val builder   = VectorBuilder[(String, JsonValue)]()
+    title.foreach(page   => builder.addOne(TitleKey -> JsonValue.Str(page.value)).discard)
+    builder.addOne(ContentKey -> JsonValue.Str(content.raw)).discard
+    message.foreach(text => builder.addOne(MessageKey -> JsonValue.Str(text)).discard)
+    Json.render(JsonValue.Obj(builder.result()))

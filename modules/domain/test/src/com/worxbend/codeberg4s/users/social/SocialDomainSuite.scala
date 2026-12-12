@@ -181,6 +181,15 @@ final class SocialDomainSuite extends FunSuite:
     assertEquals(TokenScope.parse("read:pac\u212Aage"), TokenScope.Other("read:pac\u212Aage"))
     assertEquals(TokenCategory.parse("pac\u212Aage"), None)
 
+  test("prefix and superset category names do not false-match known categories"):
+    assertEquals(TokenScope.parse("read:repository_extra"), TokenScope.Other("read:repository_extra"))
+    assertEquals(TokenScope.parse("write:use"), TokenScope.Other("write:use"))
+    assertEquals(TokenScope.parse("  WRITE:ActivityPub "), TokenScope.Write(TokenCategory.ActivityPub))
+    assertEquals(TokenScope.parse("READ:MISC"), TokenScope.Read(TokenCategory.Misc))
+    assertEquals(TokenCategory.fromWire("user"), Some(TokenCategory.User))
+    assertEquals(TokenCategory.fromWire("users"), None)
+    assertEquals(TokenCategory.fromWire("use"), None)
+
   // --- token creation -------------------------------------------------------
 
   test("a token request grants nothing and is confined to nothing until it is told otherwise"):

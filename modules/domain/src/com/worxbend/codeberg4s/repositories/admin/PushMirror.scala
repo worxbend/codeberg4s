@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin
 
+import com.worxbend.codeberg4s.BaseUri
+
 import java.time.Instant
 
 /** A remote this repository pushes itself to — Forgejo's `PushMirror`.
@@ -18,7 +20,9 @@ import java.time.Instant
   * as an absent `Option` would suggest a caller could someday read it back. See [[RemoteCredential]].
   *
   * [[remoteAddress]] is returned, with any credential Forgejo embedded in it stripped by the instance itself. Treat it
-  * as a display value.
+  * as a display value. Any HTTP(S)/`//` userinfo or embedded `user:pass@` credential in [[remoteAddress]] is dropped on
+  * decoding and masked by `toString`, while credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git`
+  * are preserved.
   *
   * @param remoteName
   *   the handle Forgejo generated for this mirror, and the only way to address it — see [[MirrorName]]
@@ -65,6 +69,34 @@ final case class PushMirror private[codeberg4s] (
     * failure.
     */
   def isFailing: Boolean = lastError.isDefined
+
+  /** Renders the fields with any credential-bearing `remoteAddress` masked, so logging a mirror cannot leak secrets. */
+  override def toString: String =
+    s"PushMirror($remoteName,${PushMirror.redactRemoteAddress(remoteAddress)},$repoName,$branchFilter,$interval,$syncsOnCommit,$lastError,$publicKey,$createdAt,$lastUpdateAt)"
+
+object PushMirror:
+
+  /** Masks any credential-bearing `remoteAddress` for `toString` rendering while leaving safe remotes intact. */
+  private[codeberg4s] def redactRemoteAddress(remoteAddress: Option[String]): Option[String] =
+    remoteAddress.map(value => if carriesEmbeddedCredential(value) then RemoteCredential.Redacted else value)
+
+  /** Whether `remoteAddress` carries HTTP(S)/`//` userinfo or an embedded `user:pass@` password before the host.
+    *
+    * Credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git` or `git@codeberg.org:owner/repo.git`
+    * carry only a login name without a password and return `false`.
+    */
+  private[codeberg4s] def carriesEmbeddedCredential(remoteAddress: String): Boolean =
+    val trimmed = remoteAddress.trim
+    if BaseUri.isHttpOrRelativeScheme(trimmed) then BaseUri.carriesUserInfo(trimmed)
+    else
+      val schemeAuthorityStart = BaseUri.authorityStart(trimmed)
+      val start                = if schemeAuthorityStart >= 0 then schemeAuthorityStart else 0
+      val end                  = BaseUri.authorityEnd(trimmed, start)
+      val lastAt               = trimmed.lastIndexOf('@', end - 1)
+      if lastAt < start then false
+      else
+        val colon = trimmed.indexOf(':', start)
+        colon >= 0 && colon < lastAt
 
 /** Everything `POST /repos/{owner}/{repo}/push_mirrors` may be told, as one value.
   *

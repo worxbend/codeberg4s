@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.organizations.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.organizations.{CreateTeam, EditTeam, TeamPermission}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.{TreeMap, VectorBuilder}
 
 /** Forgejo's `CreateTeamOption` and `EditTeamOption` request models — the bodies of `POST /orgs/{org}/teams` and
   * `PATCH /teams/{id}`.
@@ -55,39 +58,46 @@ private[codeberg4s] object TeamOptionDto:
 
   /** Renders `command` as the JSON body to `POST /orgs/{org}/teams`. See the object note for what is unconditional. */
   def renderCreate(command: CreateTeam): String =
-    val fields = List(
-      Some(NameKey                    -> JsonValue.Str(command.name.value)),
-      Some(CanCreateOrgRepoKey        -> JsonValue.Bool(command.canCreateOrgRepo)),
-      Some(IncludesAllRepositoriesKey -> JsonValue.Bool(command.includesAllRepositories)),
-      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
-      command.permission.map(level => PermissionKey -> JsonValue.Str(level.wireName)),
-      units(command.units),
-      unitPermissions(command.unitPermissions),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NameKey -> JsonValue.Str(command.name.value)).discard
+    appendFlags(builder, Some(command.canCreateOrgRepo), Some(command.includesAllRepositories))
+    appendSettings(builder, command.description, command.permission, command.units, command.unitPermissions)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH /teams/{id}`. `name` always travels; see the object note. */
   def renderEdit(command: EditTeam): String =
-    val fields = List(
-      Some(NameKey -> JsonValue.Str(command.name.value)),
-      command.description.map(text             => DescriptionKey -> JsonValue.Str(text)),
-      command.permission.map(level             => PermissionKey -> JsonValue.Str(level.wireName)),
-      units(command.units),
-      unitPermissions(command.unitPermissions),
-      command.canCreateOrgRepo.map(flag        => CanCreateOrgRepoKey -> JsonValue.Bool(flag)),
-      command.includesAllRepositories.map(flag => IncludesAllRepositoriesKey -> JsonValue.Bool(flag)),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NameKey -> JsonValue.Str(command.name.value)).discard
+    appendSettings(builder, command.description, command.permission, command.units, command.unitPermissions)
+    appendFlags(builder, command.canCreateOrgRepo, command.includesAllRepositories)
+    Json.render(JsonValue.Obj(builder.result()))
 
-    Json.render(JsonValue.Obj.from(fields))
+  private def appendFlags(
+      builder: VectorBuilder[(String, JsonValue)],
+      canCreateOrgRepo: Option[Boolean],
+      includesAllRepositories: Option[Boolean],
+  ): Unit =
+    canCreateOrgRepo.foreach(flag        => builder.addOne(CanCreateOrgRepoKey -> JsonValue.Bool(flag)).discard)
+    includesAllRepositories.foreach(flag => builder.addOne(IncludesAllRepositoriesKey -> JsonValue.Bool(flag)).discard)
 
-  /** The `units` array, in the order the caller wrote it; absent when there is nothing to say. */
-  private def units(names: Vector[String]): Option[(String, JsonValue)] =
-    Option.when(names.nonEmpty)(UnitsKey -> WireValues.strings(names))
+  private def appendSettings(
+      builder: VectorBuilder[(String, JsonValue)],
+      description: Option[String],
+      permission: Option[TeamPermission],
+      units: Vector[String],
+      unitPermissions: Map[String, TeamPermission],
+  ): Unit =
+    description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
+    permission.foreach(level => builder.addOne(PermissionKey -> JsonValue.Str(level.wireName)).discard)
+    if units.nonEmpty then builder.addOne(UnitsKey -> WireValues.strings(units)).discard
+    if unitPermissions.nonEmpty then builder.addOne(UnitsMapKey -> unitPermissionsObject(unitPermissions)).discard
 
-  /** The `units_map` object, in key order so the body is reproducible; absent when there is nothing to say. */
-  private def unitPermissions(levels: Map[String, TeamPermission]): Option[(String, JsonValue)] =
-    Option.when(levels.nonEmpty):
-      UnitsMapKey -> JsonValue.Obj.from(
-        levels.toVector.sortBy((unit, _) => unit).map((unit, level) => unit -> JsonValue.Str(level.wireName))
-      )
+  /** The `units_map` object, in key order so the body is reproducible. */
+  private def unitPermissionsObject(levels: Map[String, TeamPermission]): JsonValue =
+    val sorted   = TreeMap.newBuilder[String, JsonValue]
+    levels.foreachEntry((unit, level)  => sorted.addOne((unit, JsonValue.Str(level.wireName))).discard)
+    val entries  = sorted.result()
+    val fields   = VectorBuilder[(String, JsonValue)]()
+    fields.sizeHint(entries.size)
+    entries.foreachEntry((unit, value) => fields.addOne((unit, value)).discard)
+    JsonValue.Obj(fields.result())

@@ -3,6 +3,9 @@ package com.worxbend.codeberg4s.pulls.wire
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.issues.wire.EditIssueOptionDto
 import com.worxbend.codeberg4s.pulls.EditPullRequest
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `EditPullRequestOption` request model — the body of `PATCH /repos/{owner}/{repo}/pulls/{index}`.
   *
@@ -30,19 +33,21 @@ import com.worxbend.codeberg4s.pulls.EditPullRequest
   */
 private[codeberg4s] object EditPullRequestOptionDto:
 
+  private val AllowMaintainerEditKey: String = "allow_maintainer_edit"
+
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditPullRequest): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: EditPullRequest): List[(String, JsonValue)] =
-    List(
-      command.title.map(text                  => "title" -> JsonValue.Str(text)),
-      command.body.map(text                   => "body" -> JsonValue.Str(text)),
-      command.assignees.map(logins            => "assignees" -> WireValues.strings(logins)),
-      command.labels.map(ids                  => "labels" -> WireValues.identifiers(ids.map(_.value))),
-      command.milestone.map(EditIssueOptionDto.milestoneField),
-      command.state.map(change                => "state" -> JsonValue.Str(change.wireValue)),
-      command.base.map(branch                 => "base" -> JsonValue.Str(branch.value)),
-      command.dueDate.map(EditIssueOptionDto.dueDateField),
-      command.allowMaintainerEdit.map(allowed => "allow_maintainer_edit" -> JsonValue.Bool(allowed)),
-    ).flatten
+    val builder                  = VectorBuilder[(String, JsonValue)]()
+    EditIssueOptionDto.appendEditHeaderFields(builder, command.title, command.body, command.assignees)
+    command.labels.foreach(ids                  =>
+      builder.addOne(EditIssueOptionDto.LabelsKey -> WireValues.identifiers(ids.map(_.value))).discard
+    )
+    EditIssueOptionDto.appendEditTrackingFields(builder, command.milestone, command.state)
+    command.base.foreach(branch                 =>
+      builder.addOne(CreatePullRequestOptionDto.BaseKey -> JsonValue.Str(branch.value)).discard
+    )
+    command.dueDate.foreach(change              => builder.addOne(EditIssueOptionDto.dueDateField(change)).discard)
+    command.allowMaintainerEdit.foreach(allowed =>
+      builder.addOne(AllowMaintainerEditKey -> JsonValue.Bool(allowed)).discard
+    )
+    Json.render(JsonValue.Obj(builder.result()))

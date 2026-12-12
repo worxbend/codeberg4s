@@ -118,11 +118,18 @@ final case class AccessTokenDto(
 
 object AccessTokenDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    for
+      _ <- com.worxbend.codeberg4s.codec.NestedMembers.objectArray(fields, at, "repositories")
+      _ <- com.worxbend.codeberg4s.codec.NestedMembers.strings(fields, at, "scopes")
+    yield ()
+
   /** Reads an `AccessToken` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
   given JsonDecoder[AccessTokenDto] =
-    JsonDecoder.objectWithMembers(fromFields, "repositories")
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object, so the field spellings exist in exactly one place.
     *
@@ -138,6 +145,6 @@ object AccessTokenDto:
       scopes         = fields.texts("scopes"),
       sha1           = fields.text("sha1"),
       tokenLastEight = fields.text("token_last_eight"),
-      repositories   = fields.nestedAll("repositories").map(RepositoryMetaDto.fromFields),
+      repositories   = fields.mapObjects("repositories")(RepositoryMetaDto.fromFields),
       created        = fields.text("created_at"),
     )

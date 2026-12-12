@@ -175,19 +175,6 @@ private[codeberg4s] object AccountOptionDto:
     */
   def renderRepository(command: CreateRepository): String =
     RepositoryOptionDto.renderCreateOption(
-      RepositoryOptionDto.CreateRepoOption(
-        name          = command.name,
-        description   = command.description,
-        isPrivate     = command.isPrivate,
-        autoInit      = command.autoInit,
-        isTemplate    = command.isTemplate,
-        defaultBranch = command.defaultBranch,
-        readme        = command.readme,
-        gitignores    = command.gitignores,
-        license       = command.license,
-        issueLabels   = command.issueLabels,
-        objectFormat  = command.objectFormat,
-        trustModel    = command.trustModel,
-      ),
+      RepositoryOptionDto.CreateRepoOption.from(command),
       RepositoryOptionDto.CreateRepoFieldOrder.Account,
     )

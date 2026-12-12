@@ -28,6 +28,7 @@ import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.util.Failure
 import scala.util.Success
 import scala.util.Try
+import scala.util.Using
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -114,6 +115,29 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
     client.close()
 
     assertEquals(backend.closes, 1)
+
+  test("Using.resource closes an AutoCloseable client on normal exit and on failure"):
+    val normalBackend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
+    val normalClient  = Using.resource(CodebergClient.owning(configFor(Auth.Anonymous), normalBackend)): client =>
+      val resource: AutoCloseable = client
+      assert(!client.released.isCompleted, "client must remain open inside Using.resource")
+      assertEquals(normalBackend.closes, 0)
+      assert(resource eq client)
+      client
+
+    assertEquals(normalBackend.closes, 1)
+    assertEquals(normalClient.released.value, Some(Success(())))
+
+    val boom           = IllegalStateException("caller failed inside Using.resource")
+    val failingBackend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
+    val failingClient  = CodebergClient.owning(configFor(Auth.Anonymous), failingBackend)
+    val outcome        = Try:
+      Using.resource(failingClient): _ =>
+        throw boom
+
+    assertEquals(outcome, Failure(boom))
+    assertEquals(failingBackend.closes, 1)
+    assertEquals(failingClient.released.value, Some(Success(())))
 
   /** The stub above proves `close` was called; this proves the call reaches something.
     *

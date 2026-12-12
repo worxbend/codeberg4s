@@ -11,6 +11,9 @@ import com.worxbend.codeberg4s.repositories.publishing.wire.CreateReleaseOptionD
   TagNameKey,
   TargetCommitishKey
 }
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `EditReleaseOption` request model — the body of `PATCH /repos/{owner}/{repo}/releases/{id}`.
   *
@@ -30,15 +33,12 @@ private[codeberg4s] object EditReleaseOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditRelease): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: EditRelease): List[(String, JsonValue)] =
-    List(
-      command.tagName.map(tag            => TagNameKey -> JsonValue.Str(tag.value)),
-      command.target.map(commitish       => TargetCommitishKey -> JsonValue.Str(commitish)),
-      command.name.map(title             => NameKey -> JsonValue.Str(title)),
-      command.body.map(notes             => BodyKey -> JsonValue.Str(notes)),
-      command.isDraft.map(flag           => DraftKey -> JsonValue.Bool(flag)),
-      command.isPrerelease.map(flag      => PrereleaseKey -> JsonValue.Bool(flag)),
-      command.hidesArchiveLinks.map(flag => HideArchiveLinksKey -> JsonValue.Bool(flag)),
-    ).flatten
+    val builder            = VectorBuilder[(String, JsonValue)]()
+    command.tagName.foreach(tag            => builder.addOne(TagNameKey -> JsonValue.Str(tag.value)).discard)
+    command.target.foreach(commitish       => builder.addOne(TargetCommitishKey -> JsonValue.Str(commitish)).discard)
+    command.name.foreach(title             => builder.addOne(NameKey -> JsonValue.Str(title)).discard)
+    command.body.foreach(notes             => builder.addOne(BodyKey -> JsonValue.Str(notes)).discard)
+    command.isDraft.foreach(flag           => builder.addOne(DraftKey -> JsonValue.Bool(flag)).discard)
+    command.isPrerelease.foreach(flag      => builder.addOne(PrereleaseKey -> JsonValue.Bool(flag)).discard)
+    command.hidesArchiveLinks.foreach(flag => builder.addOne(HideArchiveLinksKey -> JsonValue.Bool(flag)).discard)
+    Json.render(JsonValue.Obj(builder.result()))

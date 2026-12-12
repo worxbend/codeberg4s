@@ -16,7 +16,7 @@ import scala.concurrent.duration.FiniteDuration
   * @param retryAfter
   *   the server's `Retry-After`, when it sent one; see [[CodebergResponse.retryAfter]]
   */
-final case class AttemptOutcome[A](result: Either[CodebergError, A], retryAfter: Option[FiniteDuration])
+final case class AttemptOutcome[+A](result: Either[CodebergError, A], retryAfter: Option[FiniteDuration])
 
 object AttemptOutcome:
 

@@ -47,15 +47,17 @@ import java.util.concurrent.atomic.AtomicBoolean
   * instance you talk to, for the lifetime of the application, and hand it around. Building one per request would create
   * a scheduler thread and, on [[CodebergClient.apply]], an HTTP connection pool per request.
   *
-  * '''Lifecycle.''' [[close]] releases what this client owns. What that includes depends on how it was built — see
-  * [[CodebergClient.apply]] and [[CodebergClient.usingBackend]].
+  * '''Lifecycle.''' Implements `AutoCloseable` (so `scala.util.Using.resource` works directly): [[close]] releases what
+  * this client owns. What that includes depends on how it was built — see [[CodebergClient.apply]] and
+  * [[CodebergClient.usingBackend]].
   */
 final class CodebergClient private (
     config: CodebergConfig,
     pipeline: ApiPipeline[Future],
     timer: FutureTimer,
     ownedBackend: Option[Backend[Future]],
-)(using Exec[Future]):
+)(using Exec[Future])
+    extends AutoCloseable:
 
   /** The first page at this client's [[CodebergConfig.defaultPageSize]] — where a listing or a
     * [[com.worxbend.codeberg4s.paging.PageWalk]] against this client starts.
@@ -124,7 +126,7 @@ final class CodebergClient private (
     * outcome of an owned backend's close acknowledgement or failure is available as [[released]]; acknowledgement is
     * not proof that sockets, selector threads or all outstanding exchanges have terminated.
     */
-  def close(): Unit =
+  override def close(): Unit =
     if closing.compareAndSet(false, true) then
       try timer.close()
       finally release.completeWith(closeOwnedBackend()).discard

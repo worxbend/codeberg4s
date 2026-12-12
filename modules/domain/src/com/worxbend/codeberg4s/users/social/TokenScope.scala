@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.users.social
 
 import com.worxbend.codeberg4s.WireVocabulary
 
+import scala.annotation.tailrec
+
 /** What an access-token scope is a scope '''over''' — the part after the colon in `read:repository`.
   *
   * '''Derived from `spec/swagger.v1.json`.''' `CreateAccessTokenOption.scopes` declares no `enum`; it carries only an
@@ -48,17 +50,30 @@ enum TokenCategory:
 
 object TokenCategory:
 
+  private val CachedValues: Array[TokenCategory] = values
+
   /** Parses the part after the colon, or `None` for a category this release does not know.
     *
     * Matching trims and ignores ASCII case only, because nothing but the spec's example guarantees the casing; a
     * non-ASCII lookalike such as the Kelvin sign is never folded onto a category.
     */
   def parse(value: String): Option[TokenCategory] =
-    WireVocabulary.parseBy(values, value)(_.wireValue)
+    WireVocabulary.parseBy(CachedValues, value)(_.wireValue)
 
   /** Matches an already trimmed, lower-cased category against [[TokenCategory.wireValue]] exactly. */
   private[social] def fromWire(normalized: String): Option[TokenCategory] =
-    values.find(_.wireValue.contentEquals(normalized))
+    fromWireSlice(normalized, 0, normalized.length)
+
+  private[social] def fromWireSlice(normalized: String, offset: Int, length: Int): Option[TokenCategory] =
+    @tailrec def loop(at: Int): Option[TokenCategory] =
+      if at >= CachedValues.length then None
+      else
+        val category = CachedValues(at)
+        val wire     = category.wireValue
+        if wire.length <= length && wire.length >= length && normalized.regionMatches(offset, wire, 0, length) then
+          Some(category)
+        else loop(at + 1)
+    loop(0)
 
 /** One permission an access token carries.
   *
@@ -133,7 +148,14 @@ object TokenScope:
 
     if lower.contentEquals(AllValue) then All
     else if lower.startsWith(ReadPrefix) then
-      TokenCategory.fromWire(lower.drop(ReadPrefix.length)).map(Read.apply).getOrElse(Other(trimmed))
+      matchCategory(lower, ReadPrefix.length) match
+        case Some(category) => Read(category)
+        case None           => Other(trimmed)
     else if lower.startsWith(WritePrefix) then
-      TokenCategory.fromWire(lower.drop(WritePrefix.length)).map(Write.apply).getOrElse(Other(trimmed))
+      matchCategory(lower, WritePrefix.length) match
+        case Some(category) => Write(category)
+        case None           => Other(trimmed)
     else Other(trimmed)
+
+  private def matchCategory(lower: String, offset: Int): Option[TokenCategory] =
+    TokenCategory.fromWireSlice(lower, offset, lower.length - offset)

@@ -3,6 +3,10 @@ package com.worxbend.codeberg4s.repositories.admin.wire
 import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.repositories.admin.{CreateBranch, RenameBranch}
+import com.worxbend.codeberg4s.syntax.discard
+import com.worxbend.codeberg4s.users.account.wire.AccountOptionDto
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateBranchRepoOption` and `UpdateBranchRepoOption` request models — the bodies of
   * `POST /repos/{owner}/{repo}/branches` and `PATCH /repos/{owner}/{repo}/branches/{branch}`.
@@ -32,14 +36,10 @@ private[codeberg4s] object BranchOptionDto:
     * repository's default branch, and sending `""` would be a request to branch from a ref called nothing.
     */
   def renderCreate(command: CreateBranch): String =
-    Json.render(
-      JsonValue.Obj.from(
-        List(
-          Some(NewBranchNameKey -> JsonValue.Str(command.newBranchName.value)),
-          command.fromRef.map(ref => OldRefNameKey -> JsonValue.Str(ref)),
-        ).flatten
-      )
-    )
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NewBranchNameKey -> JsonValue.Str(command.newBranchName.value)).discard
+    command.fromRef.foreach(ref => builder.addOne(OldRefNameKey -> JsonValue.Str(ref)).discard)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`. `name` is the model's only property and is always emitted. */
   def renderRename(command: RenameBranch): String =
@@ -54,13 +54,18 @@ private[codeberg4s] object BranchOptionDto:
   * and reaching for [[com.worxbend.codeberg4s.core.RequestBody.Multipart]] here produces a request Forgejo rejects.
   * That is why [[com.worxbend.codeberg4s.AvatarImage]] carries Base64 text rather than bytes.
   *
-  * `image` is the model's only property and is always emitted.
+  * `image` is the model's only property and is always emitted. Delegates to
+  * [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto.renderAvatar]], the one renderer of that model.
   */
 private[codeberg4s] object AvatarOptionDto:
 
-  /** The wire key the Base64 image travels under. */
-  val ImageKey: String = "image"
+  /** The wire key the Base64 image travels under, owned by
+    * [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto]].
+    */
+  val ImageKey: String = AccountOptionDto.ImageKey
 
-  /** Renders `image` as the JSON body to `POST`. */
+  /** Renders `image` as the JSON body to `POST`, delegating to
+    * [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto.renderAvatar]].
+    */
   def render(image: AvatarImage): String =
-    Json.render(JsonValue.Obj(ImageKey -> JsonValue.Str(image.base64)))
+    AccountOptionDto.renderAvatar(image)

@@ -435,6 +435,12 @@ final class JsonSuite extends FunSuite:
       case _: TreeMap[?, ?] => true;
       case _                => false)
 
+    val emptyProjected = JsonFields.projectMap(Vector.empty[(String, JsonValue)])(_.longOpt)
+    assert(emptyProjected.match
+      case _: TreeMap[?, ?] => true;
+      case _                => false)
+    assertEquals(emptyProjected, Map.empty[String, Long])
+
     assertEquals(decoded, Right(asMap))
     assertEquals(asMap.keysIterator.toVector, family.sorted)
     assertEquals(asMap.get(family.head), Some(JsonValue.Int64(0L)))
@@ -495,3 +501,55 @@ final class JsonSuite extends FunSuite:
       Json.parse(body) match
         case Left(failure) => assertEquals(failure.path, JsonPath.Root)
         case Right(value)  => fail(s"expected failure for $body, got $value")
+
+  test("isNull identifies Null and rejects every other JsonValue variant"):
+    assert(JsonValue.Null.isNull)
+    Vector[JsonValue](
+      JsonValue.Bool(true),
+      JsonValue.Bool(false),
+      JsonValue.Int64(1L),
+      JsonValue.Decimal(BigDecimal("1.5")),
+      JsonValue.Str("null"),
+      JsonValue.Arr(Vector.empty),
+      JsonValue.Obj(Vector.empty),
+    ).foreach: value =>
+      assert(!value.isNull, s"expected isNull to be false for $value")
+
+  test("strOpt, boolOpt, objOpt, and field return None on non-matching variants and absent or null fields"):
+    val fields     = Vector("present" -> JsonValue.Int64(1L), "nulled" -> JsonValue.Null)
+    val obj        = JsonValue.Obj(fields)
+    val nonObjects = Vector[JsonValue](
+      JsonValue.Null,
+      JsonValue.Bool(true),
+      JsonValue.Bool(false),
+      JsonValue.Int64(1L),
+      JsonValue.Decimal(BigDecimal("1.5")),
+      JsonValue.Str("text"),
+      JsonValue.Arr(Vector.empty),
+    )
+
+    assertEquals(JsonValue.Str("text").strOpt, Some("text"))
+    (nonObjects.filterNot(_.strOpt.isDefined) :+ obj).foreach: value =>
+      assertEquals(value.strOpt, None)
+
+    assertEquals(JsonValue.Bool(true).boolOpt, Some(true))
+    assertEquals(JsonValue.Bool(false).boolOpt, Some(false))
+    Vector[JsonValue](
+      JsonValue.Null,
+      JsonValue.Int64(1L),
+      JsonValue.Decimal(BigDecimal("1.5")),
+      JsonValue.Str("true"),
+      JsonValue.Arr(Vector.empty),
+      obj,
+    ).foreach: value =>
+      assertEquals(value.boolOpt, None)
+
+    assertEquals(obj.objOpt, Some(fields))
+    nonObjects.foreach: value =>
+      assertEquals(value.objOpt, None)
+
+    assertEquals(obj.field("present"), Some(JsonValue.Int64(1L)))
+    assertEquals(obj.field("absent"), None)
+    assertEquals(obj.field("nulled"), None)
+    nonObjects.foreach: value =>
+      assertEquals(value.field("present"), None)

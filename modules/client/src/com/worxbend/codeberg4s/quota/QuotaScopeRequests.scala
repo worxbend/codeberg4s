@@ -4,7 +4,7 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest
 import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.paging.PageParams
-import com.worxbend.codeberg4s.users.account.wire.AccountQueries
+import com.worxbend.codeberg4s.quota.wire.QuotaQueries
 
 /** The five quota requests that user (`/user/quota`) and organisation (`/orgs/{org}/quota`) surfaces share. */
 private[codeberg4s] object QuotaScopeRequests:
@@ -13,7 +13,7 @@ private[codeberg4s] object QuotaScopeRequests:
     read(op, quotaPath, Nil)
 
   def check(op: String, quotaPath: List[String], subject: QuotaSubject): CodebergRequest =
-    read(op, quotaPath :+ "check", AccountQueries.quotaCheck(subject))
+    read(op, quotaPath :+ "check", QuotaQueries.quotaCheck(subject))
 
   def artifacts(op: String, quotaPath: List[String], params: PageParams): CodebergRequest =
     read(op, quotaPath :+ "artifacts", PagingQuery.window(params))

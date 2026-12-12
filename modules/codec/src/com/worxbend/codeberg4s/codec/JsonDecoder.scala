@@ -25,7 +25,9 @@ trait JsonDecoder[A]:
 
   /** Internal contextual entry point. Checked DTO readers retain original outer and inner member indexes. */
   private[codeberg4s] def decodeAt(value: JsonValue, at: JsonPath): Either[DecodeFailure, A] =
-    decode(value).left.map(failure => if at.isRoot then failure else failure.copy(path = at.rebase(failure.path)))
+    decode(value) match
+      case right @ Right(_) => right
+      case Left(failure)    => if at.isRoot then Left(failure) else Left(failure.copy(path = at.rebase(failure.path)))
 
   /** Adapts this decoder's result, for a DTO that wraps another. */
   final def map[B](f: A => B): JsonDecoder[B] =
@@ -99,8 +101,8 @@ object JsonDecoder:
   private[codeberg4s] def checkedObjectOf[A](build: JsonFields => A)(
       check: (JsonFields, JsonPath) => Either[DecodeFailure, Unit]
   ): JsonDecoder[A] =
-    objectOfEitherAt: (fields, at) =>
-      check(fields, at) match
+    objectOfEither: fields =>
+      check(fields, JsonPath.Root) match
         case Right(_)      => Right(build(fields))
         case Left(failure) => Left(failure)
 
@@ -113,7 +115,9 @@ object JsonDecoder:
       build: (JsonFields, Vector[A]) => E
   )(using element: JsonDecoder[A]): JsonDecoder[E] =
     objectOfEitherAt: (fields, at) =>
-      allAt(at.field(entriesKey), fields.values(entriesKey)).map(decoded => build(fields, decoded))
+      allAt(JsonPath.Root, fields.values(entriesKey)) match
+        case Right(decoded) => Right(build(fields, decoded))
+        case Left(failure)  => Left(failure.copy(path = at.field(entriesKey).rebase(failure.path)))
 
   /** Decodes every element of an already-extracted array, failing on the first element that will not decode.
     *

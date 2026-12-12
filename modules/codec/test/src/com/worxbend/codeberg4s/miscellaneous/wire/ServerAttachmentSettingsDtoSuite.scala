@@ -30,6 +30,13 @@ final class ServerAttachmentSettingsDtoSuite extends FunSuite with GoldenFixture
     assertEquals(settings.allowedTypes, Vector("image/png", "image/gif", ".pdf"))
     assertEquals(settings.acceptsAnyType, false)
 
+  test("empty, whitespace-only, comma-only, and single-entry allowed_types split cleanly"):
+    assertEquals(domain("""{"allowed_types":""}""").allowedTypes, Vector.empty[String])
+    assertEquals(domain("""{"allowed_types":"   "}""").allowedTypes, Vector.empty[String])
+    assertEquals(domain("""{"allowed_types":",,,"}""").allowedTypes, Vector.empty[String])
+    assertEquals(domain("""{"allowed_types":"application/pdf"}""").allowedTypes, Vector("application/pdf"))
+    assertEquals(domain("""{"allowed_types":" image/png , , .pdf "}""").allowedTypes, Vector("image/png", ".pdf"))
+
   test("an instance that reports no attachment settings is treated as accepting no upload"):
     val settings = domain("""{}""")
 

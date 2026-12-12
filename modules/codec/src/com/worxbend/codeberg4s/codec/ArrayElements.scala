@@ -75,4 +75,7 @@ private[codeberg4s] object ArrayElements:
   def validate[D, A](at: JsonPath, values: Vector[D])(
       construct: D => Either[ValidationError, A]
   ): Either[DecodeFailure, Vector[A]] =
-    convert(at, values)((value, path) => Wire.validateAt(path, value)(construct))
+    convert(values): (value, position) =>
+      construct(value) match
+        case Right(built) => Right(built)
+        case Left(error)  => Left(DecodeFailure(at.index(position), error.message))

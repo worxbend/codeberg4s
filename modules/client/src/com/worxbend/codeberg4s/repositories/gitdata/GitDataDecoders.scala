@@ -1,9 +1,8 @@
 package com.worxbend.codeberg4s.repositories.gitdata
 
-import com.worxbend.codeberg4s.client.WireDecode
+import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.{Decode, ListEnvelope}
-import com.worxbend.codeberg4s.miscellaneous.PlainText
 import com.worxbend.codeberg4s.pulls.PullRequest
 import com.worxbend.codeberg4s.pulls.wire.PullRequestDto
 import com.worxbend.codeberg4s.repositories.Commit
@@ -36,14 +35,14 @@ import com.worxbend.codeberg4s.repositories.wire.CommitDto
   * [[com.worxbend.codeberg4s.repositories.gitdata.CombinedCommitStatus]].
   *
   * And one endpoint group answers with no JSON at all — `{sha}.diff`, `{sha}.patch` and the text read of `/raw` — which
-  * is what [[com.worxbend.codeberg4s.miscellaneous.PlainText]] is for. Running a diff through a JSON parser turns a
-  * perfectly good response into a decoding failure.
+  * is what [[com.worxbend.codeberg4s.client.PlainText]] is for. Running a diff through a JSON parser turns a perfectly
+  * good response into a decoding failure.
   */
-private[gitdata] object GitDataDecoders:
+private[codeberg4s] object GitDataDecoders:
 
   /** One `GitBlob` object. */
   val blob: Decode[GitBlob] =
-    WireDecode.single(Json.decoder[GitBlobDto])(_.toDomain)
+    WireDecode.model(Json.decoder[GitBlobDto])
 
   /** A bare array of `GitBlob` objects, as the multi-blob read returns it. */
   val blobs: Decode[Vector[GitBlob]] =
@@ -62,11 +61,11 @@ private[gitdata] object GitDataDecoders:
 
   /** One `Commit` object, as the single-commit read returns it. */
   val commit: Decode[Commit] =
-    WireDecode.single(Json.decoder[CommitDto])(_.toDomain)
+    WireDecode.model(Json.decoder[CommitDto])
 
   /** One `Note` object. */
   val note: Decode[GitNote] =
-    WireDecode.single(Json.decoder[NoteDto])(_.toDomain)
+    WireDecode.model(Json.decoder[NoteDto])
 
   /** A bare array of `Reference` objects. */
   val references: Decode[Vector[GitReference]] =
@@ -74,11 +73,11 @@ private[gitdata] object GitDataDecoders:
 
   /** One `AnnotatedTag` object. */
   val annotatedTag: Decode[AnnotatedTag] =
-    WireDecode.single(Json.decoder[AnnotatedTagDto])(_.toDomain)
+    WireDecode.model(Json.decoder[AnnotatedTagDto])
 
   /** One `CombinedStatus` object, kept whole — see this object's own note. */
   val combinedStatus: Decode[CombinedCommitStatus] =
-    WireDecode.single(Json.decoder[CombinedStatusDto])(_.toDomain)
+    WireDecode.model(Json.decoder[CombinedStatusDto])
 
   /** A bare array of `CommitStatus` objects. */
   val commitStatuses: Decode[Vector[CommitStatus]] =
@@ -86,15 +85,15 @@ private[gitdata] object GitDataDecoders:
 
   /** One `PullRequest` object, reusing the pull-request wave's model rather than a reduced copy of it. */
   val pullRequest: Decode[PullRequest] =
-    WireDecode.single(Json.decoder[PullRequestDto])(_.toDomain)
+    WireDecode.model(Json.decoder[PullRequestDto])
 
   /** One `Compare` object. */
   val comparison: Decode[CommitComparison] =
-    WireDecode.single(Json.decoder[CompareDto])(_.toDomain)
+    WireDecode.model(Json.decoder[CompareDto])
 
   /** One `FileResponse` object, as the diffpatch write answers with. */
   val fileChange: Decode[FileChange] =
-    WireDecode.single(Json.decoder[FileResponseDto])(_.toDomain)
+    WireDecode.model(Json.decoder[FileResponseDto])
 
   /** The EditorConfig definitions object, whose property names are not known in advance. */
   val editorConfig: Decode[EditorConfigDefinitions] =
@@ -103,7 +102,7 @@ private[gitdata] object GitDataDecoders:
   /** A body that is not JSON: a diff, a patch, or the raw file read a caller asked for as text. `/media` and `/archive`
     * never come here — they are handed back as bytes through [[com.worxbend.codeberg4s.core.ApiPipeline.callDownload]].
     *
-    * Never fails — see [[com.worxbend.codeberg4s.miscellaneous.PlainText]].
+    * Never fails — see [[com.worxbend.codeberg4s.client.PlainText]].
     */
   val text: Decode[String] =
     PlainText.decoder

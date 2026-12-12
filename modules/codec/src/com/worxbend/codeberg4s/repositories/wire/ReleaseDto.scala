@@ -127,6 +127,6 @@ object ReleaseDto:
       createdAt            = fields.text("created_at"),
       publishedAt          = fields.text("published_at"),
       author               = fields.nested("author").map(UserDto.fromFields),
-      assets               = fields.nestedAll("assets").map(ReleaseAssetDto.fromFields),
+      assets               = fields.mapObjects("assets")(ReleaseAssetDto.fromFields),
       archiveDownloadCount = fields.nested("archive_download_count").map(ArchiveDownloadCountDto.fromFields),
     )

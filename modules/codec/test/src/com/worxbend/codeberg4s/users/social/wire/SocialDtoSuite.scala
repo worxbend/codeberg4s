@@ -9,7 +9,7 @@ import com.worxbend.codeberg4s.users.social.StopWatch
 
 import munit.FunSuite
 
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, DurationLong}
 
 import java.time.Instant
 
@@ -99,6 +99,12 @@ final class SocialDtoSuite extends FunSuite:
 
   test("a stopwatch whose seconds exceed the representable duration range fails at $.seconds"):
     assertEquals(stopWatchFailure("""{"issue_index": 42, "seconds": 9223372037}""").path.render, "$.seconds")
+
+  test("asDuration converts representable bounds and rejects overflowing Long counts"):
+    Vector(0L, 3723L, -60L, 9223372036L, -9223372036L).foreach: secs =>
+      assertEquals(StopWatchDto.asDuration(secs), secs.seconds)
+    Vector(9223372037L, -9223372037L, Long.MaxValue, Long.MinValue).foreach: overflow =>
+      intercept[IllegalArgumentException](StopWatchDto.asDuration(overflow))
 
   test("a repository half this client will not carry costs the slug, not the entry"):
     val watch = stopWatch("""{"issue_index": 42, "repo_owner_name": "forgejo", "repo_name": "a/b"}""")

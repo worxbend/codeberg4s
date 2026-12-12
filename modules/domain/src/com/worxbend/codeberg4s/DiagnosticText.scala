@@ -22,9 +22,12 @@ private[codeberg4s] object DiagnosticText:
     else if value.length <= maxChars then value
     else value.substring(0, prefixLength(value, maxChars))
 
-  /** Truncates `value` to at most `maxChars` prefix characters and appends `"..."` when `value.length > maxChars`. */
+  /** Truncates `value` to at most `maxChars` prefix characters and appends `"..."` when `maxChars > 0` and
+    * `value.length > maxChars`. Returns `""` when `maxChars <= 0`.
+    */
   def bound(value: String, maxChars: Int): String =
-    if value.length <= maxChars then value
+    if maxChars <= 0 then ""
+    else if value.length <= maxChars then value
     else s"${prefix(value, maxChars)}$Ellipsis"
 
   /** Truncates `value` so that the result (including `"..."` when truncated) is at most `maxTotalChars` characters. */

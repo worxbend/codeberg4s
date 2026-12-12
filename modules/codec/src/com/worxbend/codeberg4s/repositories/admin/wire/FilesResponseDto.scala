@@ -61,6 +61,6 @@ object FilesResponseDto:
   def fromFields(fields: JsonFields): FilesResponseDto =
     FilesResponseDto(
       commit       = fields.nested("commit").map(FileCommitDto.fromFields),
-      files        = fields.nestedAll("files").map(ContentEntryDto.fromFields),
+      files        = fields.mapObjects("files")(ContentEntryDto.fromFields),
       verification = fields.nested("verification").map(VerificationDto.fromFields),
     )

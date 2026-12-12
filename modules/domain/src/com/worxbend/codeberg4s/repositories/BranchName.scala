@@ -60,4 +60,4 @@ object BranchName:
       *
       * A slashed branch name must not be percent-encoded into a single segment — see the type's own note.
       */
-    def segments: List[String] = branch.split('/').toList
+    def segments: List[String] = PathSegment.split(branch)

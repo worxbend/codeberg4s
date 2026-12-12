@@ -4,7 +4,6 @@ import com.worxbend.codeberg4s.codec.ValidatedFixtures
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
-import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.gitdata.ApplyDiffPatch
 import com.worxbend.codeberg4s.repositories.gitdata.CommitInclude
 import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusQuery
@@ -12,6 +11,7 @@ import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusSort
 import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusState
 import com.worxbend.codeberg4s.repositories.gitdata.GitAuthor
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
+import com.worxbend.codeberg4s.repositories.{BranchName, CommitSha}
 
 import munit.FunSuite
 
@@ -118,6 +118,13 @@ final class GitDataRequestSuite extends FunSuite with ValidatedFixtures:
 
   test("a ref parameter carries its slashes verbatim, because the transport encodes a query value"):
     assertEquals(GitDataQueries.atRef(Some(ref("refs/heads/main"))), List("ref" -> "refs/heads/main"))
+
+  test("a blobs query joins commit SHAs with commas in caller order"):
+    val first  = orFail(CommitSha.from("1111111111111111111111111111111111111111"))
+    val second = orFail(CommitSha.from("2222222222222222222222222222222222222222"))
+
+    assertEquals(GitDataQueries.blobs(Vector(first, second)), List("shas" -> s"${first.value},${second.value}"))
+    assertEquals(GitDataQueries.blobs(Vector.empty), List("shas" -> ""))
 
   // --- helpers --------------------------------------------------------------
 

@@ -3,7 +3,10 @@ package com.worxbend.codeberg4s.organizations.wire
 import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.organizations.{CreateOrganization, EditOrganization, OrgName}
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.account.wire.AccountOptionDto
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateOrgOption`, `EditOrgOption`, `RenameOrgOption` and `UpdateUserAvatarOption` request models.
   *
@@ -41,9 +44,8 @@ private[codeberg4s] object OrganizationOptionDto:
   /** The wire key the rename sends the new handle under. */
   val NewNameKey: String = "new_name"
 
-  /** The wire key the avatar upload sends its base64 payload under — the one
-    * [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto]] owns, since both endpoints take
-    * `UpdateUserAvatarOption`.
+  /** MiMa 0.1.x compatibility forwarder to [[com.worxbend.codeberg4s.users.account.wire.AccountOptionDto.ImageKey]]:
+    * the wire key the avatar upload sends its base64 payload under, since both endpoints take `UpdateUserAvatarOption`.
     */
   val ImageKey: String = AccountOptionDto.ImageKey
 
@@ -74,18 +76,21 @@ private[codeberg4s] object OrganizationOptionDto:
     * caller set it. See the object note for why the Boolean is not forced.
     */
   def renderCreate(command: CreateOrganization): String =
-    val profile = EditOrganization(
-      fullName                  = command.fullName,
-      description               = command.description,
-      email                     = command.email,
-      website                   = command.website,
-      location                  = command.location,
-      visibility                = command.visibility,
-      repoAdminChangeTeamAccess = command.repoAdminChangeTeamAccess,
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(UsernameKey -> JsonValue.Str(command.name.value)).discard
+    appendProfileFields(
+      builder,
+      EditOrganization(
+        fullName                  = command.fullName,
+        description               = command.description,
+        email                     = command.email,
+        website                   = command.website,
+        location                  = command.location,
+        visibility                = command.visibility,
+        repoAdminChangeTeamAccess = command.repoAdminChangeTeamAccess,
+      ),
     )
-    val fields  = Some(UsernameKey -> JsonValue.Str(command.name.value)) :: profileFields(profile)
-
-    Json.render(JsonValue.Obj.from(fields.flatten))
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH /orgs/{org}`.
     *
@@ -93,18 +98,23 @@ private[codeberg4s] object OrganizationOptionDto:
     * `{}` — a well-formed request that changes nothing.
     */
   def renderEdit(command: EditOrganization): String =
-    Json.render(JsonValue.Obj.from(profileFields(command).flatten))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    appendProfileFields(builder, command)
+    Json.render(JsonValue.Obj(builder.result()))
 
-  /** The seven optional properties `CreateOrgOption` and `EditOrgOption` share, in wire order; unset ones are `None`. */
-  private def profileFields(command: EditOrganization): List[Option[(String, JsonValue)]] =
-    List(
-      command.fullName.map(text                  => FullNameKey -> JsonValue.Str(text)),
-      command.description.map(text               => DescriptionKey -> JsonValue.Str(text)),
-      command.email.map(address                  => EmailKey -> JsonValue.Str(address)),
-      command.website.map(url                    => WebsiteKey -> JsonValue.Str(url)),
-      command.location.map(place                 => LocationKey -> JsonValue.Str(place)),
-      command.visibility.map(level               => VisibilityKey -> JsonValue.Str(level.wireName)),
-      command.repoAdminChangeTeamAccess.map(flag => RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)),
+  /** Appends the seven optional properties `CreateOrgOption` and `EditOrgOption` share, in wire order. */
+  private def appendProfileFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      command: EditOrganization,
+  ): Unit =
+    command.fullName.foreach(text    => builder.addOne(FullNameKey -> JsonValue.Str(text)).discard)
+    command.description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
+    command.email.foreach(address    => builder.addOne(EmailKey -> JsonValue.Str(address)).discard)
+    command.website.foreach(url      => builder.addOne(WebsiteKey -> JsonValue.Str(url)).discard)
+    command.location.foreach(place   => builder.addOne(LocationKey -> JsonValue.Str(place)).discard)
+    command.visibility.foreach(level => builder.addOne(VisibilityKey -> JsonValue.Str(level.wireName)).discard)
+    command.repoAdminChangeTeamAccess.foreach(flag =>
+      builder.addOne(RepoAdminChangeTeamAccessKey -> JsonValue.Bool(flag)).discard
     )
 
   /** Renders `RenameOrgOption` — the body of `POST /orgs/{org}/rename`.

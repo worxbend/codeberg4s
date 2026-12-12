@@ -32,6 +32,7 @@ import sttp.client4.{
 }
 import sttp.model.{Header, HeaderNames, Method, Uri}
 
+import scala.collection.immutable.TreeMap
 import scala.collection.mutable
 import scala.concurrent.duration.{FiniteDuration, MILLISECONDS}
 import scala.concurrent.{ExecutionContext, Future, Promise}
@@ -587,14 +588,13 @@ object SttpHttpPort:
     * [[com.worxbend.codeberg4s.core.CodebergResponse.apply]]'s fast path.
     */
   private def grouped(headers: Seq[Header]): Map[String, List[String]] =
-    if headers.isEmpty then Map.empty
+    if headers.isEmpty then TreeMap.empty[String, List[String]]
     else
-      val acc     = mutable.HashMap.empty[String, mutable.ListBuffer[String]]
+      val acc     = mutable.TreeMap.empty[String, mutable.ListBuffer[String]]
       headers.foreach: header =>
         val key = header.name.toLowerCase(Locale.ROOT)
         (acc.getOrElseUpdate(key, mutable.ListBuffer.empty) += header.value).discard
-      val builder = Map.newBuilder[String, List[String]]
-      builder.sizeHint(acc.size)
+      val builder = TreeMap.newBuilder[String, List[String]]
       acc.foreachEntry((name, values) => builder.addOne((name, values.toList)).discard)
       builder.result()
 

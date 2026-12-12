@@ -84,7 +84,7 @@ object FileCommitDto:
       author    = fields.nested("author").map(GitIdentityDto.fromFields),
       committer = fields.nested("committer").map(GitIdentityDto.fromFields),
       tree      = fields.nested("tree").map(CommitMetaDto.fromFields),
-      parents   = fields.nestedAll("parents").map(CommitMetaDto.fromFields),
+      parents   = fields.mapObjects("parents")(CommitMetaDto.fromFields),
       created   = fields.text("created"),
       url       = fields.text("url"),
       htmlUrl   = fields.text("html_url"),

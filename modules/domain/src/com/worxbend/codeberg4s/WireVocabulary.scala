@@ -79,7 +79,9 @@ object WireVocabulary:
     val byWire = known.iterator.map(member => asciiLowerCase(spelling(member)) -> member).toMap
     value =>
       val trimmed = value.trim
-      byWire.getOrElse(asciiLowerCase(trimmed), other(trimmed))
+      byWire.get(asciiLowerCase(trimmed)) match
+        case Some(member) => member
+        case None         => other(trimmed)
 
   /** Lowercases the ASCII letters `A`-`Z` of `value` and leaves every other character unchanged.
     *

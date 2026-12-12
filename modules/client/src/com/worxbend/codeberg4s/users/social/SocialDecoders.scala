@@ -1,16 +1,12 @@
 package com.worxbend.codeberg4s.users.social
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.client.WireDecode
+import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
-import com.worxbend.codeberg4s.issues.TrackedTime
-import com.worxbend.codeberg4s.issues.wire.TrackedTimeDto
-import com.worxbend.codeberg4s.miscellaneous.PlainText
-import com.worxbend.codeberg4s.repositories.Repository
-import com.worxbend.codeberg4s.repositories.admin.RepositoryActivity
-import com.worxbend.codeberg4s.repositories.admin.wire.ActivityDto
-import com.worxbend.codeberg4s.repositories.wire.RepositoryDto
+import com.worxbend.codeberg4s.issues.{IssueDecoders, TrackedTime}
+import com.worxbend.codeberg4s.repositories.admin.{RepositoryActivity, RepositoryAdminDecoders}
+import com.worxbend.codeberg4s.repositories.{Repository, RepositoryDecoders}
 import com.worxbend.codeberg4s.users.social.wire.{
   AccessTokenDto,
   BlockedUserDto,
@@ -18,8 +14,8 @@ import com.worxbend.codeberg4s.users.social.wire.{
   HeatmapEntryDto,
   StopWatchDto
 }
-import com.worxbend.codeberg4s.users.wire.{PublicKeyDto, UserDto}
-import com.worxbend.codeberg4s.users.{PublicKey, User}
+import com.worxbend.codeberg4s.users.wire.PublicKeyDto
+import com.worxbend.codeberg4s.users.{PublicKey, User, UserDecoders}
 
 /** Every response shape [[UserSocialApi]], [[UserKeyApi]] and [[UserTokenApi]] can receive, decoded once and shared.
   *
@@ -42,15 +38,15 @@ import com.worxbend.codeberg4s.users.{PublicKey, User}
   * group that yields a usable credential — the others are the Actions runner registration decoders — and it is
   * deliberately not reachable from any listing; see [[com.worxbend.codeberg4s.users.social.wire.AccessTokenDto]].
   */
-private[social] object SocialDecoders:
+private[codeberg4s] object SocialDecoders:
 
   /** A bare array of user objects, as every follower and following listing returns it. */
   val users: Decode[Vector[User]] =
-    WireDecode.vector(Json.decoder[Vector[UserDto]])
+    UserDecoders.users
 
   /** A bare array of repository objects, as the starred and watched listings return them. */
   val repositories: Decode[Vector[Repository]] =
-    WireDecode.vector(Json.decoder[Vector[RepositoryDto]])
+    RepositoryDecoders.repositories
 
   /** A bare array of block entries. */
   val blockedUsers: Decode[Vector[BlockedUser]] =
@@ -67,7 +63,7 @@ private[social] object SocialDecoders:
     * a second endpoint the mistake to avoid.
     */
   val trackedTimes: Decode[Vector[TrackedTime]] =
-    WireDecode.vector(Json.decoder[Vector[TrackedTimeDto]])
+    IssueDecoders.trackedTimes
 
   /** A bare array of activity entries, read by the model `client.repos.admin` already uses.
     *
@@ -77,7 +73,7 @@ private[social] object SocialDecoders:
     * second copy of thirteen fields.
     */
   val activities: Decode[Vector[RepositoryActivity]] =
-    WireDecode.vector(Json.decoder[Vector[ActivityDto]])
+    RepositoryAdminDecoders.activities
 
   /** A bare array of heatmap buckets. Not paged — the endpoint takes no `page` or `limit`. */
   val heatmap: Decode[Vector[HeatmapEntry]] =
@@ -85,7 +81,7 @@ private[social] object SocialDecoders:
 
   /** One GPG key object. */
   val gpgKey: Decode[GpgKey] =
-    WireDecode.single(Json.decoder[GpgKeyDto])(_.toDomain)
+    WireDecode.model(Json.decoder[GpgKeyDto])
 
   /** A bare array of GPG key objects. */
   val gpgKeys: Decode[Vector[GpgKey]] =
@@ -93,7 +89,7 @@ private[social] object SocialDecoders:
 
   /** One SSH public key object, as `POST /user/keys` and `GET /user/keys/{id}` return it. */
   val publicKey: Decode[PublicKey] =
-    WireDecode.single(Json.decoder[PublicKeyDto])(_.toDomain)
+    WireDecode.model(Json.decoder[PublicKeyDto])
 
   /** A bare array of access-token objects. The model drops credentials, but malformed wire data may carry them. */
   val accessTokens: Decode[Vector[AccessToken]] =

@@ -1,7 +1,12 @@
 package com.worxbend.codeberg4s.issues.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps}
-import com.worxbend.codeberg4s.issues.{CreateMilestone, EditMilestone}
+import com.worxbend.codeberg4s.issues.{CreateMilestone, EditMilestone, IssueStateChange}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
+
+import java.time.Instant
 
 /** Forgejo's `CreateMilestoneOption` and `EditMilestoneOption` request models — the bodies of
   * `POST /repos/{owner}/{repo}/milestones` and `PATCH /repos/{owner}/{repo}/milestones/{id}`.
@@ -30,22 +35,21 @@ private[codeberg4s] object MilestoneOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def renderCreate(command: CreateMilestone): String =
-    val fields = List(
-      Some(TitleKey -> JsonValue.Str(command.title)),
-      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
-      command.dueOn.map(moment     => DueOnKey -> JsonValue.Str(Timestamps.render(moment))),
-      command.state.map(transition => StateKey -> JsonValue.Str(transition.wireValue)),
-    ).flatten
-
-    Json.render(JsonValue.Obj.from(fields))
+    renderFields(Some(command.title), command.description, command.dueOn, command.state)
 
   /** Renders `command` as the JSON body to `PATCH`; `{}` when it changes nothing. */
   def renderEdit(command: EditMilestone): String =
-    val fields = List(
-      command.title.map(text       => TitleKey -> JsonValue.Str(text)),
-      command.description.map(text => DescriptionKey -> JsonValue.Str(text)),
-      command.dueOn.map(moment     => DueOnKey -> JsonValue.Str(Timestamps.render(moment))),
-      command.state.map(transition => StateKey -> JsonValue.Str(transition.wireValue)),
-    ).flatten
+    renderFields(command.title, command.description, command.dueOn, command.state)
 
-    Json.render(JsonValue.Obj.from(fields))
+  private def renderFields(
+      title: Option[String],
+      description: Option[String],
+      dueOn: Option[Instant],
+      state: Option[IssueStateChange],
+  ): String =
+    val builder       = VectorBuilder[(String, JsonValue)]()
+    title.foreach(text       => builder.addOne(TitleKey -> JsonValue.Str(text)).discard)
+    description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
+    dueOn.foreach(moment     => builder.addOne(DueOnKey -> JsonValue.Str(Timestamps.render(moment))).discard)
+    state.foreach(transition => builder.addOne(StateKey -> JsonValue.Str(transition.wireValue)).discard)
+    Json.render(JsonValue.Obj(builder.result()))

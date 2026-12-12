@@ -4,7 +4,8 @@ import com.worxbend.codeberg4s.codec.{PagingQuery, TimeWindowQuery}
 import com.worxbend.codeberg4s.organizations.OrganizationLabelQuery
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.quota.QuotaSubject
-import com.worxbend.codeberg4s.users.account.wire.AccountQueries
+import com.worxbend.codeberg4s.quota.wire.QuotaQueries
+import com.worxbend.codeberg4s.syntax.discard
 
 import java.time.LocalDate
 
@@ -21,6 +22,15 @@ import java.time.LocalDate
   */
 private[codeberg4s] object OrganizationQueries:
 
+  /** The wire key of the label sort ordering filter. */
+  private val SortKey: String = "sort"
+
+  /** The wire key of the free-text team search filter. */
+  private val QueryKey: String = "q"
+
+  /** The wire key deciding whether team search matches descriptions as well as names. */
+  private val IncludeDescKey: String = "include_desc"
+
   /** The parameters of `GET /orgs/{org}/labels`: an optional ordering, then the window.
     *
     * `sort` is omitted entirely when the caller named no ordering; see
@@ -28,7 +38,10 @@ private[codeberg4s] object OrganizationQueries:
     * and [[com.worxbend.codeberg4s.organizations.OrganizationLabelQuery]] for the value that carries it.
     */
   def labels(query: OrganizationLabelQuery, params: PageParams): List[(String, String)] =
-    query.sort.toList.map(order => "sort" -> order.wireValue) ++ PagingQuery.window(params)
+    val builder = List.newBuilder[(String, String)]
+    query.sort.foreach(order => builder.addOne(SortKey -> order.wireValue).discard)
+    builder.addAll(PagingQuery.window(params)).discard
+    builder.result()
 
   /** The parameters of the two activity feeds: an optional day, then the window.
     *
@@ -37,7 +50,10 @@ private[codeberg4s] object OrganizationQueries:
     * needs a range asks for one day at a time.
     */
   def activities(date: Option[LocalDate], params: PageParams): List[(String, String)] =
-    TimeWindowQuery.date(date).toList ++ PagingQuery.window(params)
+    val builder = List.newBuilder[(String, String)]
+    TimeWindowQuery.date(date).foreach(pair => builder.addOne(pair).discard)
+    builder.addAll(PagingQuery.window(params)).discard
+    builder.result()
 
   /** The parameters of `GET /orgs/{org}/teams/search`: the optional text, the optional description flag, the window.
     *
@@ -50,14 +66,16 @@ private[codeberg4s] object OrganizationQueries:
       includeDescription: Option[Boolean],
       params: PageParams,
   ): List[(String, String)] =
-    text.toList.map(keywords => "q" -> keywords)
-      ++ includeDescription.toList.map(flag => "include_desc" -> flag.toString)
-      ++ PagingQuery.window(params)
+    val builder           = List.newBuilder[(String, String)]
+    text.foreach(keywords           => builder.addOne(QueryKey -> keywords).discard)
+    includeDescription.foreach(flag => builder.addOne(IncludeDescKey -> flag.toString).discard)
+    builder.addAll(PagingQuery.window(params)).discard
+    builder.result()
 
   /** The one required parameter of `GET /orgs/{org}/quota/check`.
     *
     * Always emitted: the spec marks `subject` required, and an omitted one is a `422` rather than a default. Delegates
-    * to [[com.worxbend.codeberg4s.users.account.wire.AccountQueries.quotaCheck]], which owns the parameter's spelling.
+    * to [[com.worxbend.codeberg4s.quota.wire.QuotaQueries.quotaCheck]], which owns the parameter's spelling.
     */
   def quotaCheck(subject: QuotaSubject): List[(String, String)] =
-    AccountQueries.quotaCheck(subject)
+    QuotaQueries.quotaCheck(subject)

@@ -12,6 +12,7 @@ import com.worxbend.codeberg4s.repositories.admin.{
   ObjectFormat,
   TrustModel
 }
+import com.worxbend.codeberg4s.users.account.CreateRepository as AccountCreateRepository
 
 /** Forgejo's `CreateRepoOption` and `EditRepoOption` request models — the bodies of `POST /user/repos` and
   * `PATCH /repos/{owner}/{repo}`.
@@ -88,6 +89,43 @@ private[codeberg4s] object RepositoryOptionDto:
       trustModel: Option[TrustModel],
   )
 
+  /** Bridges both public `CreateRepository` command models into [[CreateRepoOption]]. */
+  private[codeberg4s] object CreateRepoOption:
+
+    /** Projects an admin repository-creation command into [[CreateRepoOption]]. */
+    def from(command: CreateRepository): CreateRepoOption =
+      CreateRepoOption(
+        name          = command.name,
+        isPrivate     = command.isPrivate,
+        autoInit      = command.autoInit,
+        isTemplate    = command.isTemplate,
+        description   = command.description,
+        defaultBranch = command.defaultBranch,
+        readme        = command.readme,
+        gitignores    = command.gitignores,
+        license       = command.license,
+        issueLabels   = command.issueLabels,
+        objectFormat  = command.objectFormat,
+        trustModel    = command.trustModel,
+      )
+
+    /** Projects an account repository-creation command into [[CreateRepoOption]]. */
+    def from(command: AccountCreateRepository): CreateRepoOption =
+      CreateRepoOption(
+        name          = command.name,
+        description   = command.description,
+        isPrivate     = command.isPrivate,
+        isTemplate    = command.isTemplate,
+        autoInit      = command.autoInit,
+        defaultBranch = command.defaultBranch,
+        gitignores    = command.gitignores,
+        license       = command.license,
+        readme        = command.readme,
+        issueLabels   = command.issueLabels,
+        objectFormat  = command.objectFormat,
+        trustModel    = command.trustModel,
+      )
+
   /** Preserves each endpoint suite's pinned JSON key ordering for `CreateRepoOption`. */
   private[codeberg4s] enum CreateRepoFieldOrder:
     case Admin
@@ -99,23 +137,7 @@ private[codeberg4s] object RepositoryOptionDto:
     * two rules differ from [[renderEdit]]'s.
     */
   def renderCreate(command: CreateRepository): String =
-    renderCreateOption(
-      CreateRepoOption(
-        name          = command.name,
-        description   = command.description,
-        isPrivate     = command.isPrivate,
-        autoInit      = command.autoInit,
-        isTemplate    = command.isTemplate,
-        defaultBranch = command.defaultBranch,
-        readme        = command.readme,
-        gitignores    = command.gitignores,
-        license       = command.license,
-        issueLabels   = command.issueLabels,
-        objectFormat  = command.objectFormat,
-        trustModel    = command.trustModel,
-      ),
-      CreateRepoFieldOrder.Admin,
-    )
+    renderCreateOption(CreateRepoOption.from(command), CreateRepoFieldOrder.Admin)
 
   /** Renders a `CreateRepoOption` payload using the caller's pinned key order. */
   private[codeberg4s] def renderCreateOption(option: CreateRepoOption, order: CreateRepoFieldOrder): String =

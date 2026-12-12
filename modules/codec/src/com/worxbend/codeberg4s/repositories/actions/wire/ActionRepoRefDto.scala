@@ -52,9 +52,12 @@ final case class ActionRepoRefDto(
     yield slug
 
   private def slugFromFullName: Option[RepoSlug] =
-    fullName.map(_.split("/", -1)).flatMap:
-      case Array(handle, repo) => RepositoryMetaDto.lenientSlug(handle, repo)
-      case _                   => None
+    fullName match
+      case None      => None
+      case Some(raw) =>
+        val slash = raw.indexOf('/')
+        if slash <= 0 || slash >= raw.length - 1 || raw.indexOf('/', slash + 1) >= 0 then None
+        else RepositoryMetaDto.lenientSlug(raw.substring(0, slash), raw.substring(slash + 1))
 
 object ActionRepoRefDto:
 

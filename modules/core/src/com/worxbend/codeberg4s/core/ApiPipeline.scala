@@ -5,8 +5,11 @@ import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.{ApiErrorBody, CallContext, CodebergConfig, CodebergError, JsonPath}
 
+import scala.annotation.tailrec
 import scala.concurrent.duration.FiniteDuration
 import scala.util.Try
+
+import java.lang.StringBuilder as JStringBuilder
 
 /** The single path every API call takes: send, retry, classify, decode, observe.
   *
@@ -65,8 +68,13 @@ final class ApiPipeline[F[_]](
     errorBody: String => ApiErrorBody,
 )(using exec: Exec[F])(using JitterSource):
 
-  private val engine: RetryEngine[F] = RetryEngine[F](config.retry, timer)
-  private val diagnostics            = DiagnosticRedaction(config.auth)
+  private val engine: RetryEngine[F]   = RetryEngine[F](config.retry, timer)
+  private val diagnostics              = DiagnosticRedaction(config.auth)
+  private val sanitizedBaseUri: String =
+    val base    = if diagnostics.hasSecrets then diagnostics.text(config.baseUri.value) else config.baseUri.value
+    val builder = JStringBuilder(base.length)
+    Redaction.appendSafeBase(builder, base)
+    if diagnostics.hasSecrets then diagnostics.text(builder.toString) else builder.toString
 
   /** Sends `request` under the retry policy and decodes a successful body into `A`.
     *
@@ -253,18 +261,45 @@ final class ApiPipeline[F[_]](
     * query once instead of five times.
     */
   private def redactedUri(request: CodebergRequest): String =
-    if !diagnostics.hasSecrets then Redaction.uri(config.baseUri.value, request.path, request.query)
+    val builder = JStringBuilder(sanitizedBaseUri.length + 32)
+    builder.append(sanitizedBaseUri).discard
+    if !diagnostics.hasSecrets then
+      Redaction.appendPath(builder, request.path)
+      Redaction.appendQuery(builder, request.query)
+      builder.toString
     else
-      val query = request.query.map: (name, value) =>
-        val safeValue =
-          if Redaction.isSensitiveParameter(name) then Redaction.Mask
-          else diagnostics.text(value)
-        (diagnostics.text(name), safeValue)
-      diagnostics.text(Redaction.uri(
-        diagnostics.text(config.baseUri.value),
-        request.path.map(diagnostics.text),
-        query,
-      ))
+      appendScrubbedPath(builder, request.path)
+      appendScrubbedQuery(builder, request.query)
+      diagnostics.text(builder.toString)
+
+  @tailrec
+  private def appendScrubbedPath(builder: JStringBuilder, remaining: List[String]): Unit =
+    remaining match
+      case Nil             => ()
+      case segment :: rest =>
+        builder.append('/').discard
+        Redaction.appendPercentEncoded(builder, diagnostics.text(segment))
+        appendScrubbedPath(builder, rest)
+
+  private def appendScrubbedQuery(builder: JStringBuilder, query: List[(String, String)]): Unit =
+    @tailrec def loop(remaining: List[(String, String)], separator: Char): Unit =
+      remaining match
+        case Nil                   => ()
+        case (name, value) :: rest =>
+          builder.append(separator).discard
+          val scrubbedName = diagnostics.text(name)
+          Redaction.appendPercentEncoded(builder, scrubbedName)
+          builder.append('=').discard
+          if Redaction.isSensitiveParameter(name) then
+            if scrubbedName.eq(name) || Redaction.isSensitiveParameter(scrubbedName) then
+              builder.append(Redaction.Mask).discard
+            else Redaction.appendPercentEncoded(builder, Redaction.Mask)
+          else if !scrubbedName.eq(name) && Redaction.isSensitiveParameter(scrubbedName) then
+            builder.append(Redaction.Mask).discard
+          else Redaction.appendPercentEncoded(builder, diagnostics.text(value))
+          loop(rest, '&')
+
+    loop(query, '?')
 
   private def attemptOnce[A](plan: ApiPipeline.Plan[A]): F[AttemptOutcome[A]] =
     timer.nowMillis.flatMap: started =>

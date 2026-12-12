@@ -16,7 +16,7 @@ import com.worxbend.codeberg4s.core.DecodeFailure
   * @tparam A
   *   the domain model this DTO converts into
   */
-trait WireModel[A]:
+trait WireModel[+A]:
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

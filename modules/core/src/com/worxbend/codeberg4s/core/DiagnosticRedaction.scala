@@ -29,7 +29,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
 
   private def scrub(value: String, matches: Vector[String], emitUntil: Int): String =
     val limit = DiagnosticText.prefixLength(value, emitUntil)
-    if matches.isEmpty || limit <= 0 || !matches.exists(secret => value.contains(secret)) then
+    if matches.isEmpty || limit <= 0 || !DiagnosticRedaction.containsAny(value, matches) then
       DiagnosticText.prefix(value, limit)
     else
       val result                                                = StringBuilder(limit)
@@ -44,7 +44,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
       append(0, 0)
       val sanitized                                             = result.toString
       // A short credential can coincide with the mask, or be recreated where a mask meets ordinary text.
-      if matches.exists(secret => sanitized.contains(secret)) then "" else sanitized
+      if DiagnosticRedaction.containsAny(sanitized, matches) then "" else sanitized
 
   /** Scrubs the complete value before clipping, so a boundary cannot expose a credential prefix. */
   def prefix(value: String, maxChars: Int): String = DiagnosticText.prefix(text(value), maxChars)
@@ -91,6 +91,13 @@ private[codeberg4s] object DiagnosticRedaction:
       secrets,
       (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
+
+  private def containsAny(text: String, matches: Vector[String]): Boolean =
+    @tailrec def loop(index: Int): Boolean =
+      if index >= matches.size then false
+      else if text.contains(matches(index)) then true
+      else loop(index + 1)
+    loop(0)
 
   private def withPercentEncoded(secret: String): Vector[String] =
     val upper = Redaction.percentEncode(secret)

@@ -1,9 +1,8 @@
 package com.worxbend.codeberg4s.repositories.actions
 
-import com.worxbend.codeberg4s.client.WireDecode
+import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
-import com.worxbend.codeberg4s.miscellaneous.PlainText
 import com.worxbend.codeberg4s.repositories.actions.wire.{
   ActionArtifactDto,
   ActionRunDto,
@@ -23,13 +22,13 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
   * their results in `{"total_count", "workflow_runs"}` — see
   * [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]] — which is why their elements are
   * reported at `$.workflow_runs[n]` and not at `$[n]`. And the job-logs endpoint answers plain text, so it is read by
-  * [[com.worxbend.codeberg4s.miscellaneous.PlainText]] and never by a JSON parser.
+  * [[com.worxbend.codeberg4s.client.PlainText]] and never by a JSON parser.
   */
 private[actions] object RepositoryActionDecoders:
 
   /** One artifact object. */
   val artifact: Decode[ActionArtifact] =
-    WireDecode.single(Json.decoder[ActionArtifactDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ActionArtifactDto])
 
   /** A bare array of artifact objects, as both artifact listings return it. */
   val artifacts: Decode[Vector[ActionArtifact]] =
@@ -37,7 +36,7 @@ private[actions] object RepositoryActionDecoders:
 
   /** One run object. */
   val run: Decode[ActionRun] =
-    WireDecode.single(Json.decoder[ActionRunDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ActionRunDto])
 
   /** The `{"total_count", "workflow_runs"}` envelope the run listing returns, unwrapped to its runs. */
   val runs: Decode[Vector[ActionRun]] =
@@ -73,7 +72,7 @@ private[actions] object RepositoryActionDecoders:
     *
     * Never parsed. `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs` produces `text/plain`, and running a log
     * through a JSON parser would turn a perfectly good response into a decoding failure — see
-    * [[com.worxbend.codeberg4s.miscellaneous.PlainText]].
+    * [[com.worxbend.codeberg4s.client.PlainText]].
     */
   val jobLog: Decode[String] =
     PlainText.decoder

@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.syntax.discard
+
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
 
@@ -269,10 +271,21 @@ object JsonFields:
 
   /** Projects `entries` through `extract`, collecting present values into a collision-safe `Map`. */
   private[codeberg4s] def projectMap[A, V](entries: Vector[(String, A)])(extract: A => Option[V]): Map[String, V] =
-    val builder = TreeMap.newBuilder[String, V]
-    entries.foreach: (key, value) =>
-      extract(value).foreach(projected => builder.addOne(key -> projected))
-    builder.result()
+    if entries.isEmpty then TreeMap.empty[String, V]
+    else
+      val builder = TreeMap.newBuilder[String, V]
+
+      @tailrec def loop(at: Int): Map[String, V] =
+        if at >= entries.size then builder.result()
+        else
+          entries(at) match
+            case (key, value) =>
+              extract(value) match
+                case Some(projected) => builder.addOne(key -> projected).discard
+                case None            => ()
+          loop(at + 1)
+
+      loop(0)
 
   /** Builds a decoder for a type assembled field by field from one JSON object.
     *

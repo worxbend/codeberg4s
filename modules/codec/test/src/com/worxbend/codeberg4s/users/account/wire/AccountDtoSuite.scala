@@ -77,6 +77,16 @@ final class AccountDtoSuite extends FunSuite:
   test("a null redirect_uris array becomes an empty vector rather than aborting the read"):
     assertEquals(decodeApplication("""{"id":7,"redirect_uris":null}""").redirectUris, Vector.empty[String])
 
+  test("malformed redirect_uris elements fail at their member index while wrong-kind containers remain lenient"):
+    Vector("null", "7", "{}").foreach: bad =>
+      val decoded = Json.decode[OAuth2ApplicationDto](s"""{"id":7,"redirect_uris":["https://ci.example/cb",$bad]}""")
+      assertEquals(decoded.swap.toOption.map(_.path.render), Some("$.redirect_uris[1]"))
+
+    val nested = Json.decode[Vector[OAuth2ApplicationDto]]("""[{"id":1},{"id":2,"redirect_uris":[7]}]""")
+    assertEquals(nested.swap.toOption.map(_.path.render), Some("$[1].redirect_uris[0]"))
+
+    assertEquals(decodeApplication("""{"id":7,"redirect_uris":7}""").redirectUris, Vector.empty[String])
+
   test("a bad element of an application array reports its own position"):
     val dtos = decodeAll[OAuth2ApplicationDto]("""[{"id":1},{"name":"no id"}]""")
 

@@ -22,6 +22,11 @@ final class RetryEngineSuite extends FunSuite:
   private val context: CallContext =
     CallContext("issues.list", HttpMethod.Get, "https://codeberg.org/api/v1/repos/owner/name/issues", None, 12L)
 
+  test("AttemptOutcome is covariant in its success type"):
+    val specific: AttemptOutcome[String]      = AttemptOutcome.succeeded("ok")
+    val widened: AttemptOutcome[CharSequence] = specific
+    assertEquals(widened.result, Right("ok"))
+
   test("a call that succeeds first time is attempted once and never sleeps"):
     val timer    = FakeTimer(0L)
     val attempts = ListBuffer.empty[Int]

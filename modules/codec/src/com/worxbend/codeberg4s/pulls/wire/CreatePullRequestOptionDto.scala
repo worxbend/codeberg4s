@@ -1,8 +1,11 @@
 package com.worxbend.codeberg4s.pulls.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.issues.wire.EditIssueOptionDto
 import com.worxbend.codeberg4s.pulls.CreatePullRequest
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreatePullRequestOption` request model — the body of `POST /repos/{owner}/{repo}/pulls`.
   *
@@ -25,18 +28,24 @@ import com.worxbend.codeberg4s.pulls.CreatePullRequest
   */
 private[codeberg4s] object CreatePullRequestOptionDto:
 
+  /** The wire key of the source branch on `CreatePullRequestOption`. */
+  val HeadKey: String = "head"
+
+  /** The wire key of the target branch, shared with [[EditPullRequestOptionDto]]. */
+  val BaseKey: String = "base"
+
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreatePullRequest): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreatePullRequest): List[(String, JsonValue)] =
-    List(
-      Some("title" -> JsonValue.Str(command.title)),
-      Some("head"  -> JsonValue.Str(command.head.value)),
-      Some("base"  -> JsonValue.Str(command.base.value)),
-      command.body.map(text => "body" -> JsonValue.Str(text)),
-      Option.when(command.assignees.nonEmpty)("assignees" -> WireValues.strings(command.assignees)),
-      Option.when(command.labels.nonEmpty)("labels"       -> WireValues.identifiers(command.labels.map(_.value))),
-      command.milestone.map(id   => EditIssueOptionDto.MilestoneKey -> WireValues.identifier(id.value)),
-      command.dueDate.map(moment => EditIssueOptionDto.DueDateKey -> JsonValue.Str(Timestamps.render(moment))),
-    ).flatten
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(EditIssueOptionDto.TitleKey -> JsonValue.Str(command.title)).discard
+    builder.addOne(HeadKey -> JsonValue.Str(command.head.value)).discard
+    builder.addOne(BaseKey -> JsonValue.Str(command.base.value)).discard
+    EditIssueOptionDto.appendCreateOptionalFields(
+      builder,
+      command.body,
+      command.assignees,
+      command.labels,
+      command.milestone,
+      command.dueDate,
+    )
+    Json.render(JsonValue.Obj(builder.result()))

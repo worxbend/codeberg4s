@@ -26,6 +26,9 @@ object Wire:
   private def missing(at: JsonPath, field: String): Left[DecodeFailure, Nothing] =
     Left(DecodeFailure(at.field(field), s"required field '$field' is missing, null, or not of the expected JSON kind"))
 
+  private def invalid(at: JsonPath, field: String, error: ValidationError): Left[DecodeFailure, Nothing] =
+    Left(DecodeFailure(at.field(field), error.message))
+
   /** Demands a field the domain cannot represent without.
     *
     * The message names all three wire shapes [[JsonFields]] folds into one `None` — absent, `null`, and present with a
@@ -64,7 +67,10 @@ object Wire:
   ): Either[DecodeFailure, B] =
     value match
       case None          => missing(at, field)
-      case Some(present) => validateAt(at.field(field), present)(construct)
+      case Some(present) =>
+        construct(present) match
+          case Right(built) => Right(built)
+          case Left(error)  => invalid(at, field, error)
 
   /** Runs an optional field through a smart constructor, keeping absence and rejecting a bad value.
     *
@@ -87,7 +93,10 @@ object Wire:
   ): Either[DecodeFailure, Option[B]] =
     value match
       case None          => RightNone
-      case Some(present) => validateAt(at.field(field), present)(construct).map(Some.apply)
+      case Some(present) =>
+        construct(present) match
+          case Right(built) => Right(Some(built))
+          case Left(error)  => invalid(at, field, error)
 
   /** Converts an optional nested DTO, rooting its own failures at the field it was read from.
     *

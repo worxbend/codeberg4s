@@ -2,14 +2,17 @@ package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonDecoder, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.admin.ActivityOperation
-import com.worxbend.codeberg4s.repositories.admin.ForkSyncInfo
-import com.worxbend.codeberg4s.repositories.admin.IssuePinsAllowed
-import com.worxbend.codeberg4s.repositories.admin.LanguageBreakdown
-import com.worxbend.codeberg4s.repositories.admin.PushMirror
-import com.worxbend.codeberg4s.repositories.admin.RepositoryActivity
-import com.worxbend.codeberg4s.repositories.admin.TopicSummary
-import com.worxbend.codeberg4s.repositories.admin.WatchStatus
+import com.worxbend.codeberg4s.repositories.admin.{
+  ActivityOperation,
+  ForkSyncInfo,
+  IssuePinsAllowed,
+  LanguageBreakdown,
+  PushMirror,
+  RemoteCredential,
+  RepositoryActivity,
+  TopicSummary,
+  WatchStatus
+}
 
 import munit.FunSuite
 
@@ -68,6 +71,59 @@ final class AdminResponsesSuite extends FunSuite:
 
   test("a push mirror whose remote name would forge a path fails at that field"):
     assertEquals(failedMirror("""{"remote_name": "a/b"}""").map(_.path.render), Some("$.remote_name"))
+
+  test(
+    "a push mirror strips embedded HTTP(S)/scheme-relative userinfo and user:pass@ credentials on read and conversion"
+  ):
+    Vector(
+      "https://bot:secret@codeberg.org/owner/repo.git",
+      "HTTPS://token@codeberg.org/owner/repo.git",
+      "//bot:secret@codeberg.org/owner/repo.git",
+      "ssh://git:secret@codeberg.org/owner/repo.git",
+      "git:secret@codeberg.org:owner/repo.git",
+    ).foreach: remote =>
+      val payload = s"""{"remote_name":"remote_a1b2c3","remote_address":"$remote"}"""
+      val dto     = decoded[PushMirrorDto](payload)
+      val mirror  = decodedMirror(payload)
+      assertEquals(dto.remoteAddress, None, s"DTO retained credentialed remote '$remote'")
+      assertEquals(mirror.remoteAddress, None, s"domain retained credentialed remote '$remote'")
+      assert(!dto.toString.contains("secret"), dto.toString)
+      assert(!dto.toString.contains("token@"), dto.toString)
+      assert(!mirror.toString.contains("secret"), mirror.toString)
+      assert(!mirror.toString.contains("token@"), mirror.toString)
+
+  test("a directly constructed PushMirrorDto masks credentials in toString and drops them on conversion"):
+    val dto = PushMirrorDto(
+      remoteName    = Some("remote_a1b2c3"),
+      remoteAddress = Some("https://bot:secret@codeberg.org/owner/repo.git"),
+      repoName      = Some("repo"),
+      branchFilter  = None,
+      interval      = None,
+      syncOnCommit  = Some(false),
+      lastError     = None,
+      publicKey     = None,
+      created       = None,
+      lastUpdate    = None,
+    )
+    assert(!dto.toString.contains("bot:"), dto.toString)
+    assert(!dto.toString.contains("secret"), dto.toString)
+    assert(dto.toString.contains(RemoteCredential.Redacted), dto.toString)
+    assertEquals(dto.toDomain.map(_.remoteAddress), Right(None))
+
+  test("a push mirror preserves credential-free SSH remotes and path @ addresses"):
+    Vector(
+      "ssh://git@codeberg.org/owner/repo.git",
+      "ssh://git@codeberg.org:2222/owner/repo.git",
+      "git@codeberg.org:owner/repo.git",
+      "https://forge.example/@me/repo.git",
+    ).foreach: remote =>
+      val payload = s"""{"remote_name":"remote_a1b2c3","remote_address":"$remote"}"""
+      val dto     = decoded[PushMirrorDto](payload)
+      val mirror  = decodedMirror(payload)
+      assertEquals(dto.remoteAddress, Some(remote))
+      assertEquals(mirror.remoteAddress, Some(remote))
+      assert(dto.toString.contains(remote), dto.toString)
+      assert(mirror.toString.contains(remote), mirror.toString)
 
   // --- watch info -----------------------------------------------------------
 

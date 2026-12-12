@@ -72,6 +72,47 @@ final class PushMirrorCommandSuite extends FunSuite:
   test("the remote address a command was started from survives every builder"):
     assertEquals(populated.every("1h0m0s").syncingOnCommit.overSsh.remoteAddress, Address)
 
+  test("PushMirror.toString masks HTTP(S)/scheme-relative userinfo and embedded passwords"):
+    Vector(
+      "https://user:secret@codeberg.org/owner/repo.git" -> Vector("user:", "secret"),
+      "HTTPS://token@codeberg.org/owner/repo.git"       -> Vector("token@"),
+      "http://user@codeberg.org/owner/repo.git"         -> Vector("user@"),
+      "//user:secret@codeberg.org/owner/repo.git"       -> Vector("user:", "secret"),
+      "//token@codeberg.org/owner/repo.git"             -> Vector("token@"),
+      "ssh://git:secret@codeberg.org/owner/repo.git"    -> Vector("git:", "secret"),
+      "git:secret@codeberg.org:owner/repo.git"          -> Vector("git:", "secret"),
+      "user:secret@codeberg.org/owner/repo.git"         -> Vector("user:", "secret"),
+    ).foreach: (remote, leakedMarkers) =>
+      val rendered = mirrorWithAddress(remote).toString
+      assert(rendered.contains(RemoteCredential.Redacted), s"expected mask in '$rendered'")
+      leakedMarkers.foreach: marker =>
+        assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
+
+  test("PushMirror.toString preserves credential-free SSH remotes and path @ addresses"):
+    Vector(
+      "ssh://git@codeberg.org/owner/repo.git",
+      "ssh://git@codeberg.org:2222/owner/repo.git",
+      "git@codeberg.org:owner/repo.git",
+      "https://codeberg.org/@me/repo.git",
+      "https://codeberg.org/owner/repo.git",
+    ).foreach: remote =>
+      val rendered = mirrorWithAddress(remote).toString
+      assert(rendered.contains(remote), s"expected safe remote '$remote' to stay visible in '$rendered'")
+
+  private def mirrorWithAddress(remote: String): PushMirror =
+    PushMirror(
+      remoteName    = orFail(MirrorName.from("remote_a1b2c3")),
+      remoteAddress = Some(remote),
+      repoName      = Some("repo"),
+      branchFilter  = None,
+      interval      = None,
+      syncsOnCommit = false,
+      lastError     = None,
+      publicKey     = None,
+      createdAt     = None,
+      lastUpdateAt  = None,
+    )
+
   private def populated: CreatePushMirror =
     CreatePushMirror(
       remoteAddress    = Address,

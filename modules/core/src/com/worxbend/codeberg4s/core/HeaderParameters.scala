@@ -11,41 +11,29 @@ import scala.annotation.tailrec
   */
 private[core] object HeaderParameters:
 
-  private enum Scan:
-    case Plain, InTarget, InQuotes
-
   /** Splits `value` on `,` outside `<...>` targets and `"..."` quoted strings, trimming and dropping empty pieces. */
   def splitElements(value: String): List[String] =
     val length  = value.length
     val builder = List.newBuilder[String]
 
-    @tailrec def loop(from: Int, at: Int, scan: Scan): Unit =
-      if at >= length then
-        val trimmed = trimmedSubstring(value, from, length)
-        if trimmed.nonEmpty then builder.addOne(trimmed).discard
-      else
-        val char = value.charAt(at)
-        scan match
-          case Scan.Plain    =>
-            char match
-              case '"' => loop(from, at + 1, Scan.InQuotes)
-              case '<' => loop(from, at + 1, Scan.InTarget)
-              case ',' =>
-                val trimmed = trimmedSubstring(value, from, at)
-                if trimmed.nonEmpty then builder.addOne(trimmed).discard
-                loop(at + 1, at + 1, Scan.Plain)
-              case _   => loop(from, at + 1, Scan.Plain)
-          case Scan.InQuotes =>
-            char match
-              case '\\' => loop(from, at + 2, Scan.InQuotes)
-              case '"'  => loop(from, at + 1, Scan.Plain)
-              case _    => loop(from, at + 1, Scan.InQuotes)
-          case Scan.InTarget =>
-            char match
-              case '>' => loop(from, at + 1, Scan.Plain)
-              case _   => loop(from, at + 1, Scan.InTarget)
+    def appendTrimmed(from: Int, to: Int): Unit =
+      val trimmed = trimmedSubstring(value, from, to)
+      if trimmed.nonEmpty then builder.addOne(trimmed).discard
 
-    loop(0, 0, Scan.Plain)
+    @tailrec def splitLoop(from: Int, at: Int): Unit =
+      if at >= length then appendTrimmed(from, length)
+      else
+        value.charAt(at) match
+          case '"' => splitLoop(from, advancePastQuotes(value, at + 1, length))
+          case '<' =>
+            val gt = value.indexOf('>', at + 1)
+            splitLoop(from, if gt < 0 then length else gt + 1)
+          case ',' =>
+            appendTrimmed(from, at)
+            splitLoop(at + 1, at + 1)
+          case _   => splitLoop(from, at + 1)
+
+    splitLoop(0, 0)
     builder.result()
 
   /** Returns the unquoted value of the first `name=value` parameter in `paramsRaw` matching `name` case-insensitively. */
@@ -61,25 +49,27 @@ private[core] object HeaderParameters:
       if eq < 0 || eq >= end || !keyEqualsIgnoreCase(raw, from, eq, name) then None
       else Some(unquote(trimmedSubstring(raw, eq + 1, end)))
 
-    @tailrec def loop(segStart: Int, at: Int, inQuotes: Boolean): Option[String] =
+    @tailrec def parameterLoop(segStart: Int, at: Int): Option[String] =
       if at >= length then matchSegment(segStart, length)
       else
-        val char = raw.charAt(at)
-        if inQuotes then
-          char match
-            case '\\' => loop(segStart, at + 2, true)
-            case '"'  => loop(segStart, at + 1, false)
-            case _    => loop(segStart, at + 1, true)
-        else
-          char match
-            case '"' => loop(segStart, at + 1, true)
-            case ';' =>
-              matchSegment(segStart, at) match
-                case found @ Some(_) => found
-                case None            => loop(at + 1, at + 1, false)
-            case _   => loop(segStart, at + 1, false)
+        raw.charAt(at) match
+          case '"' => parameterLoop(segStart, advancePastQuotes(raw, at + 1, length))
+          case ';' =>
+            matchSegment(segStart, at) match
+              case found @ Some(_) => found
+              case None            => parameterLoop(at + 1, at + 1)
+          case _   => parameterLoop(segStart, at + 1)
 
-    if start >= length then None else loop(start, start, false)
+    if start >= length then None else parameterLoop(start, start)
+
+  @tailrec
+  private def advancePastQuotes(text: String, at: Int, length: Int): Int =
+    if at >= length then length
+    else
+      text.charAt(at) match
+        case '\\' => advancePastQuotes(text, at + 2, length)
+        case '"'  => at + 1
+        case _    => advancePastQuotes(text, at + 1, length)
 
   /** Strips a single pair of surrounding double quotes when present. */
   def unquote(value: String): String =

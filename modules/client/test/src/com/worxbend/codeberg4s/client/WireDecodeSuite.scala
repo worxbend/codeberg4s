@@ -23,6 +23,15 @@ final class WireDecodeSuite extends FunSuite:
     assert(decoder.sensitive)
     assertEquals(decoder(ResponseBody.utf8("{}")), Right("ok"))
 
+  test("model preserves sensitive flag and converts WireModel via toDomain"):
+    val okDecoder   = WireDecode.model(sensitiveDecode(Right(Item("ok"))))
+    val failDecoder = WireDecode.model(sensitiveDecode(Right(FailingItem())))
+
+    assert(okDecoder.sensitive)
+    assert(failDecoder.sensitive)
+    assertEquals(okDecoder(ResponseBody.utf8("{}")), Right("ok"))
+    assertEquals(failDecoder(ResponseBody.utf8("{}")), Left(DecodeFailure(JsonPath.Root.field("id"), "missing id")))
+
   test("vector and searchResults preserve sensitive flag"):
     val vecDecoder = WireDecode.vector(sensitiveDecode(Right(Vector(Item("a")))))
     val searchDecoder = WireDecode.searchResults(sensitiveDecode(Right(SearchEnvelopeDto(Some(true), Vector(Item("b"))))))

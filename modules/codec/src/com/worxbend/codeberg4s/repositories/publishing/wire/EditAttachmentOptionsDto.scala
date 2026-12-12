@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.repositories.publishing.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue}
 import com.worxbend.codeberg4s.repositories.publishing.EditAsset
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `EditAttachmentOptions` request model — the body of
   * `PATCH /repos/{owner}/{repo}/releases/{id}/assets/{attachment_id}`.
@@ -15,12 +18,23 @@ import com.worxbend.codeberg4s.repositories.publishing.EditAsset
   */
 private[codeberg4s] object EditAttachmentOptionsDto:
 
+  /** The wire key of the attachment's filename, shared with
+    * [[com.worxbend.codeberg4s.issues.wire.EditAttachmentOptionDto]].
+    */
+  val NameKey: String = "name"
+
+  /** The wire key of an external attachment's download URL, shared with
+    * [[com.worxbend.codeberg4s.issues.wire.EditAttachmentOptionDto]].
+    */
+  val BrowserDownloadUrlKey: String = "browser_download_url"
+
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditAsset): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
+    renderFields(command.name, command.browserDownloadUrl)
 
-  private def fields(command: EditAsset): List[(String, JsonValue)] =
-    List(
-      command.name.map(fileName          => "name" -> JsonValue.Str(fileName)),
-      command.browserDownloadUrl.map(url => "browser_download_url" -> JsonValue.Str(url)),
-    ).flatten
+  /** Renders the `name` and `browser_download_url` fields of Forgejo's `EditAttachmentOptions` body. */
+  private[codeberg4s] def renderFields(name: Option[String], browserDownloadUrl: Option[String]): String =
+    val builder          = VectorBuilder[(String, JsonValue)]()
+    name.foreach(fileName          => builder.addOne(NameKey -> JsonValue.Str(fileName)).discard)
+    browserDownloadUrl.foreach(url => builder.addOne(BrowserDownloadUrlKey -> JsonValue.Str(url)).discard)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -6,6 +6,7 @@ import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.quota.{
   AttachmentContainer,
   QuotaInfo,
+  QuotaSubject,
   QuotaUsedArtifact,
   QuotaUsedAttachment,
   QuotaUsedPackage,
@@ -234,6 +235,12 @@ final class QuotaDtoSuite extends FunSuite:
       QuotaUsedAttachmentDto.toDomainAll(JsonPath.Root, attachments),
     )
     assertEquals(WireModel.all(JsonPath.Root, packages), QuotaUsedPackageDto.toDomainAll(JsonPath.Root, packages))
+
+  test("QuotaQueries renders the required subject parameter"):
+    val subject = QuotaSubject.from("size:all").fold(error => fail(error.message), identity)
+
+    assertEquals(QuotaQueries.SubjectParameter, "subject")
+    assertEquals(QuotaQueries.quotaCheck(subject), List("subject" -> "size:all"))
 
   // --- harness --------------------------------------------------------------
 

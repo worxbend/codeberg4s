@@ -30,6 +30,11 @@ final class PageSuite extends FunSuite:
   test("size counts the items on this page, not the collection"):
     assertEquals(middlePage.size, 2)
 
+  test("Page is covariant in its item type"):
+    val specific: Page[String] = Page(Vector("a"), PageParams.First, Some(1), None, None)
+    val widened: Page[AnyRef]  = specific
+    assertEquals(widened.items, Vector("a"))
+
   private def middlePage: Page[Int] = Page(
     items      = Vector(1, 2),
     params     = PageParams.First.next,

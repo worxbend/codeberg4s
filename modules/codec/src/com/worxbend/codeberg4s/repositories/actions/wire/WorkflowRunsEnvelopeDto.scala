@@ -28,7 +28,7 @@ import com.worxbend.codeberg4s.codec.JsonDecoder
   * @param entries
   *   the results; empty when `workflow_runs` is absent, `null`, or not an array
   */
-final case class WorkflowRunsEnvelopeDto[A](totalCount: Option[Long], entries: Vector[A])
+final case class WorkflowRunsEnvelopeDto[+A](totalCount: Option[Long], entries: Vector[A])
 
 object WorkflowRunsEnvelopeDto:
 

@@ -17,7 +17,7 @@ package com.worxbend.codeberg4s.paging
   * @param prevPage
   *   the preceding page when there is one, otherwise `None`
   */
-final case class Page[A](
+final case class Page[+A](
     items: Vector[A],
     params: PageParams,
     totalCount: Option[Int],

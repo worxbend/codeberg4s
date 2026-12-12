@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.repositories.gitdata.wire
 
 import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.gitdata.{CommitInclude, CommitStatusQuery, RefName}
 
 /** The query strings the raw-git endpoints send.
@@ -16,6 +17,13 @@ import com.worxbend.codeberg4s.repositories.gitdata.{CommitInclude, CommitStatus
   * is how a client accidentally pulls an unbounded collection.
   */
 private[codeberg4s] object GitDataQueries:
+
+  /** The separator Forgejo's multi-blob read expects between object ids in its `shas` parameter. */
+  private val ShaSeparator: String = ","
+
+  /** The `shas` parameter of `GET /repos/{owner}/{repo}/git/blobs`. */
+  def blobs(shas: Vector[CommitSha]): List[(String, String)] =
+    List("shas" -> shas.map(_.value).mkString(ShaSeparator))
 
   /** The window of `GET /repos/{owner}/{repo}/git/trees/{sha}`, which spells the size `per_page`.
     *

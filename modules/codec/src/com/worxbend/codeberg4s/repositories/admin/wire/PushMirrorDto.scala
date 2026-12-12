@@ -49,6 +49,13 @@ final case class PushMirrorDto(
     lastUpdate: Option[String],
 ) extends WireModel[PushMirror]:
 
+  /** Renders the fields with any credential-bearing `remoteAddress` masked, so logging a directly constructed DTO
+    * cannot leak secrets.
+    */
+  override def toString: String =
+    val safeRemoteAddress = PushMirror.redactRemoteAddress(remoteAddress)
+    s"PushMirrorDto($remoteName,$safeRemoteAddress,$repoName,$branchFilter,$interval,$syncOnCommit,$lastError,$publicKey,$created,$lastUpdate)"
+
   /** Converts to the domain, reporting failure paths relative to `at`.
     *
     * Fails only on `remote_name`, through [[com.worxbend.codeberg4s.repositories.admin.MirrorName.from]]: it is the
@@ -65,7 +72,7 @@ final case class PushMirrorDto(
       .map: name =>
         PushMirror(
           remoteName    = name,
-          remoteAddress = remoteAddress,
+          remoteAddress = remoteAddress.filterNot(PushMirror.carriesEmbeddedCredential),
           repoName      = repoName,
           branchFilter  = branchFilter,
           interval      = interval,
@@ -88,7 +95,7 @@ object PushMirrorDto:
   def fromFields(fields: JsonFields): PushMirrorDto =
     PushMirrorDto(
       remoteName    = fields.text("remote_name"),
-      remoteAddress = fields.text("remote_address"),
+      remoteAddress = fields.text("remote_address").filterNot(PushMirror.carriesEmbeddedCredential),
       repoName      = fields.text("repo_name"),
       branchFilter  = fields.text("branch_filter"),
       interval      = fields.text("interval"),

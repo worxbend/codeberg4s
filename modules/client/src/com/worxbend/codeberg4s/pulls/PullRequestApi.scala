@@ -1,10 +1,9 @@
 package com.worxbend.codeberg4s.pulls
 
-import com.worxbend.codeberg4s.client.StatusProbe
+import com.worxbend.codeberg4s.client.{PlainText, StatusProbe}
 import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.miscellaneous.PlainText
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.pulls.PullRequestRequests.{pullPath, pullsPath}
 import com.worxbend.codeberg4s.pulls.wire.{
@@ -309,8 +308,8 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
   /** Fetches a pull request's diff or patch — `GET /repos/{owner}/{repo}/pulls/{index}.{diffType}`.
     *
     * '''The one operation in this group whose response is not JSON.''' Forgejo answers `text/plain`, so the body is
-    * handed back verbatim through [[com.worxbend.codeberg4s.miscellaneous.PlainText]] and nothing is parsed. It follows
-    * that this method can never produce [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] — there is nothing to
+    * handed back verbatim through [[com.worxbend.codeberg4s.client.PlainText]] and nothing is parsed. It follows that
+    * this method can never produce [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] — there is nothing to
     * decode — and that an empty `String` is a legitimate success for a pull request that changes nothing.
     *
     * '''Which document arrives is [[DiffFormat]]'s decision, and it matters''': a `diff` applies with `git apply` and

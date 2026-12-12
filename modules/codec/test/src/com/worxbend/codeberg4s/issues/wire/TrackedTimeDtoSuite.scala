@@ -65,6 +65,12 @@ final class TrackedTimeDtoSuite extends FunSuite:
     assertEquals(decoded("""{"id":1,"time":-9223372036}""").spent, -9223372036L.seconds)
     assertEquals(decoded("""{"id":1,"time":-60}""").spent, -60.seconds)
 
+  test("asDuration converts representable bounds and rejects overflowing Long counts"):
+    Vector(0L, 7200L, -1800L, 9223372036L, -9223372036L).foreach: secs =>
+      assertEquals(TrackedTimeDto.asDuration(secs), secs.seconds)
+    Vector(9223372037L, -9223372037L, Long.MaxValue, Long.MinValue).foreach: overflow =>
+      intercept[IllegalArgumentException](TrackedTimeDto.asDuration(overflow))
+
   test("the deprecated issue_id and user_id are read off the wire and deliberately not carried into the domain"):
     val dto = Json.decode[TrackedTimeDto](Full) match
       case Right(value)  => value

@@ -112,5 +112,5 @@ object IssueTemplateDto:
       content  = fields.rawText("content"),
       labels   = fields.texts("labels"),
       ref      = fields.text("ref"),
-      fields   = fields.nestedAll(FieldsKey).map(IssueFormFieldDto.fromFields),
+      fields   = fields.mapObjects(FieldsKey)(IssueFormFieldDto.fromFields),
     )
