@@ -10,6 +10,7 @@ import com.worxbend.codeberg4s.repositories.admin.wire.{
   TransferRepoOptionDto
 }
 import com.worxbend.codeberg4s.repositories.{Branch, BranchName, Repository, RepositoryId}
+import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.{AvatarImage, CodebergError, HttpMethod, Owner, RepoName, RepositoryRequests}
 
 import scala.concurrent.Future
@@ -110,6 +111,9 @@ final class RepositoryAdminApi private[codeberg4s] (pipeline: ApiPipeline[Future
   // --- the repository itself ---------------------------------------------
 
   /** Creates a repository owned by the authenticated account — `POST /user/repos`.
+    *
+    * Calls the same route as [[com.worxbend.codeberg4s.users.account.UserAccountApi.createRepository]] (which takes
+    * [[com.worxbend.codeberg4s.users.account.CreateRepository]]); both share `AccountRequests.path("repos")`.
     *
     * '''Never retried.''' A repeat either creates a second repository or comes back `409`; Forgejo has no idempotency
     * key that would let it recognise the repeat.
@@ -457,7 +461,12 @@ object RepositoryAdminApi:
       exec.attempt(rail.deleteAvatar(owner, name))
 
   private def createRequest(command: CreateRepository): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, List("user", "repos"), RepositoryOptionDto.renderCreate(command))
+    write(
+      CreateOperation,
+      HttpMethod.Post,
+      AccountRequests.path("repos"),
+      RepositoryOptionDto.renderCreate(command),
+    )
 
   private def byIdRequest(id: RepositoryId): CodebergRequest =
     read(GetByIdOperation, List("repositories", id.value.toString), Nil)

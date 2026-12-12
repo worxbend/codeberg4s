@@ -47,8 +47,8 @@ final case class CombinedStatusDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CombinedCommitStatus] =
     for
       commit   <- Wire.validated(at, "sha", sha)(CommitSha.from)
-      reported <- WireModel.all(at.field("statuses"), statuses)
-      repo     <- Wire.nested(at, "repository", repository)(_.toDomainAt(_))
+      reported <- WireModel.allField(at, "statuses", statuses)
+      repo     <- Wire.nestedModel(at, "repository", repository)
     yield CombinedCommitStatus(
       sha        = commit,
       state      = state.flatMap(CommitStatusState.parse),

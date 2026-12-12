@@ -89,18 +89,27 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
             taskRef.getAndSet(None).foreach(_.cancel(false).discard)
             finish(promise, Failure(CancellationException("codeberg4s timer sleep cancelled")))
         Try(scheduler.schedule(completing, duration.toNanos, TimeUnit.NANOSECONDS)) match
-          // Close or cancel may have run before a held admission returned its handle. Clean up that late
-          // handle too; the promise was already registered and finish/close owns its outcome independently.
-          case Success(task)   =>
-            if closed.get() || cancelled.get() then task.cancel(false).discard
-            else if !completed.get() then
-              taskRef.set(Some(task))
-              if closed.get() || cancelled.get() then
-                taskRef.getAndSet(None).foreach(_.cancel(false).discard)
-              else if completed.get() then
-                taskRef.set(None)
+          case Success(task)   => attachScheduledTask(task, taskRef, cancelled, completed)
           case Failure(reason) => finish(promise, Failure(reason))
         CancelableTimer.Armed(promise.future, cancel)
+
+  /** Publishes `task` into `taskRef` and reconciles any close, cancellation, or completion that raced admission.
+    *
+    * Close or cancel may have run before a held admission returned its handle, or between `taskRef.set(Some(task))` and
+    * the guard below; `getAndSet(None)` claims the handle once so at most one caller cancels it, and a synchronous
+    * completion clears `taskRef` so a completed task is not retained.
+    */
+  private def attachScheduledTask(
+      task: ScheduledFuture[?],
+      taskRef: AtomicReference[Option[ScheduledFuture[?]]],
+      cancelled: AtomicBoolean,
+      completed: AtomicBoolean,
+  ): Unit =
+    taskRef.set(Some(task))
+    if closed.get() || cancelled.get() then
+      taskRef.getAndSet(None).foreach(_.cancel(false).discard)
+    else if completed.get() then
+      taskRef.set(None)
 
   /** Releases the scheduler thread and fails every sleep whose outstanding ownership close wins. Idempotent, and safe
     * to call from any thread.

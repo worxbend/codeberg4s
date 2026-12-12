@@ -112,7 +112,7 @@ object QuotaGroupDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArray(fields, at, "rules")
+    NestedMembers.objects(fields, at, "rules")(QuotaRuleDto.validateMembers)
 
   /** Reads a `QuotaGroup` object. */
   given JsonDecoder[QuotaGroupDto] =
@@ -144,9 +144,13 @@ final case class QuotaRuleDto(name: Option[String], limit: Option[Long], subject
 
 object QuotaRuleDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, "subjects")
+
   /** Reads a `QuotaRuleInfo` object. */
   given JsonDecoder[QuotaRuleDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): QuotaRuleDto =

@@ -77,13 +77,23 @@ record full of nullable fields.
 | `client.repos.admin.watchers` | `repositories.admin.RepositoryWatcherApi` | 7 | watching, starring, and who may be assigned or asked to review |
 | `client.repos.admin.insights` | `repositories.admin.RepositoryInsightApi` | 7 | activity, languages, pins, topics, tracked time |
 
-`client.repos.actions` holds the only two operations in the library whose
-success body is not text: `downloadArtifact` and `downloadRunLogs` answer a ZIP,
-so they hand back the whole `CodebergResponse` and the archive is
-`response.body.bytes`. Both hold the archive in memory — **this library does not
-stream** — and both read under `CodebergConfig.maxDownloadBodyBytes` rather than
-the smaller bound every other call uses. For a large artifact that is a fact to
-plan around rather than a setting to change.
+`client.repos.actions` (`downloadArtifact`, `downloadRunLogs`) and
+`client.repos.git.files` (`getRawFileBytes`, `getMediaFile`, `getArchive`) hold
+the five binary-download operations in the library. They hand back the whole
+`CodebergResponse` so the payload is `response.body.bytes` verbatim; all five
+hold the body in memory — **this library does not stream** — and all five read
+under `CodebergConfig.maxDownloadBodyBytes` rather than the smaller
+`CodebergConfig.maxResponseBodyBytes` every other call uses. For a large
+artifact, archive or LFS object that is a fact to plan around rather than a
+setting to change.
+
+Several endpoints answer plain text or HTML rather than JSON and read under
+`CodebergConfig.maxResponseBodyBytes` without JSON parsing:
+`client.pulls.download`, `client.repos.git.getCommitDiff`,
+`client.repos.git.files.getRawFile`, `client.repos.actions.jobLogs`,
+`client.repos.admin.insights.signingKey`, `client.users.keys.verificationToken`,
+and `client.misc` (`signingKey`, `sshSigningKey`, `renderMarkdown`,
+`renderMarkdownRaw`, `renderMarkup`).
 
 `client.repos.admin` was the largest single group in the library until its four
 nested groups were split out of it; the file-write operations — `createFile`,

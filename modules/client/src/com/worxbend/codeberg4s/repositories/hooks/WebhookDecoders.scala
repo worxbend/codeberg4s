@@ -17,7 +17,7 @@ private[codeberg4s] object WebhookDecoders:
 
   /** One webhook object. */
   val webhook: Decode[Webhook] =
-    Decode.sensitive(WireDecode.single(Json.decoder[WebhookDto])(_.toDomain))
+    Decode.sensitive(WireDecode.model(Json.decoder[WebhookDto]))
 
   /** A bare array of webhook objects, as every hook listing returns it. */
   val webhooks: Decode[Vector[Webhook]] =

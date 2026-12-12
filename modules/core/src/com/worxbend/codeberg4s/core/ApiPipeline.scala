@@ -69,6 +69,7 @@ final class ApiPipeline[F[_]](
 )(using exec: Exec[F])(using JitterSource):
 
   private val engine: RetryEngine[F]   = RetryEngine[F](config.retry, timer)
+  private val hasTelemetry: Boolean    = !Telemetry.isNoOp(telemetry)
   private val diagnostics              = DiagnosticRedaction(config.auth)
   private val sanitizedBaseUri: String =
     val base    = if diagnostics.hasSecrets then diagnostics.text(config.baseUri.value) else config.baseUri.value
@@ -89,7 +90,7 @@ final class ApiPipeline[F[_]](
     */
   def call[A](request: CodebergRequest, eligibility: RetryEligibility)(using decode: Decode[A]): F[A] =
     perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.of(decode), ApiPipeline.Unanswered)(
-      (ctx, response) => decoded[A](ctx, response.body)
+      response => decoded[A](response.body)
     )
 
   /** As [[call]], withholding payload-derived diagnostics when the request carries a secret. */
@@ -128,7 +129,7 @@ final class ApiPipeline[F[_]](
   private[codeberg4s] def callStatus[A](request: CodebergRequest, eligibility: RetryEligibility, onSuccess: A)(
       answer: PartialFunction[Int, A]
   ): F[A] =
-    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Ordinary, answer.lift)((_, _) =>
+    perform(request, eligibility, config.maxResponseBodyBytes, ApiPipeline.Disclosure.Ordinary, answer.lift)(_ =>
       Right(onSuccess)
     )
 
@@ -145,14 +146,7 @@ final class ApiPipeline[F[_]](
     *   the window that was requested; it is kept on the returned page
     */
   def callPage[A](request: CodebergRequest, params: PageParams)(using decode: Decode[Vector[A]]): F[Page[A]] =
-    perform(
-      request,
-      RetryEligibility.IdempotentOnly,
-      config.maxResponseBodyBytes,
-      ApiPipeline.Disclosure.of(decode),
-      ApiPipeline.Unanswered,
-    ): (ctx, response) =>
-      decoded[Vector[A]](ctx, response.body).map(items => Pages.from(response, params, items))
+    callPaged(request, decode)((response, items) => Pages.from(response, params, items))
 
   /** As [[callPage]], withholding diagnostics for a secret-bearing request independently of the decoder. */
   private[codeberg4s] def callPageSensitive[A](request: CodebergRequest, params: PageParams)(using
@@ -172,14 +166,7 @@ final class ApiPipeline[F[_]](
     */
   def callEnvelopePage[A](request: CodebergRequest, params: PageParams)(using
       decode: Decode[ListEnvelope[A]]): F[Page[A]] =
-    perform(
-      request,
-      RetryEligibility.IdempotentOnly,
-      config.maxResponseBodyBytes,
-      ApiPipeline.Disclosure.of(decode),
-      ApiPipeline.Unanswered,
-    ): (ctx, response) =>
-      decoded[ListEnvelope[A]](ctx, response.body).map(envelope => Pages.fromEnvelope(response, params, envelope))
+    callPaged(request, decode)((response, envelope) => Pages.fromEnvelope(response, params, envelope))
 
   /** As [[callEnvelopePage]], withholding diagnostics for a secret-bearing request. */
   private[codeberg4s] def callEnvelopePageSensitive[A](request: CodebergRequest, params: PageParams)(using
@@ -212,13 +199,24 @@ final class ApiPipeline[F[_]](
   private[codeberg4s] def callDownloadSensitive(request: CodebergRequest): F[CodebergResponse] =
     download(request, ApiPipeline.Disclosure.Withheld)
 
+  private def callPaged[R, A](request: CodebergRequest, decode: Decode[R])(
+      assemble: (CodebergResponse, R) => Page[A]
+  ): F[Page[A]] =
+    perform(
+      request,
+      RetryEligibility.IdempotentOnly,
+      config.maxResponseBodyBytes,
+      ApiPipeline.Disclosure.of(decode),
+      ApiPipeline.Unanswered,
+    )(response => decoded[R](response.body)(using decode).map(result => assemble(response, result)))
+
   private def unit(request: CodebergRequest, eligibility: RetryEligibility, disclosure: ApiPipeline.Disclosure)
       : F[Unit] =
-    perform(request, eligibility, config.maxResponseBodyBytes, disclosure, ApiPipeline.Unanswered)((_, _) => Right(()))
+    perform(request, eligibility, config.maxResponseBodyBytes, disclosure, ApiPipeline.Unanswered)(_ => Right(()))
 
   private def download(request: CodebergRequest, disclosure: ApiPipeline.Disclosure): F[CodebergResponse] =
     perform(request, RetryEligibility.IdempotentOnly, config.maxDownloadBodyBytes, disclosure, ApiPipeline.Unanswered)(
-      (_, response) => Right(response)
+      response => Right(response)
     )
 
   /** Runs one call to completion: retry the attempts, then report and raise whatever the engine gave up with.
@@ -237,7 +235,7 @@ final class ApiPipeline[F[_]](
       disclosure: ApiPipeline.Disclosure,
       answered: Int => Option[A],
   )(
-      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A]
+      onSuccess: CodebergResponse => Either[CallContext => CodebergError, A]
   ): F[A] =
     val plan     = ApiPipeline.Plan(
       request,
@@ -249,9 +247,11 @@ final class ApiPipeline[F[_]](
       onSuccess,
     )
     val attempts = engine.runWith(plan.operation, request.method, eligibility)(_ => attemptOnce(plan))
-    exec.attempt(attempts).flatMap:
-      case Right(value) => exec.pure(value)
-      case Left(error)  => reportFinal(plan, error).flatMap(_ => exec.raise(error))
+    if hasTelemetry then
+      exec.attempt(attempts).flatMap:
+        case Right(value) => exec.pure(value)
+        case Left(error)  => reportFinal(plan, error).flatMap(_ => exec.raise(error))
+    else attempts
 
   /** Renders the URI every attempt of this call reports.
     *
@@ -303,10 +303,14 @@ final class ApiPipeline[F[_]](
 
   private def attemptOnce[A](plan: ApiPipeline.Plan[A]): F[AttemptOutcome[A]] =
     timer.nowMillis.flatMap: started =>
-      observe(telemetry.onRequest(contextOf(plan, None, 0L))).flatMap: _ =>
-        http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
-          timer.nowMillis.flatMap: finished =>
-            settle(plan, ApiPipeline.elapsedMillis(started, finished), sent)
+      if hasTelemetry then
+        observe(telemetry.onRequest(contextOf(plan, None, 0L))).flatMap(_ => sendAndSettle(plan, started))
+      else sendAndSettle(plan, started)
+
+  private def sendAndSettle[A](plan: ApiPipeline.Plan[A], started: Long): F[AttemptOutcome[A]] =
+    http.send(plan.request, plan.uri, plan.maxBodyBytes).flatMap: sent =>
+      timer.nowMillis.flatMap: finished =>
+        settle(plan, ApiPipeline.elapsedMillis(started, finished), sent)
 
   private def settle[A](
       plan: ApiPipeline.Plan[A],
@@ -321,32 +325,51 @@ final class ApiPipeline[F[_]](
           case ApiPipeline.Disclosure.Withheld => diagnostics.withheldCause(failure.cause)
         failedWith(ctx, CodebergError.Transport(ctx, cause), None)
       case Right(response) =>
-        val ctx    = contextOf(plan, response.rawRequestId, elapsedMs)
-        val status = response.status
-        observe(telemetry.onResponse(ctx, status)).flatMap: _ =>
-          plan.answered(status) match
-            case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
-            case None if StatusMapping.isSuccess(status) => succeed(plan, ctx, response)
-            case None                                    =>
-              val retryAfter = response.retryAfter
-              val body       = plan.disclosure match
-                case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
-                case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
-              val error      = StatusMapping.toError(ctx, status, body, retryAfter)
-              failedWith(ctx, error, retryAfter)
+        if hasTelemetry then
+          val ctx = contextOf(plan, response.rawRequestId, elapsedMs)
+          observe(telemetry.onResponse(ctx, response.status)).flatMap: _ =>
+            settleResponse(plan, response, elapsedMs, Some(ctx))
+        else settleResponse(plan, response, elapsedMs, None)
 
-  private def succeed[A](plan: ApiPipeline.Plan[A], ctx: CallContext, response: CodebergResponse)
-      : F[AttemptOutcome[A]] =
-    plan.onSuccess(ctx, response) match
-      case Right(value) => exec.pure(AttemptOutcome.succeeded(value))
-      case Left(error)  => failedWith(ctx, error, None)
+  private def settleResponse[A](
+      plan: ApiPipeline.Plan[A],
+      response: CodebergResponse,
+      elapsedMs: Long,
+      observedCtx: Option[CallContext],
+  ): F[AttemptOutcome[A]] =
+    val status = response.status
+    plan.answered(status) match
+      case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
+      case None if StatusMapping.isSuccess(status) => succeed(plan, response, elapsedMs, observedCtx)
+      case None                                    =>
+        val ctx        = observedCtx.getOrElse(contextOf(plan, response.rawRequestId, elapsedMs))
+        val retryAfter = response.retryAfter
+        val body       = plan.disclosure match
+          case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
+          case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
+        val error      = StatusMapping.toError(ctx, status, body, retryAfter)
+        failedWith(ctx, error, retryAfter)
+
+  private def succeed[A](
+      plan: ApiPipeline.Plan[A],
+      response: CodebergResponse,
+      elapsedMs: Long,
+      observedCtx: Option[CallContext],
+  ): F[AttemptOutcome[A]] =
+    plan.onSuccess(response) match
+      case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
+      case Left(buildErr) =>
+        val ctx = observedCtx.getOrElse(contextOf(plan, response.rawRequestId, elapsedMs))
+        failedWith(ctx, buildErr(ctx), None)
 
   private def failedWith[A](
       ctx: CallContext,
       error: CodebergError,
       retryAfter: Option[FiniteDuration],
   ): F[AttemptOutcome[A]] =
-    observe(telemetry.onError(ctx, error)).map(_ => AttemptOutcome(Left(error), retryAfter))
+    val outcome = AttemptOutcome(Left(error), retryAfter)
+    if hasTelemetry then observe(telemetry.onError(ctx, error)).map(_ => outcome)
+    else exec.pure(outcome)
 
   private def reportFinal(plan: ApiPipeline.Plan[?], error: CodebergError): F[Unit] =
     observe(telemetry.onError(RetryEngine.contextOf(plan.operation, plan.request.method, error), error))
@@ -363,15 +386,12 @@ final class ApiPipeline[F[_]](
     CallContext(plan.operation, plan.request.method, plan.uri, safeId, elapsedMs)
 
   // The sensitive decision is made here, inside the pipeline, so Telemetry.onError sees the withheld snippet too.
-  private def decoded[A](ctx: CallContext, body: ResponseBody)(using decode: Decode[A]): Either[CodebergError, A] =
+  private def decoded[A](body: ResponseBody)(using decode: Decode[A]): Either[CallContext => CodebergError, A] =
     decode(body).left.map: failure =>
       if decode.sensitive then
-        CodebergError.DecodingFailed(
-          ctx,
-          diagnostics.text(ApiPipeline.redactedSnippet(body.size)),
-          JsonPath.Root,
-          diagnostics.text("sensitive response could not be decoded")
-        )
+        val snippet = diagnostics.text(ApiPipeline.redactedSnippet(body.size))
+        val cause   = diagnostics.text("sensitive response could not be decoded")
+        ctx => CodebergError.DecodingFailed(ctx, snippet, JsonPath.Root, cause)
       else
         val renderedPath = failure.path.render
         val safePath     =
@@ -379,12 +399,9 @@ final class ApiPipeline[F[_]](
             diagnostics.text(renderedPath).contentEquals(renderedPath)
           then failure.path
           else JsonPath.Root
-        CodebergError.DecodingFailed(
-          ctx,
-          diagnostics.excerpt(body, CodebergError.MaxSnippetLength),
-          safePath,
-          diagnostics.prefix(failure.message, CodebergError.MaxSnippetLength)
-        )
+        val snippet      = diagnostics.excerpt(body, CodebergError.MaxSnippetLength)
+        val cause        = diagnostics.prefix(failure.message, CodebergError.MaxSnippetLength)
+        ctx => CodebergError.DecodingFailed(ctx, snippet, safePath, cause)
 
   /** Reads a non-2xx payload, tolerating both an empty body and an injected parser that fails outright.
     *
@@ -458,7 +475,7 @@ object ApiPipeline:
       maxBodyBytes: Long,
       disclosure: Disclosure,
       answered: Int => Option[A],
-      onSuccess: (CallContext, CodebergResponse) => Either[CodebergError, A],
+      onSuccess: CodebergResponse => Either[CallContext => CodebergError, A],
   )
 
   /** Whether a call's payload-derived diagnostics may be reported or must be withheld. */

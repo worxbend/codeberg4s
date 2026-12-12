@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.hooks.{IssueFormField, IssueFormFieldType, IssueTemplate}
 
@@ -37,9 +37,13 @@ final case class IssueFormFieldDto(
 
 object IssueFormFieldDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, "visible")
+
   /** Reads an `IssueFormField` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
   given JsonDecoder[IssueFormFieldDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object, for the template that embeds these. */
   def fromFields(fields: JsonFields): IssueFormFieldDto =
@@ -98,9 +102,16 @@ object IssueTemplateDto:
   /** The wire key the form fields sit under — `body`, not `fields`. See the class note. */
   val FieldsKey: String = "body"
 
+  /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    for
+      _ <- NestedMembers.strings(fields, at, "labels")
+      _ <- NestedMembers.objects(fields, at, FieldsKey)(IssueFormFieldDto.validateMembers)
+    yield ()
+
   /** Reads an `IssueTemplate` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
   given JsonDecoder[IssueTemplateDto] =
-    JsonDecoder.objectWithMembers(fromFields, FieldsKey)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): IssueTemplateDto =

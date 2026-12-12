@@ -60,7 +60,6 @@ import scala.concurrent.Future
   * fixture exists for any of them. Where a shape is asserted in a test, the payload was written by hand to match the
   * spec's definition — it is not evidence that Forgejo sends exactly this.
   */
-
 final class RepositoryWatcherApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */

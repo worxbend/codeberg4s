@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.hooks.{HookConfig, HookId, HookType, Webhook}
 import com.worxbend.codeberg4s.{BaseUri, JsonPath}
@@ -86,9 +86,13 @@ final case class WebhookDto(
 
 object WebhookDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, HookOptionDto.EventsKey)
+
   /** Reads a `Hook` object. Absent and `null` are the same thing for every field; see [[JsonFields]]. */
   given JsonDecoder[WebhookDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): WebhookDto =

@@ -54,7 +54,11 @@ final class ChangedFileDtoSuite extends FunSuite with GoldenFixtures:
       case Right(value)  => fail(s"expected a failure, converted $value")
 
   test("a garbage body is a DecodeFailure, not an escaping codec exception"):
-    assert(Json.decode[ChangedFileDto]("not json at all").isLeft)
+    Json.decode[ChangedFileDto]("not json at all") match
+      case Left(failure) =>
+        assertEquals(failure.path.render, "$")
+        assert(failure.message.trim.nonEmpty && failure.message.length <= Json.MaxReasonLength + 3, failure.message)
+      case Right(value)  => fail(s"expected a failure, decoded $value")
 
   private def files: Vector[ChangedFile] =
     Json

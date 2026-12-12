@@ -2,13 +2,13 @@ package com.worxbend.codeberg4s.repositories.access.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.access.{
-  ApprovalCount,
   BranchProtectionSettings,
   CreateBranchProtection,
-  EditBranchProtection,
-  TeamSlug
+  EditBranchProtection
 }
-import com.worxbend.codeberg4s.users.Username
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** The twenty-three tunables both branch protection request models share, rendered once.
   *
@@ -34,55 +34,58 @@ import com.worxbend.codeberg4s.users.Username
   */
 private[wire] object BranchProtectionSettingsDto:
 
-  /** The stated tunables as JSON fields, in the order the spec declares them.
+  private type FieldBuilder = VectorBuilder[(String, JsonValue)]
+
+  /** Appends the stated tunables as JSON fields, in the order the spec declares them.
     *
     * The order is stable so that a rendered body can be asserted as an exact string — a renderer's product is bytes,
     * and a test that re-parsed them would not notice a key that moved.
     */
-  def fields(settings: BranchProtectionSettings): List[(String, JsonValue)] =
-    List(
-      settings.enablePush.map(flag(BranchProtectionWire.EnablePush)),
-      settings.enablePushWhitelist.map(flag(BranchProtectionWire.EnablePushWhitelist)),
-      settings.pushWhitelistUsernames.map(logins(BranchProtectionWire.PushWhitelistUsernames)),
-      settings.pushWhitelistTeams.map(slugs(BranchProtectionWire.PushWhitelistTeams)),
-      settings.pushWhitelistDeployKeys.map(flag(BranchProtectionWire.PushWhitelistDeployKeys)),
-      settings.enableMergeWhitelist.map(flag(BranchProtectionWire.EnableMergeWhitelist)),
-      settings.mergeWhitelistUsernames.map(logins(BranchProtectionWire.MergeWhitelistUsernames)),
-      settings.mergeWhitelistTeams.map(slugs(BranchProtectionWire.MergeWhitelistTeams)),
-      settings.enableStatusCheck.map(flag(BranchProtectionWire.EnableStatusCheck)),
-      settings.statusCheckContexts.map(texts(BranchProtectionWire.StatusCheckContexts)),
-      settings.requiredApprovals.map(approvals(BranchProtectionWire.RequiredApprovals)),
-      settings.enableApprovalsWhitelist.map(flag(BranchProtectionWire.EnableApprovalsWhitelist)),
-      settings.approvalsWhitelistUsernames.map(logins(BranchProtectionWire.ApprovalsWhitelistUsernames)),
-      settings.approvalsWhitelistTeams.map(slugs(BranchProtectionWire.ApprovalsWhitelistTeams)),
-      settings.blockOnRejectedReviews.map(flag(BranchProtectionWire.BlockOnRejectedReviews)),
-      settings.blockOnOfficialReviewRequests.map(flag(BranchProtectionWire.BlockOnOfficialReviewRequests)),
-      settings.blockOnOutdatedBranch.map(flag(BranchProtectionWire.BlockOnOutdatedBranch)),
-      settings.dismissStaleApprovals.map(flag(BranchProtectionWire.DismissStaleApprovals)),
-      settings.ignoreStaleApprovals.map(flag(BranchProtectionWire.IgnoreStaleApprovals)),
-      settings.requireSignedCommits.map(flag(BranchProtectionWire.RequireSignedCommits)),
-      settings.protectedFilePatterns.map(text(BranchProtectionWire.ProtectedFilePatterns)),
-      settings.unprotectedFilePatterns.map(text(BranchProtectionWire.UnprotectedFilePatterns)),
-      settings.applyToAdmins.map(flag(BranchProtectionWire.ApplyToAdmins)),
-    ).flatten
+  def appendFields(builder: FieldBuilder, settings: BranchProtectionSettings): Unit =
+    WireValues.appendBool(builder, BranchProtectionWire.EnablePush, settings.enablePush)
+    WireValues.appendBool(builder, BranchProtectionWire.EnablePushWhitelist, settings.enablePushWhitelist)
+    appendStringsOf(builder, BranchProtectionWire.PushWhitelistUsernames, settings.pushWhitelistUsernames)(_.value)
+    appendStringsOf(builder, BranchProtectionWire.PushWhitelistTeams, settings.pushWhitelistTeams)(_.value)
+    WireValues.appendBool(builder, BranchProtectionWire.PushWhitelistDeployKeys, settings.pushWhitelistDeployKeys)
+    WireValues.appendBool(builder, BranchProtectionWire.EnableMergeWhitelist, settings.enableMergeWhitelist)
+    appendStringsOf(builder, BranchProtectionWire.MergeWhitelistUsernames, settings.mergeWhitelistUsernames)(_.value)
+    appendStringsOf(builder, BranchProtectionWire.MergeWhitelistTeams, settings.mergeWhitelistTeams)(_.value)
+    WireValues.appendBool(builder, BranchProtectionWire.EnableStatusCheck, settings.enableStatusCheck)
+    appendStrings(builder, BranchProtectionWire.StatusCheckContexts, settings.statusCheckContexts)
+    settings.requiredApprovals match
+      case Some(count) =>
+        builder.addOne(BranchProtectionWire.RequiredApprovals -> WireValues.whole(count.value)).discard
+      case None        => ()
+    WireValues.appendBool(builder, BranchProtectionWire.EnableApprovalsWhitelist, settings.enableApprovalsWhitelist)
+    appendStringsOf(builder, BranchProtectionWire.ApprovalsWhitelistUsernames, settings.approvalsWhitelistUsernames)(
+      _.value
+    )
+    appendStringsOf(builder, BranchProtectionWire.ApprovalsWhitelistTeams, settings.approvalsWhitelistTeams)(_.value)
+    WireValues.appendBool(builder, BranchProtectionWire.BlockOnRejectedReviews, settings.blockOnRejectedReviews)
+    WireValues.appendBool(
+      builder,
+      BranchProtectionWire.BlockOnOfficialReviewRequests,
+      settings.blockOnOfficialReviewRequests,
+    )
+    WireValues.appendBool(builder, BranchProtectionWire.BlockOnOutdatedBranch, settings.blockOnOutdatedBranch)
+    WireValues.appendBool(builder, BranchProtectionWire.DismissStaleApprovals, settings.dismissStaleApprovals)
+    WireValues.appendBool(builder, BranchProtectionWire.IgnoreStaleApprovals, settings.ignoreStaleApprovals)
+    WireValues.appendBool(builder, BranchProtectionWire.RequireSignedCommits, settings.requireSignedCommits)
+    WireValues.appendStr(builder, BranchProtectionWire.ProtectedFilePatterns, settings.protectedFilePatterns)
+    WireValues.appendStr(builder, BranchProtectionWire.UnprotectedFilePatterns, settings.unprotectedFilePatterns)
+    WireValues.appendBool(builder, BranchProtectionWire.ApplyToAdmins, settings.applyToAdmins)
 
-  private def flag(key: String): Boolean => (String, JsonValue) =
-    value => key -> JsonValue.Bool(value)
+  private def appendStrings(builder: FieldBuilder, key: String, values: Option[Vector[String]]): Unit =
+    values match
+      case Some(items) => builder.addOne(key -> WireValues.strings(items)).discard
+      case None        => ()
 
-  private def approvals(key: String): ApprovalCount => (String, JsonValue) =
-    count => key -> WireValues.whole(count.value)
-
-  private def text(key: String): String => (String, JsonValue) =
-    value => key -> JsonValue.Str(value)
-
-  private def texts(key: String): Vector[String] => (String, JsonValue) =
-    values => key -> WireValues.strings(values)
-
-  private def logins(key: String): Vector[Username] => (String, JsonValue) =
-    values => key -> WireValues.strings(values.map(_.value))
-
-  private def slugs(key: String): Vector[TeamSlug] => (String, JsonValue) =
-    values => key -> WireValues.strings(values.map(_.value))
+  private def appendStringsOf[A](builder: FieldBuilder, key: String, values: Option[Vector[A]])(
+      extract: A => String
+  ): Unit =
+    values match
+      case Some(items) => builder.addOne(key -> WireValues.stringsOf(items)(extract)).discard
+      case None        => ()
 
 /** Forgejo's `CreateBranchProtectionOption` request model — the body of
   * `POST /repos/{owner}/{repo}/branch_protections`.
@@ -100,13 +103,13 @@ private[codeberg4s] object CreateBranchProtectionOptionDto:
 
   /** Renders `command` as the JSON body to `POST`. */
   def render(command: CreateBranchProtection): String =
-    Json.render(JsonValue.Obj.from(fields(command)))
-
-  private def fields(command: CreateBranchProtection): List[(String, JsonValue)] =
-    List(
-      Some(BranchProtectionWire.RuleName -> JsonValue.Str(command.ruleName.value)),
-      command.legacyBranchName.map(branch => BranchProtectionWire.BranchName -> JsonValue.Str(branch.value)),
-    ).flatten ++ BranchProtectionSettingsDto.fields(command.settings)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(BranchProtectionWire.RuleName -> JsonValue.Str(command.ruleName.value)).discard
+    command.legacyBranchName match
+      case Some(branch) => builder.addOne(BranchProtectionWire.BranchName -> JsonValue.Str(branch.value)).discard
+      case None         => ()
+    BranchProtectionSettingsDto.appendFields(builder, command.settings)
+    Json.render(JsonValue.Obj(builder.result()))
 
 /** Forgejo's `EditBranchProtectionOption` request model — the body of
   * `PATCH /repos/{owner}/{repo}/branch_protections/{name}`.
@@ -123,4 +126,6 @@ private[codeberg4s] object EditBranchProtectionOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditBranchProtection): String =
-    Json.render(JsonValue.Obj.from(BranchProtectionSettingsDto.fields(command.settings)))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    BranchProtectionSettingsDto.appendFields(builder, command.settings)
+    Json.render(JsonValue.Obj(builder.result()))

@@ -5,6 +5,12 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.quota.{AttachmentContainer, QuotaUsedArtifact, QuotaUsedAttachment, QuotaUsedPackage}
 
+/** Shared wire keys across the three quota-usage DTOs in this file. */
+private object QuotaUsedWire:
+  val NameKey: String    = "name"
+  val SizeKey: String    = "size"
+  val HtmlUrlKey: String = "html_url"
+
 /** Forgejo's `QuotaUsedArtifact` model — one artifact counting towards a quota.
   *
   * '''Derived from `spec/swagger.v1.json`, not from captured responses''' — see
@@ -47,7 +53,11 @@ object QuotaUsedArtifactDto:
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): QuotaUsedArtifactDto =
-    QuotaUsedArtifactDto(name = fields.text("name"), size = fields.number("size"), htmlUrl = fields.text("html_url"))
+    QuotaUsedArtifactDto(
+      name    = fields.text(QuotaUsedWire.NameKey),
+      size    = fields.number(QuotaUsedWire.SizeKey),
+      htmlUrl = fields.text(QuotaUsedWire.HtmlUrlKey),
+    )
 
   /** Converts a decoded array, ready to report the position of an element that ever starts being able to fail. */
   def toDomainAll(
@@ -105,11 +115,11 @@ object QuotaUsedAttachmentDto:
     val container = fields.nested(ContainedInKey).getOrElse(JsonFields.Empty)
 
     QuotaUsedAttachmentDto(
-      name               = fields.text("name"),
-      size               = fields.number("size"),
+      name               = fields.text(QuotaUsedWire.NameKey),
+      size               = fields.number(QuotaUsedWire.SizeKey),
       apiUrl             = fields.text("api_url"),
       containedInApiUrl  = container.text("api_url"),
-      containedInHtmlUrl = container.text("html_url"),
+      containedInHtmlUrl = container.text(QuotaUsedWire.HtmlUrlKey),
     )
 
   /** Converts a decoded array; see [[QuotaUsedArtifactDto.toDomainAll]]. */
@@ -153,11 +163,11 @@ object QuotaUsedPackageDto:
   /** Projects an already-decoded object. The wire spelling `type` is written here and nowhere else. */
   def fromFields(fields: JsonFields): QuotaUsedPackageDto =
     QuotaUsedPackageDto(
-      name        = fields.text("name"),
+      name        = fields.text(QuotaUsedWire.NameKey),
       version     = fields.text("version"),
       packageType = fields.text("type"),
-      size        = fields.number("size"),
-      htmlUrl     = fields.text("html_url"),
+      size        = fields.number(QuotaUsedWire.SizeKey),
+      htmlUrl     = fields.text(QuotaUsedWire.HtmlUrlKey),
     )
 
   /** Converts a decoded array; see [[QuotaUsedArtifactDto.toDomainAll]]. */

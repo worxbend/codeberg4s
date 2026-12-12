@@ -323,7 +323,7 @@ object SttpHttpPort:
     try
       // The native client owns its own executor; sttp's blocking body callbacks
       // use our separate daemon lane, never the application's continuation pool.
-      val client = configuredHttpClient(connectTimeout, None)
+      val client = configuredHttpClient(connectTimeout, None, BackendOptions.Default.proxy)
       try
         val backend = OwnedClientBackend(HttpClientFutureBackend.usingClient(client)(using io), client, Some(io))
         transferred.set(true)
@@ -338,18 +338,30 @@ object SttpHttpPort:
       connectTimeout: FiniteDuration,
       executionContext: ExecutionContext,
   ): HttpClient =
+    httpClient(connectTimeout, executionContext, BackendOptions.Default.proxy)
+
+  /** Internal test seam with an explicit proxy option so tests can exercise `proxied` and `ProxyAuthenticator`. */
+  private[transport] def httpClient(
+      connectTimeout: FiniteDuration,
+      executionContext: ExecutionContext,
+      proxy: Option[BackendOptions.Proxy],
+  ): HttpClient =
     val executor = executionContext match
       case value: Executor => Some(value)
       case _               => None
-    configuredHttpClient(connectTimeout, executor)
+    configuredHttpClient(connectTimeout, executor, proxy)
 
-  private def configuredHttpClient(connectTimeout: FiniteDuration, executor: Option[Executor]): HttpClient =
+  private def configuredHttpClient(
+      connectTimeout: FiniteDuration,
+      executor: Option[Executor],
+      proxy: Option[BackendOptions.Proxy],
+  ): HttpClient =
     val configured = HttpClient
       .newBuilder()
       .followRedirects(HttpClient.Redirect.NEVER)
       .connectTimeout(connectTimeout.toJava)
     val executing  = executor.fold(configured)(configured.executor)
-    BackendOptions.Default.proxy.fold(executing)(proxy => proxied(executing, proxy)).build()
+    proxy.fold(executing)(selected => proxied(executing, selected)).build()
 
   /** Internal lifecycle-test seam: closes the native client, never its caller-owned executor. */
   private[codeberg4s] def owning(client: HttpClient, executionContext: ExecutionContext): Backend[Future] =

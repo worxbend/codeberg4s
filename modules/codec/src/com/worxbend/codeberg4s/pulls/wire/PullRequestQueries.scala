@@ -1,6 +1,9 @@
 package com.worxbend.codeberg4s.pulls.wire
 
 import com.worxbend.codeberg4s.pulls.{DiffRequest, PullRequestQuery, UpdateStyle}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
 
 /** The query strings this group's listing endpoints send.
   *
@@ -34,14 +37,19 @@ private[codeberg4s] object PullRequestQueries:
     * something this library can smooth over without lying about which it sent.
     */
   def pulls(query: PullRequestQuery): List[(String, String)] =
-    List(
-      query.state.map(filter  => "state" -> filter.wireValue),
-      query.sort.map(ordering => "sort" -> ordering.wireValue),
-      query.milestone.map(id  => "milestone" -> id.value.toString),
-      query.poster.map(login  => "poster" -> login),
-      query.base.map(branch   => "base" -> branch.value),
-      query.head.map(branch   => "head" -> branch.value),
-    ).flatten ++ query.labels.map(id => "labels" -> id.value.toString)
+    val builder                                 = List.newBuilder[(String, String)]
+    query.state.foreach(filter  => builder.addOne("state" -> filter.wireValue).discard)
+    query.sort.foreach(ordering => builder.addOne("sort" -> ordering.wireValue).discard)
+    query.milestone.foreach(id  => builder.addOne("milestone" -> id.value.toString).discard)
+    query.poster.foreach(login  => builder.addOne("poster" -> login).discard)
+    query.base.foreach(branch   => builder.addOne("base" -> branch.value).discard)
+    query.head.foreach(branch   => builder.addOne("head" -> branch.value).discard)
+    @tailrec def appendLabels(index: Int): Unit =
+      if index < query.labels.size then
+        builder.addOne("labels" -> query.labels(index).value.toString).discard
+        appendLabels(index + 1)
+    appendLabels(0)
+    builder.result()
 
   /** The query of `GET /repos/{owner}/{repo}/pulls/{index}.{diffType}`.
     *

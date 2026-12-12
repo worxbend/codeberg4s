@@ -35,7 +35,7 @@ private[codeberg4s] object ActionDecoders:
 
   /** One runner object. */
   val runner: Decode[ActionRunner] =
-    WireDecode.single(Json.decoder[ActionRunnerDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ActionRunnerDto])
 
   /** A bare array of runner objects, as every runner listing returns it. */
   val runners: Decode[Vector[ActionRunner]] =
@@ -52,7 +52,7 @@ private[codeberg4s] object ActionDecoders:
     * [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]].
     */
   val registeredRunner: Decode[RegisteredRunner] =
-    Decode.sensitive(WireDecode.single(Json.decoder[RegisteredRunnerDto])(_.toDomain))
+    Decode.sensitive(WireDecode.model(Json.decoder[RegisteredRunnerDto]))
 
   /** A bare array of secret objects — names and timestamps, never values. */
   val secrets: Decode[Vector[ActionSecret]] =
@@ -60,7 +60,7 @@ private[codeberg4s] object ActionDecoders:
 
   /** One variable object. */
   val variable: Decode[ActionVariable] =
-    WireDecode.single(Json.decoder[ActionVariableDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ActionVariableDto])
 
   /** A bare array of variable objects. */
   val variables: Decode[Vector[ActionVariable]] =

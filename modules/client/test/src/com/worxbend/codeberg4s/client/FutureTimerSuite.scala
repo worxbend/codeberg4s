@@ -474,6 +474,43 @@ final class FutureTimerSuite extends FunSuite:
       try timer.close()
       finally scheduler.dispose()
 
+  test("synchronous task completion before post-set check clears the task handle and retains success"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    scheduler.onAcceptance: task =>
+      scheduler.dequeue(task)
+      task.run()
+    try
+      val armed = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+      assertEquals(armed.effect.value, Some(Success(())))
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertEquals(scheduler.originExecutions, 1)
+      assert(scheduler.onlyTask.isDone, "synchronous completion must finish the scheduled task")
+      assert(!scheduler.onlyTask.isCancelled, "synchronous completion must not mark the scheduled task cancelled")
+      armed.cancel()
+      assertEquals(armed.effect.value, Some(Success(())))
+      assert(!scheduler.onlyTask.isCancelled)
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
+  test("close arriving before post-set guard cancels a dequeued task handle"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    scheduler.onAcceptance: task =>
+      scheduler.dequeue(task)
+      timer.close()
+    try
+      val armed = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+      assertEquals(scheduler.shutdownDrainSize, Some(0))
+      assert(scheduler.onlyTask.isCancelled, "post-set guard must cancel the returned task after close")
+      assertEquals(scheduler.originExecutions, 0)
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertCancelled(armed.effect, "close before post-set guard must cancel the armed sleep")
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
   test("a settled SttpHttpPort send removes its armed read-timeout sleeper from FutureTimer immediately"):
     val scheduler = FutureTimerTestScheduler()
     val timer     = FutureTimerTestScheduler.timer(scheduler)

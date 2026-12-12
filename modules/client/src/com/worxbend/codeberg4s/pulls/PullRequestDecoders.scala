@@ -19,7 +19,7 @@ private[pulls] object PullRequestDecoders:
 
   /** One pull-request object, as `GET /repos/{owner}/{repo}/pulls/{index}` returns it. */
   val pullRequest: Decode[PullRequest] =
-    WireDecode.single(Json.decoder[PullRequestDto])(_.toDomain)
+    WireDecode.model(Json.decoder[PullRequestDto])
 
   /** A bare array of pull-request objects, as the listing returns it. */
   val pullRequests: Decode[Vector[PullRequest]] =
@@ -27,7 +27,7 @@ private[pulls] object PullRequestDecoders:
 
   /** One review object. */
   val review: Decode[Review] =
-    WireDecode.single(Json.decoder[ReviewDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ReviewDto])
 
   /** A bare array of review objects. */
   val reviews: Decode[Vector[Review]] =
@@ -35,7 +35,7 @@ private[pulls] object PullRequestDecoders:
 
   /** One review comment. */
   val reviewComment: Decode[ReviewComment] =
-    WireDecode.single(Json.decoder[ReviewCommentDto])(_.toDomain)
+    WireDecode.model(Json.decoder[ReviewCommentDto])
 
   /** A bare array of review comments. */
   val reviewComments: Decode[Vector[ReviewComment]] =

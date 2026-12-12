@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.{Json, JsonFields, JsonValue, WireModel}
 import com.worxbend.codeberg4s.repositories.hooks.IssueConfig
 import com.worxbend.codeberg4s.repositories.hooks.IssueConfigValidation
 import com.worxbend.codeberg4s.repositories.hooks.IssueFormFieldType
@@ -101,6 +101,15 @@ final class IssueConfigDtoSuite extends FunSuite:
     assertEquals(field.flatMap(_.attributes.get("options")), Some("""["v1","v2"]"""))
     assertEquals(field.flatMap(_.validations.get("required")), Some("true"))
     assertEquals(field.map(_.visible), Some(Vector("form")))
+
+  test("an empty attributes or validations object decodes as an empty map via HookWire.textMap"):
+    val field = domainTemplate("""{"file_name":"f","body":[{"attributes":{},"validations":{}}]}""").fields.headOption
+    assertEquals(field.map(_.attributes), Some(Map.empty))
+    assertEquals(field.map(_.validations), Some(Map.empty))
+    assertEquals(
+      HookWire.textMap(JsonFields(Vector("attributes" -> JsonValue.Obj(Vector.empty))), "attributes"),
+      Map.empty,
+    )
 
   test("a template without a file name cannot be converted, because nothing else identifies it"):
     assertEquals(templateFailure("""{"name":"Bug report"}"""), Some("$.file_name"))

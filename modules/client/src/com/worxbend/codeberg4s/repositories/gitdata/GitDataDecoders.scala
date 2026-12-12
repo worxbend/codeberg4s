@@ -56,8 +56,7 @@ private[codeberg4s] object GitDataDecoders:
     * the count does not say better.
     */
   val tree: Decode[ListEnvelope[GitTreeEntry]] =
-    WireDecode.single(Json.decoder[GitTreeDto]): dto =>
-      dto.toDomain.map(entries => ListEnvelope(entries, ListEnvelope.countOf(dto.totalCount)))
+    WireDecode.listEnvelope(Json.decoder[GitTreeDto], GitTreeDto.EntriesKey)(_.entries, _.totalCount)
 
   /** One `Commit` object, as the single-commit read returns it. */
   val commit: Decode[Commit] =
@@ -97,7 +96,7 @@ private[codeberg4s] object GitDataDecoders:
 
   /** The EditorConfig definitions object, whose property names are not known in advance. */
   val editorConfig: Decode[EditorConfigDefinitions] =
-    WireDecode.single(Json.decoder[EditorConfigDto])(dto => Right(dto.toDomain))
+    WireDecode.pure(Json.decoder[EditorConfigDto])(_.toDomain)
 
   /** A body that is not JSON: a diff, a patch, or the raw file read a caller asked for as text. `/media` and `/archive`
     * never come here — they are handed back as bytes through [[com.worxbend.codeberg4s.core.ApiPipeline.callDownload]].

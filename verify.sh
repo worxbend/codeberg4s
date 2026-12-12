@@ -611,7 +611,12 @@ while IFS= read -r line; do
   file=${line%%:*}
   rest=${line#*:}
   lineno=${rest%%:*}
-  target=$(sed -n "${lineno}p" "$file" | sed -E 's/.*exec\.attempt\(rail\.([A-Za-z0-9_]+).*/\1/')
+  call_text=$(sed -n "${lineno},$((lineno + 1))p" "$file" | tr '\n' ' ')
+  if [[ "$call_text" =~ exec\.attempt\([[:space:]]*rail\.([A-Za-z0-9_]+) ]]; then
+    target=${BASH_REMATCH[1]}
+  else
+    target="<unparsed>"
+  fi
   # The nearest `def` at or above this line is the mirror this call belongs to.
   owner=$(sed -n "1,${lineno}p" "$file" | grep -oE '^[[:space:]]*(override )?def [A-Za-z0-9_]+' | tail -1 |
     sed -E 's/.*def //')
@@ -619,7 +624,9 @@ while IFS= read -r line; do
   if [[ "$owner" != "$target" ]]; then
     mirror_violations+="    $file:$lineno: Attempt.$owner delegates to rail.$target"$'\n'
   fi
-done < <(grep -rInE 'exec\.attempt\(rail\.' modules/client/src --include='*.scala')
+done < <(grep -rInE 'exec\.attempt\(' modules/client/src --include='*.scala')
+
+total_attempt_calls=$(grep -rInE 'exec\.attempt\b' modules/client/src --include='*.scala' | wc -l)
 
 if [[ -n "$mirror_violations" ]]; then
   printf '\033[31m  %s\033[0m\n' 'an Attempt mirror delegates to a differently named rail operation'
@@ -627,6 +634,8 @@ if [[ -n "$mirror_violations" ]]; then
   fail "Attempt rail delegation"
 fi
 (( mirrors_checked > 0 )) || fail "Attempt delegation check found no mirrors — the pattern is stale"
+(( mirrors_checked == total_attempt_calls )) ||
+  fail "Attempt delegation check checked $mirrors_checked mirror(s) but found $total_attempt_calls exec.attempt occurrences"
 echo "  $mirrors_checked Attempt mirrors delegate to their own rail operation"
 
 # ---------------------------------------------------------------------------

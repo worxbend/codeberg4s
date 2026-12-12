@@ -78,7 +78,7 @@ pinned spec and what Codeberg actually returns, is in
 `Validation`, `RetriesExhausted`, `WalkTruncated`.
 
 There is no `NotFound` case and no `RateLimited` case. A `404` is
-`Api(ctx, 404, body)`; a `429` is `Api(ctx, 429, body)`, or a
+`Api(ctx, 404, body, retryAfter)`; a `429` is `Api(ctx, 429, body, retryAfter)`, or a
 `RetriesExhausted` wrapping one once the retry policy has run out of attempts.
 Every remote case carries a `CallContext` — operation id, method, redacted URI,
 elapsed milliseconds — so you can tell which call failed without correlating

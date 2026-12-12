@@ -328,7 +328,202 @@ final class UserSocialApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(responding(403, UserSocialApiSuite.ForbiddenBody)): api =>
       api.attempt.heatmap(Handle).map(outcome => assertEquals(operationOf(outcome), UserSocialApi.HeatmapOperation))
 
+  test(
+    "users.social.attempt.follows forwards distinct username and target, maps 404 to Right(false), and agrees on 403"
+  ):
+    val yesBackend = RecordingBackend(responding(204, ""))
+    val noBackend  = RecordingBackend(responding(404, UserSocialApiSuite.NotFoundBody))
+
+    for
+      yes <- onApi(yesBackend)(_.attempt.follows(Handle, Target))
+      no  <- onApi(noBackend)(_.attempt.follows(Handle, Target))
+      _   <- checkAttemptFailure(UserSocialApi.FollowsOperation)(_.follows(Handle, Target), _.follows(Handle, Target))
+    yield
+      assertEquals(yes, Right(true))
+      assertEquals(methodOf(yesBackend), "GET")
+      assertEquals(pathOf(yesBackend), s"$Root/users/earl-warren/following/caesar")
+      assertEquals(queryOf(yesBackend), Nil)
+      assertEquals(bodyOf(yesBackend), NoBody)
+      assertEquals(no, Right(false))
+      assertEquals(pathOf(noBackend), s"$Root/users/earl-warren/following/caesar")
+
+  test("users.social.attempt mirrors forward method, path, query, body, and match Future rail failures"):
+    val timeBounds  = TrackedTimeWindow.Empty.updatedSince(Instant.parse("2026-08-01T10:11:12Z"))
+    val feedQuery   = ActivityFeedQuery.Empty.performedByTheAccount.on(LocalDate.of(2026, 8, 1))
+    val defaultPage = List("page" -> "1", "limit" -> "30")
+
+    for
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.UserListBody,
+             UserSocialApiSuite.ExpectedCall("GET", s"$Root/user/following", defaultPage, NoBody),
+           )(_.following(PageParams.First))(page => assertEquals(page.items.map(_.login.value), Vector("earl-warren")))
+      _ <- checkAttemptFailure(UserSocialApi.FollowingOperation)(
+             _.following(PageParams.First),
+             _.following(PageParams.First),
+           )
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             UserSocialApiSuite.ExpectedCall("PUT", s"$Root/user/following/caesar", Nil, NoBody),
+           )(_.follow(Target))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(UserSocialApi.FollowOperation)(_.follow(Target), _.follow(Target))
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             UserSocialApiSuite.ExpectedCall("DELETE", s"$Root/user/following/caesar", Nil, NoBody),
+           )(_.unfollow(Target))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(UserSocialApi.UnfollowOperation)(_.unfollow(Target), _.unfollow(Target))
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.RepositoryListBody,
+             UserSocialApiSuite.ExpectedCall("GET", s"$Root/user/starred", defaultPage, NoBody),
+           )(_.starred(PageParams.First))(page => assertEquals(page.items.map(_.slug.value), Vector("forgejo/forgejo")))
+      _ <- checkAttemptFailure(UserSocialApi.StarredOperation)(
+             _.starred(PageParams.First),
+             _.starred(PageParams.First),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.RepositoryListBody,
+             UserSocialApiSuite.ExpectedCall(
+               "GET",
+               s"$Root/users/earl-warren/starred",
+               List("page" -> "3", "limit" -> "10"),
+               NoBody
+             ),
+           )(_.starredBy(Handle, window(3, 10)))(page => assertEquals(page.items.size, 1))
+      _ <- checkAttemptFailure(UserSocialApi.StarredByOperation)(
+             _.starredBy(Handle, window(3, 10)),
+             _.starredBy(Handle, window(3, 10)),
+           )
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             UserSocialApiSuite.ExpectedCall("PUT", s"$Root/user/starred/forgejo/forgejo", Nil, NoBody),
+           )(_.star(Repo, Name))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(UserSocialApi.StarOperation)(_.star(Repo, Name), _.star(Repo, Name))
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             UserSocialApiSuite.ExpectedCall("DELETE", s"$Root/user/starred/forgejo/forgejo", Nil, NoBody),
+           )(_.unstar(Repo, Name))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(UserSocialApi.UnstarOperation)(_.unstar(Repo, Name), _.unstar(Repo, Name))
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.RepositoryListBody,
+             UserSocialApiSuite.ExpectedCall("GET", s"$Root/user/subscriptions", defaultPage, NoBody),
+           )(_.subscriptions(PageParams.First))(page => assertEquals(page.items.size, 1))
+      _ <- checkAttemptFailure(UserSocialApi.SubscriptionsOperation)(
+             _.subscriptions(PageParams.First),
+             _.subscriptions(PageParams.First),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.RepositoryListBody,
+             UserSocialApiSuite.ExpectedCall(
+               "GET",
+               s"$Root/users/earl-warren/subscriptions",
+               List("page" -> "2", "limit" -> "10"),
+               NoBody,
+             ),
+           )(_.subscriptionsOf(Handle, window(2, 10)))(page => assertEquals(page.items.size, 1))
+      _ <- checkAttemptFailure(UserSocialApi.SubscriptionsOfOperation)(
+             _.subscriptionsOf(Handle, window(2, 10)),
+             _.subscriptionsOf(Handle, window(2, 10)),
+           )
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             UserSocialApiSuite.ExpectedCall("PUT", s"$Root/user/unblock/caesar", Nil, NoBody),
+           )(_.unblock(Target))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(UserSocialApi.UnblockOperation)(_.unblock(Target), _.unblock(Target))
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.StopWatchListBody,
+             UserSocialApiSuite.ExpectedCall("GET", s"$Root/user/stopwatches", defaultPage, NoBody),
+           )(_.stopWatches(PageParams.First))(page => assertEquals(page.items.map(_.issueIndex), Vector(42L)))
+      _ <- checkAttemptFailure(UserSocialApi.StopWatchesOperation)(
+             _.stopWatches(PageParams.First),
+             _.stopWatches(PageParams.First),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             "[]",
+             UserSocialApiSuite.ExpectedCall(
+               "GET",
+               s"$Root/user/times",
+               List("since" -> "2026-08-01T10:11:12Z", "page" -> "2", "limit" -> "50"),
+               NoBody,
+             ),
+           )(_.trackedTimes(timeBounds, window(2, 50)))(page => assertEquals(page.items, Vector.empty))
+      _ <- checkAttemptFailure(UserSocialApi.TrackedTimesOperation)(
+             _.trackedTimes(timeBounds, window(2, 50)),
+             _.trackedTimes(timeBounds, window(2, 50)),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             UserSocialApiSuite.ActivityListBody,
+             UserSocialApiSuite.ExpectedCall(
+               "GET",
+               s"$Root/users/earl-warren/activities/feeds",
+               List("only-performed-by" -> "true", "date" -> "2026-08-01") ++ defaultPage,
+               NoBody,
+             ),
+           )(_.activityFeeds(Handle, feedQuery, PageParams.First))(page =>
+             assertEquals(page.items.map(_.id.value), Vector(7L))
+           )
+      _ <- checkAttemptFailure(UserSocialApi.ActivityFeedsOperation)(
+             _.activityFeeds(Handle, feedQuery, PageParams.First),
+             _.activityFeeds(Handle, feedQuery, PageParams.First),
+           )
+    yield ()
+
   // --- harness --------------------------------------------------------------
+
+  private def checkAttemptForwarding[A](
+      status: Int,
+      responseBody: String,
+      expected: UserSocialApiSuite.ExpectedCall,
+  )(
+      call: UserSocialApi.Attempt => Future[Either[CodebergError, A]]
+  )(checkValue: A => Unit): Future[Unit] =
+    val backend = RecordingBackend(responding(status, responseBody))
+
+    onApi(backend): api =>
+      call(api.attempt).map:
+        case Right(value) =>
+          checkValue(value)
+          assertEquals(methodOf(backend), expected.method)
+          assertEquals(pathOf(backend), expected.path)
+          assertEquals(queryOf(backend), expected.query)
+          assertEquals(bodyOf(backend), expected.body)
+        case Left(error)  =>
+          fail(s"expected Right, got Left($error)")
+
+  private def checkAttemptFailure[A](expectedOperation: String)(
+      futureCall: UserSocialApi => Future[A],
+      attemptCall: UserSocialApi.Attempt => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(403, UserSocialApiSuite.ForbiddenBody)): api =>
+      for
+        raised <- futureCall(api).failed
+        typed  <- attemptCall(api.attempt)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: UserSocialApi => Future[A]): Future[A] =
@@ -339,6 +534,8 @@ final class UserSocialApiSuite extends FunSuite with ClientSuiteHarness:
   * All of them are hand-written from `spec/swagger.v1.json`; no endpoint in this group has a golden capture.
   */
 object UserSocialApiSuite:
+
+  private final case class ExpectedCall(method: String, path: String, query: List[(String, String)], body: String)
 
   private val UserListBody: String =
     """[{"id": 3, "login": "earl-warren", "full_name": "", "email": "", "is_admin": false}]"""

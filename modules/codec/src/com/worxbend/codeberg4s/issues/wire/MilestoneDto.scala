@@ -41,9 +41,7 @@ final case class MilestoneDto(
     for
       identifier <- Wire.validated(at, "id", id)(MilestoneId.from)
       text       <- Wire.required(at, "title", title)
-      lifecycle  <- Wire.validated(at, "state", state)(value =>
-                      LifecycleState.from(value, Timestamps.parseOptional(closedAt))
-                    )
+      lifecycle  <- MilestoneDto.lifecycleState(at, state, closedAt)
     yield Milestone(
       id               = identifier,
       title            = text,
@@ -57,6 +55,16 @@ final case class MilestoneDto(
     )
 
 object MilestoneDto:
+
+  /** Validates `state` and pairs it with optional `closed_at` into a domain [[LifecycleState]]. */
+  private[wire] def lifecycleState(
+      at: JsonPath,
+      state: Option[String],
+      closedAt: Option[String],
+  ): Either[DecodeFailure, LifecycleState] =
+    Wire.validated(at, "state", state)(value =>
+      LifecycleState.from(value, Timestamps.parseOptional(closedAt))
+    )
 
   /** Reads a `Milestone` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

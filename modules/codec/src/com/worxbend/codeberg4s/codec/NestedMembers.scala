@@ -14,12 +14,21 @@ private[codeberg4s] object NestedMembers:
 
   private val RightUnit: Either[DecodeFailure, Unit] = Right(())
 
-  /** Checks fields in declaration order and stops at the first malformed member. */
+  /** Checks object-array fields in declaration order and stops at the first malformed member. */
   def objectArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
+    forEachField(names)(objectArray(fields, at, _))
+
+  /** Checks string-array fields in declaration order and stops at the first malformed member. */
+  def stringArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
+    forEachField(names)(strings(fields, at, _))
+
+  private def forEachField(
+      names: Seq[String]
+  )(check: String => Either[DecodeFailure, Unit]): Either[DecodeFailure, Unit] =
     @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
       if index >= names.size then RightUnit
       else
-        objectArray(fields, at, names(index)) match
+        check(names(index)) match
           case Left(failure) => Left(failure)
           case Right(_)      => loop(index + 1)
     loop(0)
@@ -44,20 +53,9 @@ private[codeberg4s] object NestedMembers:
     kindArray(fields, at, name, "an object or null")(isObjectOrNull)
 
   def objects(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
-    val values = fields.values(name)
-    if values.isEmpty then RightUnit
-    else
-      @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
-        if index >= values.size then RightUnit
-        else
-          values(index) match
-            case obj: JsonValue.Obj =>
-              child(obj.cachedFields, JsonPath.Root) match
-                case Left(failure) => Left(failure.copy(path = at.field(name).index(index).rebase(failure.path)))
-                case Right(_)      => loop(index + 1)
-            case other              =>
-              Left(DecodeFailure(at.field(name).index(index), s"expected an object but found ${other.kind}"))
-      loop(0)
+    forEachElement(fields, at, name):
+      case obj: JsonValue.Obj => child(obj.cachedFields, JsonPath.Root)
+      case other              => Left(DecodeFailure(JsonPath.Root, s"expected an object but found ${other.kind}"))
 
   def nested(fields: JsonFields, at: JsonPath, name: String)(child: Check): Either[DecodeFailure, Unit] =
     fields.nested(name) match
@@ -77,13 +75,22 @@ private[codeberg4s] object NestedMembers:
       name: String,
       expected: String,
   )(accepts: JsonValue => Boolean): Either[DecodeFailure, Unit] =
+    forEachElement(fields, at, name): value =>
+      if accepts(value) then RightUnit
+      else Left(DecodeFailure(JsonPath.Root, s"expected $expected but found ${value.kind}"))
+
+  private def forEachElement(
+      fields: JsonFields,
+      at: JsonPath,
+      name: String,
+  )(checkElement: JsonValue => Either[DecodeFailure, Unit]): Either[DecodeFailure, Unit] =
     val values = fields.values(name)
     if values.isEmpty then RightUnit
     else
       @tailrec def loop(index: Int): Either[DecodeFailure, Unit] =
         if index >= values.size then RightUnit
         else
-          val value = values(index)
-          if accepts(value) then loop(index + 1)
-          else Left(DecodeFailure(at.field(name).index(index), s"expected $expected but found ${value.kind}"))
+          checkElement(values(index)) match
+            case Right(_)      => loop(index + 1)
+            case Left(failure) => Left(failure.copy(path = at.field(name).index(index).rebase(failure.path)))
       loop(0)

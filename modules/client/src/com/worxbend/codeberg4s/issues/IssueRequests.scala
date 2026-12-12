@@ -26,11 +26,11 @@ private[issues] object IssueRequests:
 
   /** `/repos/{owner}/{repo}/labels` — the labels a repository offers, not the ones on any one issue. */
   def labelsPath(owner: Owner, name: RepoName): List[String] =
-    RepositoryRequests.repositoryPath(owner, name) :+ "labels"
+    RepositoryRequests.repositoryPath(owner, name) :+ LabelScopeRequests.LabelsSegment
 
   /** `/repos/{owner}/{repo}/labels/{id}`. */
   def labelPath(owner: Owner, name: RepoName, id: LabelId): List[String] =
-    labelsPath(owner, name) :+ id.value.toString
+    LabelScopeRequests.labelPath(labelsPath(owner, name), id)
 
   /** `/repos/{owner}/{repo}/milestones`. */
   def milestonesPath(owner: Owner, name: RepoName): List[String] =

@@ -320,6 +320,65 @@ final class NotificationApiSuite extends FunSuite with ClientSuiteHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.new")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("notifications.attempt.markThreadRead with status forwards PATCH, to-status query, and agrees on failure"):
+    val backend = RecordingBackend(responding(205, ""))
+
+    for
+      outcome <- onApi(backend)(_.attempt.markThreadRead(Thread, NotificationStatus.Pinned))
+      raised  <- onApi(responding(403, NotificationApiSuite.ForbiddenBody))(_.markThreadRead(
+                   Thread,
+                   NotificationStatus.Pinned
+                 ).failed)
+      typed   <- onApi(responding(
+                   403,
+                   NotificationApiSuite.ForbiddenBody
+                 ))(_.attempt.markThreadRead(Thread, NotificationStatus.Pinned))
+    yield
+      assertEquals(outcome, Right(()))
+      assertEquals(methodOf(backend), "PATCH")
+      assertEquals(pathOf(backend), "https://forge.example/api/v1/notifications/threads/4821")
+      assertEquals(queryOf(backend), List("to-status" -> "pinned"))
+      assertEquals(bodyOf(backend), NoBody)
+      assertEquals(operationOf(typed), NotificationApi.MarkThreadReadOperation)
+      assertRailsAgree(raised, typed)
+
+  test("notifications.attempt.markRepositoryRead (two-arg) forwards PUT with no query and agrees on failure"):
+    val backend = RecordingBackend(responding(205, ""))
+
+    for
+      outcome <- onApi(backend)(_.attempt.markRepositoryRead(Handle, Name))
+      raised  <- onApi(responding(404, NotificationApiSuite.NotFoundBody))(_.markRepositoryRead(Handle, Name).failed)
+      typed   <- onApi(responding(404, NotificationApiSuite.NotFoundBody))(_.attempt.markRepositoryRead(Handle, Name))
+    yield
+      assertEquals(outcome, Right(()))
+      assertEquals(methodOf(backend), "PUT")
+      assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/notifications")
+      assertEquals(queryOf(backend), Nil)
+      assertEquals(bodyOf(backend), NoBody)
+      assertEquals(operationOf(typed), NotificationApi.MarkRepositoryReadOperation)
+      assertRailsAgree(raised, typed)
+
+  test("notifications.attempt.markRepositoryRead (four-arg) forwards cursor and to-status and agrees on failure"):
+    val cursor  = Instant.parse("2026-09-01T08:30:00.123Z")
+    val backend = RecordingBackend(responding(205, ""))
+
+    for
+      outcome <- onApi(backend)(_.attempt.markRepositoryRead(Handle, Name, Some(cursor), Some(NotificationStatus.Pinned)))
+      raised <- onApi(responding(422, NotificationApiSuite.ValidationBody))(
+                  _.markRepositoryRead(Handle, Name, Some(cursor), Some(NotificationStatus.Pinned)).failed
+                )
+      typed  <- onApi(responding(422, NotificationApiSuite.ValidationBody))(
+                  _.attempt.markRepositoryRead(Handle, Name, Some(cursor), Some(NotificationStatus.Pinned))
+                )
+    yield
+      assertEquals(outcome, Right(()))
+      assertEquals(methodOf(backend), "PUT")
+      assertEquals(pathOf(backend), "https://forge.example/api/v1/repos/Codeberg/Community/notifications")
+      assertEquals(queryOf(backend), List("last_read_at" -> "2026-09-01T08:30:00Z", "to-status" -> "pinned"))
+      assertEquals(bodyOf(backend), NoBody)
+      assertEquals(operationOf(typed), NotificationApi.MarkRepositoryReadOperation)
+      assertRailsAgree(raised, typed)
+
   // --- harness --------------------------------------------------------------
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */

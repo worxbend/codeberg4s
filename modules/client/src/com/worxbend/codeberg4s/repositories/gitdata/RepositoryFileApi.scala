@@ -70,7 +70,6 @@ import scala.concurrent.Future
   * Every operation here is a read and uses [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]: a repeated
   * read costs nothing but the round trip.
   */
-
 final class RepositoryFileApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */

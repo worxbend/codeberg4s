@@ -48,3 +48,12 @@ object WireModel:
     */
   def all[D <: WireModel[A], A](at: JsonPath, dtos: Vector[D]): Either[DecodeFailure, Vector[A]] =
     ArrayElements.convert(at, dtos)((dto, path) => dto.toDomainAt(path))
+
+  /** Converts a nested array field of DTOs, deferring both the field segment and element index to failure paths. */
+  private[codeberg4s] def allField[D <: WireModel[A], A](
+      at: JsonPath,
+      field: String,
+      dtos: Vector[D],
+  ): Either[DecodeFailure, Vector[A]] =
+    if dtos.isEmpty then ArrayElements.EmptyResult
+    else Wire.rebaseField(at, field)(all(JsonPath.Root, dtos))

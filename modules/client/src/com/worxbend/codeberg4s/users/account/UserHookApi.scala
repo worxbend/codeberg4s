@@ -79,13 +79,13 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
 
   /** Lists the account's webhooks — `GET /user/hooks`.
     *
-    * '''The spec declares this response as `HookListWithoutPagination`''', a name that says outright that it carries no
-    * paging headers — while the operation still declares `page` and `limit` parameters. Both are sent, because a window
-    * a caller asked for must reach the instance, and the result is still a [[com.worxbend.codeberg4s.paging.Page]]: the
-    * window is what was requested, and [[com.worxbend.codeberg4s.paging.Page.totalCount]] and
-    * [[com.worxbend.codeberg4s.paging.Page.nextPage]] are simply absent when the instance sends no `X-Total-Count` and
-    * no `rel="next"`. Absent means unknown, never zero and never "this is the last page" — a caller walking pages must
-    * stop on an empty page rather than on `isLast`.
+    * '''The spec declares this response as `HookListWithoutPagination`''', while the operation still declares `page`
+    * and `limit` parameters. Both are sent, and the result is a [[com.worxbend.codeberg4s.paging.Page]]: `nextPage` is
+    * decided by `rel="next"` when a `Link` header is present, or synthesised from `X-Total-Count` while
+    * `page × items.size < totalCount` by [[com.worxbend.codeberg4s.core.Pages]] (at the cost of one extra empty request
+    * when the last page is short). Only when an instance sends neither `Link` nor `X-Total-Count` are `totalCount` and
+    * `nextPage` absent — in which case `isLast` (`nextPage.isEmpty`) is `true` and
+    * [[com.worxbend.codeberg4s.paging.PageWalk]] stops after the first page.
     *
     * '''Failures.''' The group contract above.
     */

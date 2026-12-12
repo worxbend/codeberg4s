@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.publishing
 
-import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
@@ -28,15 +27,15 @@ private[publishing] object PublishingDecoders:
     * the elements of that capture are exactly what these endpoints send one of.
     */
   val tag: Decode[Tag] =
-    WireDecode.single(Json.decoder[TagDto])(_.toDomain)
+    WireDecode.model(Json.decoder[TagDto])
 
   /** One attachment object, as the three single-asset endpoints return it.
     *
-    * `ReleaseAssetDto` exposes only `toDomainAt`, because until now an attachment was always nested inside a release
-    * and its failures had to be reported at `$.assets[n]`. Here it '''is''' the body, so the path is the root.
+    * Until now an attachment was always nested inside a release and its failures had to be reported at `$.assets[n]`.
+    * Here it '''is''' the body, so [[WireDecode.model]] reads it at the root.
     */
   val asset: Decode[ReleaseAsset] =
-    WireDecode.single(Json.decoder[ReleaseAssetDto])(_.toDomainAt(JsonPath.Root))
+    WireDecode.model(Json.decoder[ReleaseAssetDto])
 
   /** A bare array of attachment objects, as `GET /releases/{id}/assets` returns it.
     *

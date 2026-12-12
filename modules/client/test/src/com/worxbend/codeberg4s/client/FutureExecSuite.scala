@@ -7,6 +7,7 @@ import com.worxbend.codeberg4s.core.Exec
 
 import munit.FunSuite
 
+import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.util.Failure
 import scala.util.Success
@@ -84,6 +85,22 @@ final class FutureExecSuite extends FunSuite:
 
     assertEquals(settled(first, context), Success(1))
     assertEquals(settled(second, context), Success(2))
+
+  test("FutureExec.given resolves Exec[Future] from an ExecutionContext"):
+    import FutureExec.given
+
+    val context            = QueuedExecutionContext()
+    given ExecutionContext = context
+    val exec               = summon[Exec[Future]]
+    val calls              = AtomicInteger(0)
+    val deferred           = exec.suspend(() => counting(calls))
+
+    assertEquals(calls.get(), 0)
+    assertEquals(settled(exec.pure(7), context), Success(7))
+    assertEquals(settled(exec.map(exec.pure(7))(_ + 1), context), Success(8))
+    assertEquals(settled(exec.flatMap(exec.pure(7))(v => exec.pure(v + 2)), context), Success(9))
+    assertEquals(settled(deferred, context), Success(1))
+    assertEquals(settled(exec.attempt(exec.raise[Int](Failed)), context), Success(Left(Failed)))
 
   /** What `attempt` must deliver for `primary` once `attached` hangs off it: the `Left` for an ordinary attachment, the
     * same failed primary for a fatal or interrupt one.

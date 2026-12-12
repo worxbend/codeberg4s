@@ -76,7 +76,28 @@ final class RepositoryContentShapesSuite extends FunSuite:
   test("a directory whose entries all convert is not a failure at all"):
     val body = """[{"name": "a", "path": "a", "sha": "abcdef12", "type": "file"}]"""
 
-    assertEquals(convert(body).isRight, true, s"a well-formed listing failed: ${convert(body)}")
+    convert(body) match
+      case Right(RepositoryContent.Directory(entries)) =>
+        assertEquals(entries.map(_.meta.name), Vector("a"))
+        assertEquals(entries.map(_.meta.path.value), Vector("a"))
+        assertEquals(entries.map(_.meta.sha.value), Vector("abcdef12"))
+      case other                                       => fail(s"expected a decoded directory listing, got $other")
+
+  test("public fromJson projects empty and valid JsonValue.Arr into Listing"):
+    val emptyProjected = RepositoryContentDto.fromJson(JsonValue.Arr(Vector.empty))
+    assertEquals(emptyProjected, RepositoryContentDto.Listing(Vector.empty))
+    assertEquals(emptyProjected.toDomain, Right(RepositoryContent.Directory(Vector.empty)))
+
+    val validValue     = Json
+      .parse("""[{"name": "a", "path": "a", "sha": "abcdef12", "type": "file"}]""")
+      .fold(problem => fail(problem.message), identity)
+    val validProjected = RepositoryContentDto.fromJson(validValue)
+    validProjected.toDomain match
+      case Right(RepositoryContent.Directory(entries)) =>
+        assertEquals(entries.map(_.meta.name), Vector("a"))
+        assertEquals(entries.map(_.meta.path.value), Vector("a"))
+        assertEquals(entries.map(_.meta.sha.value), Vector("abcdef12"))
+      case other => fail(s"expected a decoded directory listing from fromJson, got $other")
 
   private def convert(body: String): Either[DecodeFailure, RepositoryContent] =
     Json.decode[RepositoryContentDto](body).flatMap(_.toDomain)

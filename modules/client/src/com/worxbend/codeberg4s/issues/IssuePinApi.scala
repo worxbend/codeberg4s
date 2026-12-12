@@ -47,7 +47,6 @@ import scala.concurrent.Future
   * Every operation here names one issue and states its whole intended state, so each says on its own method how it is
   * retried.
   */
-
 final class IssuePinApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */

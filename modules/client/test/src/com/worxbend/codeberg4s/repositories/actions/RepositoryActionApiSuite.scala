@@ -137,6 +137,35 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(page.items.map(_.id.value), Vector(4711L))
         assertEquals(page.items.flatMap(_.status), Vector(ActionStatus.Failure))
 
+  test("actions.runs.list falls back to body total_count for Page.totalCount and nextPage when headers are absent"):
+    onApi(responding(200, RepositoryActionApiSuite.MultiPageRunListBody)): api =>
+      api.runs(Handle, Name, ActionRunQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.items.size, 1)
+        assertEquals(page.totalCount, Some(41))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
+
+  test("actions.runs.list marks the page as last when body total_count is already covered without headers"):
+    onApi(responding(200, RepositoryActionApiSuite.RunListBody)): api =>
+      api.runs(Handle, Name, ActionRunQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(1))
+        assertEquals(page.nextPage, None)
+        assertEquals(page.isLast, true)
+
+  test("actions.runs.list gives X-Total-Count precedence over body total_count when present"):
+    onApi(responding(200, RepositoryActionApiSuite.RunListBody, List(Header("X-Total-Count", "97")))): api =>
+      api.runs(Handle, Name, ActionRunQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(97))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
+
+  test("actions.runs.list respects Link and X-Total-Count headers over body total_count"):
+    onApi(responding(200, RepositoryActionApiSuite.RunListBody, RepositoryActionApiSuite.PagedHeaders)): api =>
+      api.runs(Handle, Name, ActionRunQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(97))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
+
   test("actions.runs.list sends array filters as repeated keys and paging last"):
     val backend = RecordingBackend(responding(200, """{"workflow_runs":[]}"""))
     val query   = ActionRunQuery.Empty.triggeredBy("push").withStatus(ActionStatus.Failure).onRef("refs/heads/main")
@@ -340,6 +369,35 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(pathOf(backend), s"$Endpoint/tasks")
           assertEquals(queryOf(backend), List("status" -> "success", "page" -> "1", "limit" -> "30"))
           assertEquals(page.items.map(_.id.value), Vector(903L))
+
+  test("actions.tasks.list falls back to body total_count for Page.totalCount and nextPage when headers are absent"):
+    onApi(responding(200, RepositoryActionApiSuite.MultiPageTaskListBody)): api =>
+      api.tasks(Handle, Name, ActionTaskQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.items.size, 1)
+        assertEquals(page.totalCount, Some(41))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
+
+  test("actions.tasks.list marks the page as last when body total_count is already covered without headers"):
+    onApi(responding(200, RepositoryActionApiSuite.TaskListBody)): api =>
+      api.tasks(Handle, Name, ActionTaskQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(1))
+        assertEquals(page.nextPage, None)
+        assertEquals(page.isLast, true)
+
+  test("actions.tasks.list gives X-Total-Count precedence over body total_count when present"):
+    onApi(responding(200, RepositoryActionApiSuite.TaskListBody, List(Header("X-Total-Count", "97")))): api =>
+      api.tasks(Handle, Name, ActionTaskQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(97))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
+
+  test("actions.tasks.list respects Link and X-Total-Count headers over body total_count"):
+    onApi(responding(200, RepositoryActionApiSuite.TaskListBody, RepositoryActionApiSuite.PagedHeaders)): api =>
+      api.tasks(Handle, Name, ActionTaskQuery.Empty, window(1, 30)).map: page =>
+        assertEquals(page.totalCount, Some(97))
+        assertEquals(page.nextPage.map(_.value), Some(2))
+        assertEquals(page.isLast, false)
 
   // --- secrets --------------------------------------------------------------
 
@@ -611,11 +669,16 @@ object RepositoryActionApiSuite:
 
   private val RunListBody: String = s"""{"total_count": 1, "workflow_runs": [$RunBody]}"""
 
+  private val MultiPageRunListBody: String = s"""{"total_count": 41, "workflow_runs": [$RunBody]}"""
+
   private val JobListBody: String =
     """[{"id": 55, "run_id": 4711, "name": "build", "status": "running", "needs": null, "runs_on": null}]"""
 
   private val TaskListBody: String =
     """{"total_count": 1, "workflow_runs": [{"id": 903, "status": "success", "workflow_id": "build.yml"}]}"""
+
+  private val MultiPageTaskListBody: String =
+    """{"total_count": 41, "workflow_runs": [{"id": 903, "status": "success", "workflow_id": "build.yml"}]}"""
 
   private val RunnerBody: String =
     """{"id": 37, "uuid": "abc", "name": "build-box-3", "status": "idle", "labels": ["docker"], "ephemeral": false}"""

@@ -5,6 +5,7 @@ import com.worxbend.codeberg4s.{JsonPath, ValidationError}
 
 import munit.FunSuite
 
+import scala.collection.immutable.VectorBuilder
 import scala.concurrent.duration.DurationLong
 
 import java.time.Instant
@@ -151,4 +152,117 @@ final class WireSuite extends FunSuite:
     assertEquals(
       ArrayElements.validate(at.field("items"), Vector("one", "   ", "three"))(nonBlank),
       Left(DecodeFailure(at.field("items").index(1), "must not be blank")),
+    )
+
+  test("nestedModel and requiredNestedModel evaluate at Root and rebase failures at non-root paths"):
+    val modelPass       = new WireModel[(String, JsonPath)]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, (String, JsonPath)] = Right(("alice", path))
+    val modelFail       = new WireModel[Nothing]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, Nothing] = Wire.required(path, "login", None)
+    val modelFailAtSelf = new WireModel[Nothing]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, Nothing] = Left(DecodeFailure(path, "bad owner"))
+    val nonRoot         = JsonPath.Root.index(2)
+
+    assertEquals(Wire.nestedModel(nonRoot, "owner", Option.empty[WireModel[String]]), Right(None))
+    assertEquals(Wire.nestedModel(nonRoot, "owner", Some(modelPass)), Right(Some(("alice", JsonPath.Root))))
+    assertEquals(
+      Wire.nestedModel(nonRoot, "owner", Some(modelFail)).left.map(_.path.render),
+      Left("$[2].owner.login"),
+    )
+    assertEquals(
+      Wire.nestedModel(nonRoot, "owner", Some(modelFailAtSelf)).left.map(_.path.render),
+      Left("$[2].owner"),
+    )
+
+    assertEquals(
+      Wire.requiredNestedModel(nonRoot, "owner", Option.empty[WireModel[String]]).left.map(_.path.render),
+      Left("$[2].owner"),
+    )
+    assertEquals(Wire.requiredNestedModel(nonRoot, "owner", Some(modelPass)), Right(("alice", JsonPath.Root)))
+    assertEquals(
+      Wire.requiredNestedModel(nonRoot, "owner", Some(modelFail)).left.map(_.path.render),
+      Left("$[2].owner.login"),
+    )
+    assertEquals(
+      Wire.requiredNestedModel(nonRoot, "owner", Some(modelFailAtSelf)).left.map(_.path.render),
+      Left("$[2].owner"),
+    )
+
+  test("ArrayElements.convert, WireModel.all, and WireModel.allField defer path assembly to failures"):
+    val okModel       = new WireModel[(String, JsonPath)]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, (String, JsonPath)] = Right(("ok", path))
+    val badFieldModel = new WireModel[(String, JsonPath)]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, (String, JsonPath)] = Wire.required(path, "name", None)
+    val badSelfModel  = new WireModel[(String, JsonPath)]:
+      def toDomainAt(path: JsonPath): Either[DecodeFailure, (String, JsonPath)] = Left(DecodeFailure(path, "bad item"))
+    val nonRoot       = JsonPath.Root.index(2)
+
+    assertEquals(
+      ArrayElements.convert(nonRoot, Vector.empty[String])((s, p) => Right((s, p))),
+      Right(Vector.empty),
+    )
+    assertEquals(
+      ArrayElements.convert(nonRoot, Vector("a"))((s, p) => Right((s, p))),
+      Right(Vector(("a", JsonPath.Root))),
+    )
+    assertEquals(
+      ArrayElements.convert(nonRoot, Vector("a", "b")): (s, p) =>
+        if s == "b" then Wire.required(p, "name", None) else Right(s)
+      .left.map(_.path.render),
+      Left("$[2][1].name"),
+    )
+
+    assertEquals(WireModel.all(nonRoot, Vector(okModel)), Right(Vector(("ok", JsonPath.Root))))
+    assertEquals(
+      WireModel.all(nonRoot, Vector(okModel, badFieldModel)).left.map(_.path.render),
+      Left("$[2][1].name"),
+    )
+    assertEquals(
+      WireModel.all(nonRoot, Vector(badSelfModel)).left.map(_.path.render),
+      Left("$[2][0]"),
+    )
+
+    assertEquals(WireModel.allField(nonRoot, "labels", Vector.empty[WireModel[String]]), Right(Vector.empty))
+    assertEquals(WireModel.allField(nonRoot, "labels", Vector(okModel)), Right(Vector(("ok", JsonPath.Root))))
+    assertEquals(
+      WireModel.allField(nonRoot, "labels", Vector(okModel, badFieldModel)),
+      WireModel.all(nonRoot.field("labels"), Vector(okModel, badFieldModel)),
+    )
+    assertEquals(
+      WireModel.allField(nonRoot, "labels", Vector(okModel, badFieldModel)).left.map(_.path.render),
+      Left("$[2].labels[1].name"),
+    )
+    assertEquals(
+      WireModel.allField(nonRoot, "labels", Vector(badSelfModel)).left.map(_.path.render),
+      Left("$[2].labels[0]"),
+    )
+
+  test("WireValues.stringsOf and identifiersOf preserve order and share empty arrays"):
+    assertEquals(WireValues.stringsOf(Vector.empty[(String, Long)])(_._1), JsonValue.Arr(Vector.empty))
+    assertEquals(WireValues.identifiersOf(Vector.empty[(String, Long)])(_._2), JsonValue.Arr(Vector.empty))
+    assertEquals(
+      WireValues.stringsOf(Vector(("alice", 1L), ("bob", 2L)))(_._1),
+      JsonValue.Arr(Vector(JsonValue.Str("alice"), JsonValue.Str("bob"))),
+    )
+    assertEquals(
+      WireValues.identifiersOf(Vector(("alice", 1L), ("bob", 2L)))(_._2),
+      JsonValue.Arr(Vector(JsonValue.Num(1L), JsonValue.Num(2L))),
+    )
+    assertEquals(
+      WireValues.strings(Vector("a", "b")),
+      JsonValue.Arr(Vector(JsonValue.Str("a"), JsonValue.Str("b"))),
+    )
+    assertEquals(
+      WireValues.identifiers(Vector(10L, 20L)),
+      JsonValue.Arr(Vector(JsonValue.Num(10L), JsonValue.Num(20L))),
+    )
+
+    val fields = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(fields, "present_str", Some("ok"))
+    WireValues.appendStr(fields, "absent_str", None)
+    WireValues.appendBool(fields, "present_bool", Some(true))
+    WireValues.appendBool(fields, "absent_bool", None)
+    assertEquals(
+      fields.result(),
+      Vector("present_str" -> JsonValue.Str("ok"), "present_bool" -> JsonValue.Bool(true)),
     )

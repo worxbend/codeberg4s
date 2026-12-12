@@ -10,7 +10,7 @@ package com.worxbend.codeberg4s.miscellaneous
   *
   * '''The wire keys are camelCase, not snake_case.''' `openRegistrations`, `localPosts`, `activeHalfyear` — this is the
   * one model in the library whose spellings are not Forgejo's own, because the schema is not Forgejo's own. Rule 4 of
-  * [[com.worxbend.codeberg4s.codec.WireConventions]] still holds: each of those names is written exactly once, in the
+  * `com.worxbend.codeberg4s.codec.WireConventions` still holds: each of those names is written exactly once, in the
   * DTO's reader.
   *
   * '''Derived from `spec/swagger.v1.json`'s `NodeInfo` definition, not from a captured response.'''
@@ -68,7 +68,7 @@ final case class NodeInfoSoftware private[codeberg4s] (
   *
   * Both directions are empty on a stock Forgejo; the fields exist because the NodeInfo schema declares them, and an
   * absent array is an empty one here rather than a `None`, per rule 2 of
-  * [[com.worxbend.codeberg4s.codec.WireConventions]].
+  * `com.worxbend.codeberg4s.codec.WireConventions`.
   *
   * @param inbound
   *   services the instance can receive content from

@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.client
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.WireModel
-import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
+import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ListEnvelope, ResponseBody}
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 /** Joins the two halves of reading a response: parse the wire DTO, then project it into the domain.
@@ -40,6 +40,12 @@ private[codeberg4s] object WireDecode:
   def model[D <: WireModel[A], A](wire: Decode[D]): Decode[A] =
     single(wire)(_.toDomain)
 
+  /** A decoder that reads one wire document as `D` and converts it with a total projection. */
+  def pure[D, A](wire: Decode[D])(convert: D => A): Decode[A] =
+    new Decode[A]:
+      override def apply(body: ResponseBody): Either[DecodeFailure, A] = wire(body).map(convert)
+      override def sensitive: Boolean                                  = wire.sensitive
+
   /** A decoder for a response whose whole body is a JSON array, converted element by element.
     *
     * This is [[single]] with the one detail every list endpoint would otherwise repeat filled in: the array is the
@@ -70,6 +76,21 @@ private[codeberg4s] object WireDecode:
   ): Decode[Vector[A]] =
     val entriesPath = JsonPath.Root.field(entriesKey)
     single(wire)(envelope => WireModel.all(entriesPath, entries(envelope)))
+
+  /** A decoder for a paged-envelope object carrying a list of DTOs under `entriesKey` and an optional body total.
+    *
+    * Unwraps the envelope's entries through [[WireModel.all]] rooted at `JsonPath.Root.field(entriesKey)`, and converts
+    * the body total via [[ListEnvelope.countOf]].
+    */
+  def listEnvelope[E, D <: WireModel[A], A](wire: Decode[E], entriesKey: String)(
+      entries: E => Vector[D],
+      totalCount: E => Option[Long],
+  ): Decode[ListEnvelope[A]] =
+    val entriesPath = JsonPath.Root.field(entriesKey)
+    single(wire): envelope =>
+      WireModel
+        .all(entriesPath, entries(envelope))
+        .map(items => ListEnvelope(items, ListEnvelope.countOf(totalCount(envelope))))
 
   /** A decoder for the `{"ok", "data"}` envelope Forgejo's search endpoints return, converted element by element.
     *

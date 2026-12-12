@@ -65,9 +65,13 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.attempt
         .createRelease(Handle, Name, CreateRelease.of(Version))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map:
+          case Left(CodebergError.Api(ctx, status, _, _)) =>
+            assertEquals(status, 503)
+            assertEquals(ctx.operation, RepositoryPublishingApi.CreateReleaseOperation)
+            assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+          case other                                      =>
+            fail(s"a 503 on create must not be retried into a success, got $other")
 
   test("repos.releases.latest reads the endpoint that excludes drafts and prereleases"):
     val backend = RecordingBackend(responding(200, RepositoryPublishingApiSuite.ReleaseBody))
@@ -129,9 +133,13 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.attempt
         .deleteRelease(Handle, Name, Id)
-        .map: outcome =>
-          assert(outcome.isLeft, s"the delete must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
+        .map:
+          case Left(CodebergError.Api(ctx, status, _, _)) =>
+            assertEquals(status, 503)
+            assertEquals(ctx.operation, RepositoryPublishingApi.DeleteReleaseOperation)
+            assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
+          case other                                      =>
+            fail(s"the delete must not be retried into a success, got $other")
 
   test("repos.releases.deleteByTag addresses the release by its tag, the slash percent-encoded"):
     val backend = RecordingBackend(responding(204, ""))
@@ -199,9 +207,13 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.assets.attempt
         .uploadAsset(Handle, Name, Id, upload)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on upload must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the upload was retried")
+        .map:
+          case Left(CodebergError.Api(ctx, status, _, _)) =>
+            assertEquals(status, 503)
+            assertEquals(ctx.operation, ReleaseAssetApi.UploadAssetOperation)
+            assertEquals(backend.allInteractions.size, 1, "the upload was retried")
+          case other                                      =>
+            fail(s"a 503 on upload must not be retried into a success, got $other")
 
   test("repos.releases.assets.get addresses the attachment under its release"):
     val backend = RecordingBackend(responding(200, RepositoryPublishingApiSuite.AssetBody))
@@ -259,10 +271,14 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
     onApi(backend): api =>
       api.attempt
         .deleteTag(Handle, Name, Slashed)
-        .map: outcome =>
-          assert(outcome.isLeft, s"the delete must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
-          assertEquals(methodOf(backend), "DELETE")
+        .map:
+          case Left(CodebergError.Api(ctx, status, _, _)) =>
+            assertEquals(status, 503)
+            assertEquals(ctx.operation, RepositoryPublishingApi.DeleteTagOperation)
+            assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
+            assertEquals(methodOf(backend), "DELETE")
+          case other                                      =>
+            fail(s"the delete must not be retried into a success, got $other")
 
   // --- topics ---------------------------------------------------------------
 
@@ -331,7 +347,11 @@ final class RepositoryPublishingApiSuite extends FunSuite with ClientSuiteHarnes
 
   test("a 202 is a success — forking is accepted now and finished later"):
     onApi(responding(202, RepositoryPublishingApiSuite.RepositoryBody)): api =>
-      api.attempt.fork(Handle, Name, CreateFork.Empty).map(outcome => assert(outcome.isRight, s"got $outcome"))
+      api.attempt.fork(Handle, Name, CreateFork.Empty).map:
+        case Right(repository) =>
+          assertEquals(repository.slug.value, "forgejo/forgejo")
+          assertEquals(repository.owner.login.value, "forgejo")
+        case Left(error)       => fail(s"expected a forked repository, got $error")
 
   test("repos.generate names the template in the path and the new repository in the body"):
     val backend = RecordingBackend(responding(201, RepositoryPublishingApiSuite.RepositoryBody))

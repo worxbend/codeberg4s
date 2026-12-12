@@ -61,7 +61,6 @@ import scala.concurrent.Future
   * fixture exists for any of them. Where a shape is asserted in a test, the payload was written by hand to match the
   * spec's definition — it is not evidence that Forgejo sends exactly this.
   */
-
 final class RepositoryContentApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -69,8 +68,8 @@ final class RepositoryContentApi private[codeberg4s] (pipeline: ApiPipeline[Futu
 
   /** Lists the entries of the repository's root directory — `GET /repos/{owner}/{repo}/contents`.
     *
-    * The root-only sibling of `RepositoryApi.contents`, which takes a path. '''Not paged''': the endpoint declares no
-    * `page` or `limit` and answers the whole directory.
+    * The root-only sibling of [[com.worxbend.codeberg4s.repositories.RepositoryApi.getContents]], which takes a path.
+    * '''Not paged''': the endpoint declares no `page` or `limit` and answers the whole directory.
     *
     * '''A file listed here carries no content.''' `docs/HAZARDS.md` §3 measured it: a directory listing sends
     * `content: null` for its files, and only a request for a file's own path carries the bytes. See

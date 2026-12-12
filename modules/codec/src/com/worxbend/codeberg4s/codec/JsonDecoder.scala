@@ -135,11 +135,7 @@ object JsonDecoder:
       using element: JsonDecoder[A]
   ): Either[DecodeFailure, Vector[A]] =
     if element.needsPath then ArrayElements.convert(at, values)((raw, path) => element.decodeAt(raw, path))
-    else
-      ArrayElements.convert(values): (raw, position) =>
-        element.decode(raw) match
-          case right @ Right(_) => right
-          case Left(failure)    => Left(failure.copy(path = at.index(position).rebase(failure.path)))
+    else ArrayElements.convert(at, values)((raw, _)                         => element.decode(raw))
 
   /** A decoder that hands the parsed document over untouched, for the few payloads whose shape is not fixed. */
   given identity: JsonDecoder[JsonValue] = (value: JsonValue) => Right(value)

@@ -45,20 +45,23 @@ final case class GitTreeDto(
     * instance omitted is still a usable list of entries.
     */
   def toDomain: Either[DecodeFailure, Vector[GitTreeEntry]] =
-    WireModel.all(JsonPath.Root.field("tree"), entries)
+    WireModel.all(JsonPath.Root.field(GitTreeDto.EntriesKey), entries)
 
 object GitTreeDto:
 
+  /** The wire key the tree entries sit under. */
+  val EntriesKey: String = "tree"
+
   /** Reads a `GitTreeResponse` object. */
   given JsonDecoder[GitTreeDto] =
-    JsonDecoder.objectWithMembers(fromFields, "tree")
+    JsonDecoder.objectWithMembers(fromFields, EntriesKey)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): GitTreeDto =
     GitTreeDto(
       sha        = fields.text("sha"),
       url        = fields.text("url"),
-      entries    = fields.mapObjects("tree")(GitEntryDto.fromFields),
+      entries    = fields.mapObjects(EntriesKey)(GitEntryDto.fromFields),
       page       = fields.number("page"),
       totalCount = fields.number("total_count"),
       truncated  = fields.boolean("truncated"),

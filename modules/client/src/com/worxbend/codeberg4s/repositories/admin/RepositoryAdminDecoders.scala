@@ -84,19 +84,19 @@ private[codeberg4s] object RepositoryAdminDecoders:
 
   /** The subscription object, which only a watcher ever receives — a non-watcher gets a `404`. */
   val watchStatus: Decode[WatchStatus] =
-    WireDecode.single(Json.decoder[WatchInfoDto])(dto => Right(dto.toDomain))
+    WireDecode.pure(Json.decoder[WatchInfoDto])(_.toDomain)
 
   /** The fork-sync description both `sync_fork` reads answer. */
   val forkSyncInfo: Decode[ForkSyncInfo] =
-    WireDecode.single(Json.decoder[SyncForkInfoDto])(dto => Right(dto.toDomain))
+    WireDecode.pure(Json.decoder[SyncForkInfoDto])(_.toDomain)
 
   /** The two-flag object the pin-allowance read answers. */
   val issuePinsAllowed: Decode[IssuePinsAllowed] =
-    WireDecode.single(Json.decoder[IssuePinsAllowedDto])(dto => Right(dto.toDomain))
+    WireDecode.pure(Json.decoder[IssuePinsAllowedDto])(_.toDomain)
 
   /** The bare `{"language": bytes}` object the language statistics answer; see its DTO for why it is special. */
   val languages: Decode[LanguageBreakdown] =
-    WireDecode.single(Json.decoder[LanguageStatisticsDto])(dto => Right(dto.toDomain))
+    WireDecode.pure(Json.decoder[LanguageStatisticsDto])(_.toDomain)
 
   /** The `{"topics": [...]}` envelope the topic search returns, unwrapped to the topics it carries. */
   val topics: Decode[Vector[TopicSummary]] =

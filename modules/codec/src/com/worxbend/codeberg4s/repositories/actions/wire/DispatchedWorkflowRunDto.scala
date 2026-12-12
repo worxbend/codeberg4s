@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields}
+import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.actions.DispatchedWorkflowRun
 
@@ -42,11 +43,15 @@ final case class DispatchedWorkflowRunDto(
 
 object DispatchedWorkflowRunDto:
 
+  /** Validates only consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, "jobs")
+
   /** Reads a `DispatchWorkflowRun` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
   given JsonDecoder[DispatchedWorkflowRunDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): DispatchedWorkflowRunDto =

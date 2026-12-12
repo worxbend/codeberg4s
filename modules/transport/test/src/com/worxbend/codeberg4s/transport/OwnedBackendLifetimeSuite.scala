@@ -6,9 +6,11 @@ import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod, TransportCause}
 
 import sttp.capabilities.Effect
+import sttp.client4.basicRequest
 import sttp.client4.testing.BackendStub
 import sttp.client4.wrappers.DelegateBackend
 import sttp.client4.{Backend, GenericRequest, Response}
+import sttp.model.Uri
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import munit.FunSuite
@@ -26,7 +28,15 @@ import java.time.Duration
 import java.util.Optional
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.locks.LockSupport
-import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, CountDownLatch, Executor, Executors, TimeUnit}
+import java.util.concurrent.{
+  CompletableFuture,
+  ConcurrentLinkedQueue,
+  CountDownLatch,
+  Executor,
+  Executors,
+  RejectedExecutionException,
+  TimeUnit
+}
 import javax.net.ssl.{SSLContext, SSLParameters}
 
 /** Exercise the production default wrapper and its actual private body-I/O lane. Reflection only reads the owned
@@ -216,6 +226,64 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
   test("owned close still closes delegate and completes released when client.shutdown throws fatal error"):
     val primary            = LinkageError("shutdown fatal")
     val (delegate, closes) = spyCloseDelegate(throw IllegalStateException("secondary delegate failure"))
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val thrown             =
+      try Right(backend.close())
+      catch case error: Throwable => Left(error)
+
+    assertEquals(closes.get(), 1)
+    thrown match
+      case Left(error) =>
+        assert(error.eq(primary), s"expected primary fatal error, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other       => fail(s"expected fatal error to propagate, got $other")
+
+    val secondClose = backend.close()
+    assert(secondClose.isCompleted, "released was left incomplete after fatal shutdown failure")
+    assert(Await.ready(secondClose, 3.seconds).value.exists(_.isFailure))
+
+  test("send after close rejects immediately without calling the delegate"):
+    val sends    = AtomicInteger(0)
+    val delegate = BackendStub.asynchronousFuture(using ExecutionContext.parasitic)
+    val spy      = new DelegateBackend[Future, Any](delegate) with Backend[Future]:
+      override def send[T](call: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        sends.incrementAndGet().discard
+        delegate.send(call)
+    val backend  = SttpHttpPort.owning(spy, FailingShutdownHttpClient(() => ()))
+
+    Await.result(backend.close(), 3.seconds)
+    val outcome = Await.ready(backend.send(basicRequest.get(Uri.unsafeApply("https", "codeberg.org"))), 3.seconds).value
+    assertEquals(sends.get(), 0)
+    outcome match
+      case Some(Failure(error: RejectedExecutionException)) =>
+        assertEquals(error.getMessage, "HTTP backend is closed")
+      case other => fail(s"expected RejectedExecutionException after close, got $other")
+
+  test("owned close restores interrupt and preserves primary fatal when delegate.close throws InterruptedException"):
+    val primary            = LinkageError("shutdown fatal")
+    val (delegate, closes) = spyCloseDelegate(throw InterruptedException("secondary delegate interrupt"))
+    val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
+    val thrown             =
+      try Right(backend.close())
+      catch case error: Throwable => Left(error)
+    val interruptedAfter   = Thread.interrupted()
+
+    assert(interruptedAfter, "secondary InterruptedException did not restore thread interrupt status")
+    assertEquals(closes.get(), 1)
+    thrown match
+      case Left(error) =>
+        assert(error.eq(primary), s"expected primary fatal error, got $error")
+        assertEquals(primary.getSuppressed.toList, Nil)
+      case other       => fail(s"expected fatal error to propagate, got $other")
+
+    val secondClose = backend.close()
+    assert(secondClose.isCompleted, "released was left incomplete after fatal shutdown failure")
+    assert(Await.ready(secondClose, 3.seconds).value.exists(_.isFailure))
+
+  test("owned close swallows secondary fatal Throwable from delegate.close without masking primary fatal"):
+    val primary            = LinkageError("shutdown fatal")
+    val secondary          = ExceptionInInitializerError("secondary delegate fatal")
+    val (delegate, closes) = spyCloseDelegate(throw secondary)
     val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
     val thrown             =
       try Right(backend.close())

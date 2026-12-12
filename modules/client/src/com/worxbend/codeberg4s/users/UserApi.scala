@@ -8,6 +8,7 @@ import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEl
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.Repository
 import com.worxbend.codeberg4s.users.account.{
+  AccountRequests,
   UserAccountApi,
   UserActionApi,
   UserApplicationApi,
@@ -276,26 +277,32 @@ object UserApi:
     def keys(username: Username, params: PageParams): Future[Either[CodebergError, Page[PublicKey]]] =
       exec.attempt(rail.keys(username, params))
 
+  private val UsersSegment: String = "users"
+  private val KeysSegment: String  = "keys"
+
   private def currentRequest: CodebergRequest =
-    read(CurrentOperation, List("user"), Nil)
+    read(CurrentOperation, AccountRequests.path(), Nil)
 
   private def getRequest(username: Username): CodebergRequest =
-    read(GetOperation, List("users", username.value), Nil)
+    read(GetOperation, userPath(username), Nil)
 
   private def searchRequest(query: UserSearchQuery, params: PageParams): CodebergRequest =
-    read(SearchOperation, List("users", "search"), UserQueries.search(query, params))
+    read(SearchOperation, List(UsersSegment, "search"), UserQueries.search(query, params))
 
   private def repositoriesRequest(username: Username, params: PageParams): CodebergRequest =
-    read(RepositoriesOperation, List("users", username.value, "repos"), PagingQuery.window(params))
+    read(RepositoriesOperation, userPath(username) :+ "repos", PagingQuery.window(params))
 
   private def followersRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowersOperation, List("users", username.value, "followers"), PagingQuery.window(params))
+    read(FollowersOperation, userPath(username) :+ "followers", PagingQuery.window(params))
 
   private def followingRequest(username: Username, params: PageParams): CodebergRequest =
-    read(FollowingOperation, List("users", username.value, "following"), PagingQuery.window(params))
+    read(FollowingOperation, userPath(username) :+ "following", PagingQuery.window(params))
 
   private def currentKeysRequest(params: PageParams): CodebergRequest =
-    read(CurrentKeysOperation, List("user", "keys"), PagingQuery.window(params))
+    read(CurrentKeysOperation, AccountRequests.path(KeysSegment), PagingQuery.window(params))
 
   private def keysRequest(username: Username, params: PageParams): CodebergRequest =
-    read(KeysOperation, List("users", username.value, "keys"), PagingQuery.window(params))
+    read(KeysOperation, userPath(username) :+ KeysSegment, PagingQuery.window(params))
+
+  private def userPath(username: Username): List[String] =
+    List(UsersSegment, username.value)

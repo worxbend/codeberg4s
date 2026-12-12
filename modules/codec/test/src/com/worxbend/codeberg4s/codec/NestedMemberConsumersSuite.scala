@@ -2,10 +2,28 @@ package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.IssueDto
-import com.worxbend.codeberg4s.quota.wire.{QuotaGroupDto, QuotaInfoDto}
-import com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto
+import com.worxbend.codeberg4s.quota.wire.{QuotaGroupDto, QuotaInfoDto, QuotaRuleDto}
+import com.worxbend.codeberg4s.repositories.access.wire.{
+  BranchProtectionDto,
+  BranchProtectionWire,
+  TagProtectionDto,
+  TagProtectionWire
+}
+import com.worxbend.codeberg4s.repositories.actions.wire.{
+  ActionRunJobDto,
+  ActionRunnerDto,
+  DispatchedWorkflowRunDto,
+  WorkflowRunsEnvelopeDto
+}
 import com.worxbend.codeberg4s.repositories.gitdata.wire.{CombinedStatusDto, NoteDto}
-import com.worxbend.codeberg4s.repositories.hooks.wire.{IssueConfigDto, IssueTemplateDto, WikiCommitListDto}
+import com.worxbend.codeberg4s.repositories.hooks.wire.{
+  IssueConfigDto,
+  IssueFormFieldDto,
+  IssueTemplateDto,
+  WebhookDto,
+  WikiCommitListDto
+}
+import com.worxbend.codeberg4s.repositories.wire.{BranchDto, PayloadCommitDto}
 import com.worxbend.codeberg4s.users.social.wire.{AccessTokenDto, GpgKeyDto}
 import com.worxbend.codeberg4s.users.wire.UserDto
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
@@ -74,3 +92,96 @@ final class NestedMemberConsumersSuite extends FunSuite:
 
   test("recursive whole wrong-kind GPG containers retain optional-container leniency"):
     assert(Json.decode[GpgKeyDto]("""{"emails":7,"subkeys":[{"emails":{},"subkeys":"unknown"}]}""").isRight)
+
+  Vector(
+    BranchProtectionWire.PushWhitelistUsernames,
+    BranchProtectionWire.PushWhitelistTeams,
+    BranchProtectionWire.MergeWhitelistUsernames,
+    BranchProtectionWire.MergeWhitelistTeams,
+    BranchProtectionWire.StatusCheckContexts,
+    BranchProtectionWire.ApprovalsWhitelistUsernames,
+    BranchProtectionWire.ApprovalsWhitelistTeams,
+  ).foreach: field =>
+    test(s"branch protection $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[BranchProtectionDto](field)
+
+  test("branch protection listings retain outer index on malformed string element"):
+    assertEquals(
+      path[Vector[BranchProtectionDto]]("""[{},{"status_check_contexts":["ci",null]}]"""),
+      Some("$[1].status_check_contexts[1]"),
+    )
+
+  Vector(
+    TagProtectionWire.WhitelistUsernames,
+    TagProtectionWire.WhitelistTeams,
+  ).foreach: field =>
+    test(s"tag protection $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[TagProtectionDto](field)
+
+  test("tag protection listings retain outer index on malformed string element"):
+    assertEquals(
+      path[Vector[TagProtectionDto]]("""[{},{"whitelist_teams":["ops",7]}]"""),
+      Some("$[1].whitelist_teams[1]"),
+    )
+
+  test("webhook events reject malformed string elements and retain container leniency"):
+    stringArrayContract[WebhookDto]("events")
+    assertEquals(path[Vector[WebhookDto]]("""[{},{"events":["push",null]}]"""), Some("$[1].events[1]"))
+
+  test("issue form field visible rejects malformed string elements and retains container leniency"):
+    stringArrayContract[IssueFormFieldDto]("visible")
+
+  test("issue template validates labels and nested form field visible arrays while keeping container leniency"):
+    stringArrayContract[IssueTemplateDto]("labels")
+    assertEquals(
+      path[IssueTemplateDto]("""{"body":[{},{"visible":["issue",7]}]}"""),
+      Some("$.body[1].visible[1]"),
+    )
+    assert(Json.decode[IssueTemplateDto]("""{"labels":{},"body":[{"visible":"wrong"}]}""").isRight)
+
+  test("quota rule subjects and nested quota group/info paths validate string elements cleanly"):
+    stringArrayContract[QuotaRuleDto]("subjects")
+    assertEquals(path[QuotaGroupDto]("""{"rules":[{},{"subjects":["a",null]}]}"""), Some("$.rules[1].subjects[1]"))
+    assertEquals(
+      path[QuotaInfoDto]("""{"groups":[{},{"rules":[{},{"subjects":["a",7]}]}]}"""),
+      Some("$.groups[1].rules[1].subjects[1]"),
+    )
+    assert(Json.decode[QuotaInfoDto]("""{"groups":[{"rules":[{"subjects":{}}]}]}""").isRight)
+
+  Vector("added", "removed", "modified").foreach: field =>
+    test(s"payload commit $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[PayloadCommitDto](field)
+
+  test("branch validates status_check_contexts and nested commit arrays while keeping container leniency"):
+    stringArrayContract[BranchDto]("status_check_contexts")
+    assertEquals(path[BranchDto]("""{"commit":{"added":["a",7]}}"""), Some("$.commit.added[1]"))
+    assertEquals(
+      path[Vector[BranchDto]]("""[{},{"commit":{"modified":["a",null]}}]"""),
+      Some("$[1].commit.modified[1]"),
+    )
+    assert(Json.decode[BranchDto]("""{"commit":"wrong","status_check_contexts":7}""").isRight)
+    assert(Json.decode[BranchDto]("""{"commit":{"added":{},"removed":7,"modified":"wrong"}}""").isRight)
+
+  test("action runner labels reject malformed string elements and retain container leniency"):
+    stringArrayContract[ActionRunnerDto]("labels")
+    assertEquals(path[Vector[ActionRunnerDto]]("""[{},{"labels":["linux",null]}]"""), Some("$[1].labels[1]"))
+
+  Vector("needs", "runs_on").foreach: field =>
+    test(s"action run job $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[ActionRunJobDto](field)
+
+  test("action run job listings retain outer index on malformed string element"):
+    assertEquals(
+      path[Vector[ActionRunJobDto]]("""[{},{"runs_on":["ubuntu",7]}]"""),
+      Some("$[1].runs_on[1]"),
+    )
+
+  test("dispatched workflow run jobs reject malformed string elements and retain container leniency"):
+    stringArrayContract[DispatchedWorkflowRunDto]("jobs")
+
+  private def stringArrayContract[A: JsonDecoder](field: String): Unit =
+    Vector("null", "7", "[]", "{}").foreach: bad =>
+      assertEquals(path[A](s"""{"$field":["ok",$bad]}"""), Some(s"$$.$field[1]"))
+    Vector("[]", "null", "\"wrong-kind\"", "{}", "7").foreach: container =>
+      assert(Json.decode[A](s"""{"$field":$container}""").isRight)
+    assert(Json.decode[A]("{}").isRight)

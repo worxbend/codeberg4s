@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.repositories.hooks
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, WireModel}
+import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.{Decode, ListEnvelope}
 import com.worxbend.codeberg4s.repositories.hooks.wire.{
   GitHookDto,
@@ -30,13 +30,9 @@ import com.worxbend.codeberg4s.repositories.hooks.wire.{
   */
 private[hooks] object RepositoryHookDecoders:
 
-  /** Where the elements of a `{"commits", "count"}` envelope sit, so a bad element reports `$.commits[2].sha`. */
-  private val RevisionsPath: JsonPath =
-    JsonPath.Root.field(WikiCommitListDto.EntriesKey)
-
   /** One Git hook object. */
   val gitHook: Decode[GitHook] =
-    WireDecode.single(Json.decoder[GitHookDto])(_.toDomain)
+    WireDecode.model(Json.decoder[GitHookDto])
 
   /** A bare array of Git hook objects. */
   val gitHooks: Decode[Vector[GitHook]] =
@@ -48,7 +44,7 @@ private[hooks] object RepositoryHookDecoders:
 
   /** One wiki page, content included. */
   val wikiPage: Decode[WikiPage] =
-    WireDecode.single(Json.decoder[WikiPageDto])(_.toDomain)
+    WireDecode.model(Json.decoder[WikiPageDto])
 
   /** A bare array of wiki page listing entries — metadata only, no content. */
   val wikiPages: Decode[Vector[WikiPageMeta]] =
@@ -58,18 +54,15 @@ private[hooks] object RepositoryHookDecoders:
     * them, which stands in for `X-Total-Count` when the instance omits that header.
     */
   val wikiRevisions: Decode[ListEnvelope[WikiCommit]] =
-    WireDecode.single(Json.decoder[WikiCommitListDto]): envelope =>
-      WireModel
-        .all(RepositoryHookDecoders.RevisionsPath, envelope.entries)
-        .map(revisions => ListEnvelope(revisions, ListEnvelope.countOf(envelope.count)))
+    WireDecode.listEnvelope(Json.decoder[WikiCommitListDto], WikiCommitListDto.EntriesKey)(_.entries, _.count)
 
   /** The repository's issue configuration. */
   val issueConfig: Decode[IssueConfig] =
-    WireDecode.single(Json.decoder[IssueConfigDto])(_.toDomain)
+    WireDecode.model(Json.decoder[IssueConfigDto])
 
   /** The verdict on the repository's issue configuration. */
   val issueConfigValidation: Decode[IssueConfigValidation] =
-    WireDecode.single(Json.decoder[IssueConfigValidationDto])(_.toDomain)
+    WireDecode.model(Json.decoder[IssueConfigValidationDto])
 
   /** A bare array of issue template objects. */
   val issueTemplates: Decode[Vector[IssueTemplate]] =

@@ -5,10 +5,18 @@ import com.worxbend.codeberg4s.issues.{
   CommentQuery,
   IssueQuery,
   IssueSearchQuery,
+  LabelName,
   StateFilter,
   TrackedTimeQuery,
   UploadAttachment
 }
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
+import scala.collection.mutable.Builder
+
+import java.lang.StringBuilder as JStringBuilder
+import java.time.Instant
 
 /** The query strings this group's listing endpoints send.
   *
@@ -26,28 +34,28 @@ import com.worxbend.codeberg4s.issues.{
   */
 private[codeberg4s] object IssueQueries:
 
+  private type QueryBuilder = Builder[(String, String), List[(String, String)]]
+
   /** The filters of `GET /repos/{owner}/{repo}/issues`, in the order the spec declares them.
     *
-    * `labels` and `milestones` are comma-joined by [[commaJoined]], and `since` and `before` are rendered by
-    * [[com.worxbend.codeberg4s.codec.TimeWindowQuery]].
+    * `labels` and `milestones` are comma-joined by [[appendCommaJoined]], and `since` and `before` are rendered using
+    * [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] keys.
     *
     * `type` and `sort` take the same wire vocabularies as the cross-repository [[search]] — the spec declares the same
     * enums for both operations — so the same domain enums render them.
     */
   def issues(query: IssueQuery): List[(String, String)] =
-    List(
-      query.state.map(filter      => StateKey -> filter.wireValue),
-      commaJoined(LabelsKey, query.labels.map(_.value)),
-      query.text.map(keywords     => QueryKey -> keywords),
-      query.kind.map(which        => TypeKey -> which.wireValue),
-      commaJoined(MilestonesKey, query.milestones.map(_.value)),
-      TimeWindowQuery.since(query.since),
-      TimeWindowQuery.before(query.before),
-      query.createdBy.map(login   => "created_by" -> login),
-      query.assignedBy.map(login  => "assigned_by" -> login),
-      query.mentionedBy.map(login => "mentioned_by" -> login),
-      query.sort.map(order        => SortKey -> order.wireValue),
-    ).flatten
+    val builder     = List.newBuilder[(String, String)]
+    commonFilters(builder, query.state, query.labels)
+    query.text.foreach(keywords     => builder.addOne(QueryKey -> keywords).discard)
+    query.kind.foreach(which        => builder.addOne(TypeKey -> which.wireValue).discard)
+    appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
+    appendTimeWindow(builder, query.since, query.before)
+    query.createdBy.foreach(login   => builder.addOne("created_by" -> login).discard)
+    query.assignedBy.foreach(login  => builder.addOne("assigned_by" -> login).discard)
+    query.mentionedBy.foreach(login => builder.addOne("mentioned_by" -> login).discard)
+    query.sort.foreach(order        => builder.addOne(SortKey -> order.wireValue).discard)
+    builder.result()
 
   /** The `state` filter of `GET /repos/{owner}/{repo}/milestones`.
     *
@@ -68,42 +76,38 @@ private[codeberg4s] object IssueQueries:
     * `labels` and `milestones` are comma-joined, and `since` and `before` rendered, exactly as in [[issues]].
     */
   def search(query: IssueSearchQuery): List[(String, String)] =
-    List(
-      query.state.map(filter      => StateKey -> filter.wireValue),
-      commaJoined(LabelsKey, query.labels.map(_.value)),
-      commaJoined(MilestonesKey, query.milestones.map(_.value)),
-      query.text.map(keywords     => QueryKey -> keywords),
-      query.priorityRepoId.map(id => "priority_repo_id" -> id.toString),
-      query.kind.map(which        => TypeKey -> which.wireValue),
-      TimeWindowQuery.since(query.since),
-      TimeWindowQuery.before(query.before),
-      Option.when(query.assigned)("assigned"                -> "true"),
-      Option.when(query.created)("created"                  -> "true"),
-      Option.when(query.mentioned)("mentioned"              -> "true"),
-      Option.when(query.reviewRequested)("review_requested" -> "true"),
-      Option.when(query.reviewed)("reviewed"                -> "true"),
-      query.owner.map(handle => "owner" -> handle.value),
-      query.team.map(name    => "team" -> name),
-      query.sort.map(order   => SortKey -> order.wireValue),
-    ).flatten
+    val builder     = List.newBuilder[(String, String)]
+    commonFilters(builder, query.state, query.labels)
+    appendCommaJoined(builder, MilestonesKey, query.milestones)(_.value)
+    query.text.foreach(keywords     => builder.addOne(QueryKey -> keywords).discard)
+    query.priorityRepoId.foreach(id => builder.addOne("priority_repo_id" -> id.toString).discard)
+    query.kind.foreach(which        => builder.addOne(TypeKey -> which.wireValue).discard)
+    appendTimeWindow(builder, query.since, query.before)
+    if query.assigned then builder.addOne("assigned" -> TrueFlag).discard
+    if query.created then builder.addOne("created" -> TrueFlag).discard
+    if query.mentioned then builder.addOne("mentioned" -> TrueFlag).discard
+    if query.reviewRequested then builder.addOne("review_requested" -> TrueFlag).discard
+    if query.reviewed then builder.addOne("reviewed" -> TrueFlag).discard
+    query.owner.foreach(handle      => builder.addOne("owner" -> handle.value).discard)
+    query.team.foreach(name         => builder.addOne("team" -> name).discard)
+    query.sort.foreach(order        => builder.addOne(SortKey -> order.wireValue).discard)
+    builder.result()
 
   /** The `since` and `before` window of the repository comment listing and of the issue timeline.
     *
-    * Both operations declare exactly these two; [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] renders them.
+    * Both operations declare exactly these two; [[com.worxbend.codeberg4s.codec.TimeWindowQuery]] keys name them.
     */
   def comments(query: CommentQuery): List[(String, String)] =
-    List(
-      TimeWindowQuery.since(query.since),
-      TimeWindowQuery.before(query.before),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    appendTimeWindow(builder, query.since, query.before)
+    builder.result()
 
   /** The filters of `GET /repos/{owner}/{repo}/issues/{index}/times`, in the order the spec declares them. */
   def trackedTimes(query: TrackedTimeQuery): List[(String, String)] =
-    List(
-      query.userName.map(login => "user" -> login),
-      TimeWindowQuery.since(query.since),
-      TimeWindowQuery.before(query.before),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    query.userName.foreach(login => builder.addOne("user" -> login).discard)
+    appendTimeWindow(builder, query.since, query.before)
+    builder.result()
 
   /** The optional `name` and `updated_at` of an attachment upload.
     *
@@ -112,10 +116,10 @@ private[codeberg4s] object IssueQueries:
     * the recorded name to differ from the file name; see [[com.worxbend.codeberg4s.issues.UploadAttachment]].
     */
   def attachmentUpload(upload: UploadAttachment): List[(String, String)] =
-    List(
-      upload.storedName.map(stored => "name" -> stored),
-      upload.updatedAt.map(moment  => "updated_at" -> Timestamps.render(moment)),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    upload.storedName.foreach(stored => builder.addOne("name" -> stored).discard)
+    upload.updatedAt.foreach(moment  => builder.addOne("updated_at" -> Timestamps.render(moment)).discard)
+    builder.result()
 
   /** The wire key of the issue or milestone state filter. */
   private val StateKey: String = "state"
@@ -135,11 +139,46 @@ private[codeberg4s] object IssueQueries:
   /** The wire key of the comma-joined milestone filter. */
   private val MilestonesKey: String = "milestones"
 
-  /** `values` joined with commas under `key`, or nothing when there are none.
+  /** The wire value emitted for enabled boolean search flags. */
+  private val TrueFlag: String = "true"
+
+  /** Appends the leading `state` and `labels` filters shared by [[issues]] and [[search]]. */
+  private def commonFilters(
+      builder: QueryBuilder,
+      state: Option[StateFilter],
+      labels: Vector[LabelName],
+  ): Unit =
+    state.foreach(filter => builder.addOne(StateKey -> filter.wireValue).discard)
+    appendCommaJoined(builder, LabelsKey, labels)(_.value)
+
+  private def appendTimeWindow(
+      builder: QueryBuilder,
+      since: Option[Instant],
+      before: Option[Instant],
+  ): Unit =
+    since.foreach(moment  => builder.addOne(TimeWindowQuery.SinceKey -> Timestamps.render(moment)).discard)
+    before.foreach(moment => builder.addOne(TimeWindowQuery.BeforeKey -> Timestamps.render(moment)).discard)
+
+  /** Appends `values` joined with commas under `key`, or nothing when there are none.
     *
     * A comma is Forgejo's list encoding and has no escape; that is why the callers pass the values of
     * [[com.worxbend.codeberg4s.issues.LabelName]] and [[com.worxbend.codeberg4s.issues.MilestoneTitle]], which reject a
     * comma at construction.
     */
-  private def commaJoined(key: String, values: Vector[String]): Option[(String, String)] =
-    Option.when(values.nonEmpty)(key -> values.mkString(","))
+  private def appendCommaJoined[A](
+      builder: QueryBuilder,
+      key: String,
+      values: Vector[A],
+  )(extract: A => String): Unit =
+    values.size match
+      case 0 => ()
+      case 1 => builder.addOne(key -> extract(values(0))).discard
+      case _ =>
+        val joined                          = JStringBuilder()
+        joined.append(extract(values(0))).discard
+        @tailrec def loop(index: Int): Unit =
+          if index < values.size then
+            joined.append(',').append(extract(values(index))).discard
+            loop(index + 1)
+        loop(1)
+        builder.addOne(key -> joined.toString).discard

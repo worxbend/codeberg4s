@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
 import com.worxbend.codeberg4s.repositories.{ContentPath, RepositorySearchQuery}
+import com.worxbend.codeberg4s.syntax.discard
 
 /** The query strings this group's endpoints send.
   *
@@ -21,6 +22,8 @@ import com.worxbend.codeberg4s.repositories.{ContentPath, RepositorySearchQuery}
   */
 private[codeberg4s] object RepositoryQueries:
 
+  private val TrueFlag: String = "true"
+
   /** The parameters of `GET /repos/search`, in the order the spec declares them, then the paging window.
     *
     * '''The three switches emit only a `true`.''' `topic`, `includeDesc` and `exclusive` behave without them exactly as
@@ -33,23 +36,26 @@ private[codeberg4s] object RepositoryQueries:
     * [[com.worxbend.codeberg4s.repositories.RepositorySearchQuery.includePrivate]].
     */
   def search(query: RepositorySearchQuery, params: PageParams): List[(String, String)] =
-    List(
-      query.text.map(keywords => "q" -> keywords),
-      Option.when(query.topicOnly)("topic"                -> "true"),
-      Option.when(query.includeDescription)("includeDesc" -> "true"),
-      query.ownerId.map(id              => "uid" -> id.toString),
-      query.priorityOwnerId.map(id      => "priority_owner_id" -> id.toString),
-      query.teamId.map(id               => "team_id" -> id.toString),
-      query.starredById.map(id          => "starredBy" -> id.toString),
-      query.includePrivate.map(included => "private" -> included.toString),
-      query.onlyPrivate.map(only        => "is_private" -> only.toString),
-      query.onlyTemplate.map(only       => "template" -> only.toString),
-      query.onlyArchived.map(only       => "archived" -> only.toString),
-      query.mode.map(kind               => "mode" -> kind.wireValue),
-      Option.when(query.exclusive)("exclusive" -> "true"),
-      query.sort.map(attribute  => "sort" -> attribute.wireValue),
-      query.order.map(direction => "order" -> direction.wireValue),
-    ).flatten ++ PagingQuery.window(params)
+    val queryParams              = List.newBuilder[(String, String)]
+    query.text match
+      case Some(keywords) => queryParams.addOne("q" -> keywords).discard
+      case None           => ()
+    if query.topicOnly then queryParams.addOne("topic" -> TrueFlag).discard
+    if query.includeDescription then queryParams.addOne("includeDesc" -> TrueFlag).discard
+    query.ownerId.foreach(id              => queryParams.addOne("uid" -> id.toString).discard)
+    query.priorityOwnerId.foreach(id      => queryParams.addOne("priority_owner_id" -> id.toString).discard)
+    query.teamId.foreach(id               => queryParams.addOne("team_id" -> id.toString).discard)
+    query.starredById.foreach(id          => queryParams.addOne("starredBy" -> id.toString).discard)
+    query.includePrivate.foreach(included => queryParams.addOne("private" -> included.toString).discard)
+    query.onlyPrivate.foreach(only        => queryParams.addOne("is_private" -> only.toString).discard)
+    query.onlyTemplate.foreach(only       => queryParams.addOne("template" -> only.toString).discard)
+    query.onlyArchived.foreach(only       => queryParams.addOne("archived" -> only.toString).discard)
+    query.mode.foreach(kind               => queryParams.addOne("mode" -> kind.wireValue).discard)
+    if query.exclusive then queryParams.addOne("exclusive" -> TrueFlag).discard
+    query.sort.foreach(attribute          => queryParams.addOne("sort" -> attribute.wireValue).discard)
+    query.order.foreach(direction         => queryParams.addOne("order" -> direction.wireValue).discard)
+    queryParams.addAll(PagingQuery.window(params)).discard
+    queryParams.result()
 
   /** The `sha`, `path` and `not` filters of `GET /repos/{owner}/{repo}/commits`, in the order the spec declares them.
     *
@@ -64,8 +70,8 @@ private[codeberg4s] object RepositoryQueries:
     * which takes `PageParams` and appends it itself).
     */
   def commits(sha: Option[RefName], path: Option[ContentPath], not: Option[RefName]): List[(String, String)] =
-    List(
-      sha.map(ref     => "sha" -> ref.value),
-      path.map(target => "path" -> target.value),
-      not.map(ref     => "not" -> ref.value),
-    ).flatten
+    val builder     = List.newBuilder[(String, String)]
+    sha.foreach(ref     => builder.addOne("sha" -> ref.value).discard)
+    path.foreach(target => builder.addOne("path" -> target.value).discard)
+    not.foreach(ref     => builder.addOne("not" -> ref.value).discard)
+    builder.result()

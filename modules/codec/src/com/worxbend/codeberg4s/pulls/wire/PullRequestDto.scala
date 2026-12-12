@@ -97,8 +97,8 @@ final case class PullRequestDto(
       identifier <- Wire.required(at, "id", id)
       index      <- Wire.validated(at, "number", number)(PullRequestNumber.from)
       headline   <- Wire.required(at, "title", title)
-      author     <- Wire.nested(at, "user", user)(_.toDomainAt(_))
-      merger     <- Wire.nested(at, "merged_by", mergedBy)(_.toDomainAt(_))
+      author     <- Wire.nestedModel(at, "user", user)
+      merger     <- Wire.nestedModel(at, "merged_by", mergedBy)
       mergeSha   <- Wire.optional(at, "merge_commit_sha", mergeCommitSha)(CommitSha.from)
       ancestor   <- Wire.optional(at, "merge_base", mergeBase)(CommitSha.from)
       lifecycle  <- Wire.validated(at, "state", state)(value =>
@@ -111,12 +111,12 @@ final case class PullRequestDto(
                         closedAt    = Timestamps.parseOptional(closedAt),
                       )
                     )
-      assigned   <- WireModel.all(at.field("assignees"), assignees)
-      reviewers  <- WireModel.all(at.field("requested_reviewers"), requestedReviewers)
-      attached   <- WireModel.all(at.field("labels"), labels)
-      target     <- Wire.nested(at, "milestone", milestone)(_.toDomainAt(_))
-      into       <- Wire.nested(at, "base", base)(_.toDomainAt(_))
-      from       <- Wire.nested(at, "head", head)(_.toDomainAt(_))
+      assigned   <- WireModel.allField(at, "assignees", assignees)
+      reviewers  <- WireModel.allField(at, "requested_reviewers", requestedReviewers)
+      attached   <- WireModel.allField(at, "labels", labels)
+      target     <- Wire.nestedModel(at, "milestone", milestone)
+      into       <- Wire.nestedModel(at, "base", base)
+      from       <- Wire.nestedModel(at, "head", head)
     yield PullRequest(
       id                   = identifier,
       number               = index,

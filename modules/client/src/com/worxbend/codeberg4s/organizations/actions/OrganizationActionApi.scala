@@ -46,7 +46,7 @@ import scala.concurrent.Future
   * defect.
   *
   * The decoder table is reused too: the shapes these routes answer are decoded by
-  * [[com.worxbend.codeberg4s.repositories.actions.ActionDecoders]], the object all three Actions surfaces share.
+  * `com.worxbend.codeberg4s.repositories.actions.ActionDecoders`, the object all three Actions surfaces share.
   *
   * ==What is here that is not on the repository surface, and the reverse==
   *
@@ -231,11 +231,11 @@ final class OrganizationActionApi private[codeberg4s] (pipeline: ApiPipeline[Fut
 
   /** Deletes an organisation secret — `DELETE /orgs/{org}/actions/secrets/{secretname}`.
     *
-    * '''Never retried, and this is where this group parts company with the repository one.''' A secret is addressed by
-    * a name, and a name is reusable: if the first attempt succeeded and its response was lost, a retry issued a moment
-    * later deletes whatever `secretname` points at '''then''' — which, in an organisation whose repositories and
-    * automation all share these secrets, may be a credential another actor recreated in between. Losing that race
-    * destroys something this caller never asked to touch, and no response tells them it happened.
+    * '''Never retried''', sharing `ActionRetries.deleteByName` with the repository and user groups. A secret is
+    * addressed by a name, and a name is reusable: if the first attempt succeeded and its response was lost, a retry
+    * issued a moment later deletes whatever `secretname` points at '''then''' — which, in an organisation whose
+    * repositories and automation all share these secrets, may be a credential another actor recreated in between.
+    * Losing that race destroys something this caller never asked to touch, and no response tells them it happened.
     *
     * The cost of `Never` is far smaller: a transport failure leaves the caller unsure whether the secret is gone, and
     * [[secrets]] answers that in one call.

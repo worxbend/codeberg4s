@@ -78,7 +78,6 @@ import scala.concurrent.Future
   * reusable name, which is why [[OrganizationApi.delete]] and [[OrganizationApi.rename]] stay
   * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]].
   */
-
 final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -130,7 +129,7 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
     * no payload either way. So this is one of two operations in this class that read a `404` as an answer rather than
     * as a failure — it becomes `false` on the success channel, and every other status keeps travelling on the error
     * channel exactly as it would elsewhere, without reaching telemetry as an error.
-    * [[com.worxbend.codeberg4s.client.StatusProbe]] holds the shared `404`.
+    * `com.worxbend.codeberg4s.client.StatusProbe` holds the shared `404`.
     *
     * '''The `404` is genuinely ambiguous, and the ambiguity is Forgejo's.''' The same status answers "not a member",
     * "no such organisation" and "no such account". A caller who needs to tell them apart reads [[OrganizationApi.get]],

@@ -1,12 +1,11 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
+import com.worxbend.codeberg4s.CodebergError
+import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.issues.wire.{CreateLabelOptionDto, EditLabelOptionDto}
-import com.worxbend.codeberg4s.issues.{CreateLabel, EditLabel, Label, LabelId}
+import com.worxbend.codeberg4s.issues.{CreateLabel, EditLabel, Label, LabelId, LabelScopeRequests}
 import com.worxbend.codeberg4s.organizations.wire.OrganizationQueries
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
 
@@ -190,9 +189,6 @@ object OrganizationLabelApi:
   /** The stable operation id of [[OrganizationLabelApi.delete]]. */
   val DeleteOperation: String = "orgs.labels.delete"
 
-  /** The path segment the organisation label collection sits under. */
-  private val LabelsSegment: String = "labels"
-
   /** The typed rail of [[OrganizationLabelApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a
     * value.
     *
@@ -229,29 +225,16 @@ object OrganizationLabelApi:
     read(ListOperation, labelsPath(org), OrganizationQueries.labels(query, params))
 
   private def getRequest(org: OrgName, id: LabelId): CodebergRequest =
-    read(GetOperation, labelPath(org, id), Nil)
+    LabelScopeRequests.get(GetOperation, labelsPath(org), id)
 
   private def createRequest(org: OrgName, command: CreateLabel): CodebergRequest =
-    write(
-      CreateOperation,
-      HttpMethod.Post,
-      labelsPath(org),
-      CreateLabelOptionDto.render(command),
-    )
+    LabelScopeRequests.create(CreateOperation, labelsPath(org), command)
 
   private def editRequest(org: OrgName, id: LabelId, command: EditLabel): CodebergRequest =
-    write(
-      EditOperation,
-      HttpMethod.Patch,
-      labelPath(org, id),
-      EditLabelOptionDto.render(command),
-    )
+    LabelScopeRequests.edit(EditOperation, labelsPath(org), id, command)
 
   private def deleteRequest(org: OrgName, id: LabelId): CodebergRequest =
-    remove(DeleteOperation, labelPath(org, id))
+    LabelScopeRequests.delete(DeleteOperation, labelsPath(org), id)
 
   private def labelsPath(org: OrgName): List[String] =
-    OrganizationRequests.organizationPath(org) :+ LabelsSegment
-
-  private def labelPath(org: OrgName, id: LabelId): List[String] =
-    labelsPath(org) :+ id.value.toString
+    OrganizationRequests.organizationPath(org) :+ LabelScopeRequests.LabelsSegment

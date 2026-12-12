@@ -688,10 +688,82 @@ final class ApiPipelineSuite extends FunSuite:
       case Left(CodebergError.Api(ctx, _, _, _)) => assertEquals(ctx.durationMs, 7L)
       case other                                 => fail(s"expected an Api failure, got $other")
 
+  test("callEnvelopePage reports a body that does not decode as DecodingFailed with call context"):
+    given Decode[ListEnvelope[Int]] = _ => Left(DecodeFailure(JsonPath.Root.field("data"), "expected array"))
+    val http                        = FakeHttpPort.always(
+      responseOf(200, """{"data":"bad"}""", "x-request-id" -> List("req-env-1"))
+    )
+
+    val result = pipelineOf(http, SteppingTimer(5L), silent, stubErrorBody)
+      .callEnvelopePage[Int](listing, PageParams.First)
+
+    result match
+      case Left(CodebergError.DecodingFailed(ctx, snippet, path, _)) =>
+        assertEquals(ctx.requestId, Some("req-env-1"))
+        assertEquals(ctx.durationMs, 5L)
+        assertEquals(snippet, """{"data":"bad"}""")
+        assertEquals(path, JsonPath.Root.field("data"))
+      case other                                                     =>
+        fail(s"expected a decoding failure, got $other")
+
+  test("Telemetry.noOp bypasses attempt and observation hops on both success and failure"):
+    given Decode[String] = body => Right(body.text)
+
+    def runWithCountingExec(telemetry: Telemetry[Exec.Result], http: HttpPort[Exec.Result])
+        : (Exec.Result[String], Long, Long, Long) =
+      val attempts = AtomicLong(0L)
+      val maps     = AtomicLong(0L)
+      val flatMaps = AtomicLong(0L)
+      val counting = new Exec[Exec.Result]:
+        override def pure[A](value: A): Exec.Result[A]                        = Exec.eitherExec.pure(value)
+        override def raise[A](error: CodebergError): Exec.Result[A]           = Exec.eitherExec.raise(error)
+        override def suspend[A](thunk: () => Exec.Result[A]): Exec.Result[A]  = Exec.eitherExec.suspend(thunk)
+        override def map[A, B](fa: Exec.Result[A])(f: A => B): Exec.Result[B] =
+          maps.incrementAndGet().discard
+          Exec.eitherExec.map(fa)(f)
+        override def flatMap[A, B](fa: Exec.Result[A])(f: A => Exec.Result[B]): Exec.Result[B] =
+          flatMaps.incrementAndGet().discard
+          Exec.eitherExec.flatMap(fa)(f)
+        override def attempt[A](fa: Exec.Result[A]): Exec.Result[Either[CodebergError, A]]     =
+          attempts.incrementAndGet().discard
+          Exec.eitherExec.attempt(fa)
+
+      val pipeline = ApiPipeline[Exec.Result](http, config, FakeTimer(0L), telemetry, stubErrorBody)(using counting)(
+        using JitterSource.Deterministic
+      )
+      val result   = pipeline.call[String](listing, RetryEligibility.Never)
+      (result, attempts.get(), maps.get(), flatMaps.get())
+
+    val okHttp                  = FakeHttpPort.always(responseOf(200, "ok"))
+    val (okNoOp, a1, m1, fm1)   = runWithCountingExec(silent, okHttp)
+    val (okActive, a2, m2, fm2) = runWithCountingExec(RecordingTelemetry(failing = false), okHttp)
+    assertEquals(okNoOp, Right("ok"))
+    assertEquals(okActive, Right("ok"))
+    assertEquals(a1, 0L)
+    assertEquals(m1, 0L)
+    assert(fm1 < fm2, s"expected fewer flatMaps for noOp ($fm1) than active telemetry ($fm2)")
+    assert(a2 > 0L && m2 > 0L, "active telemetry should use attempt and map hops")
+
+    val errHttp                  = FakeHttpPort.always(responseOf(404, forgejoErrorBody))
+    val (errNoOp, a3, m3, fm3)   = runWithCountingExec(silent, errHttp)
+    val (errActive, a4, m4, fm4) = runWithCountingExec(RecordingTelemetry(failing = false), errHttp)
+    assert(errNoOp.isLeft && errActive.isLeft)
+    assertEquals(a3, 0L)
+    assertEquals(m3, 0L)
+    assert(fm3 < fm4, s"expected fewer flatMaps for noOp failure ($fm3) than active telemetry ($fm4)")
+    assert(a4 > 0L && m4 > 0L, "active telemetry should observe attempt, response, and errors")
+
   test("snippetOf keeps an excerpt for ordinary responses and redacts sensitive ones"):
     val body = ResponseBody.utf8("x" * (CodebergError.MaxSnippetLength + 10))
     assertEquals(ApiPipeline.snippetOf(body, false), "x" * CodebergError.MaxSnippetLength)
     assertEquals(ApiPipeline.snippetOf(body, true), ApiPipeline.redactedSnippet(body.size))
+
+  test("elapsedMillis clamps negative deltas to 0 and signed Long wraparound to Long.MaxValue"):
+    assertEquals(ApiPipeline.elapsedMillis(100L, 100L), 0L)
+    assertEquals(ApiPipeline.elapsedMillis(100L, 99L), 0L)
+    assertEquals(ApiPipeline.elapsedMillis(100L, 125L), 25L)
+    assertEquals(ApiPipeline.elapsedMillis(-10L, Long.MaxValue), Long.MaxValue)
+    assertEquals(ApiPipeline.elapsedMillis(Long.MinValue, 0L), Long.MaxValue)
 
 /** A [[Timer]] whose clock advances by a fixed step on every reading.
   *

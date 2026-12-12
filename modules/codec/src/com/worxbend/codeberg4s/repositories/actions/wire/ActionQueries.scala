@@ -8,6 +8,12 @@ import com.worxbend.codeberg4s.repositories.actions.{
   RunnerLabel,
   RunnerVisibility
 }
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
+import scala.collection.mutable.Builder
+
+import java.lang.StringBuilder as JStringBuilder
 
 /** The query strings this group's endpoints send.
   *
@@ -30,24 +36,30 @@ import com.worxbend.codeberg4s.repositories.actions.{
   */
 private[codeberg4s] object ActionQueries:
 
+  private val StatusKey: String = "status"
+
   /** The filters of the run listing, in the order the spec declares them. */
   def runs(query: ActionRunQuery): List[(String, String)] =
-    query.events.toList.map(event => "event" -> event) ++
-      query.statuses.toList.map(status => "status" -> status.wireValue) ++
-      List(
-        query.runNumber.map(number    => "run_number" -> number.toString),
-        query.headSha.map(sha         => "head_sha" -> sha.value),
-        query.ref.map(reference       => "ref" -> reference),
-        query.workflowId.map(workflow => "workflow_id" -> workflow.value),
-      ).flatten
+    val builder    = List.newBuilder[(String, String)]
+    appendRepeated(builder, "event", query.events)(identity)
+    appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
+    query.runNumber.foreach(number    => builder.addOne("run_number" -> number.toString).discard)
+    query.headSha.foreach(sha         => builder.addOne("head_sha" -> sha.value).discard)
+    query.ref.foreach(reference       => builder.addOne("ref" -> reference).discard)
+    query.workflowId.foreach(workflow => builder.addOne("workflow_id" -> workflow.value).discard)
+    builder.result()
 
   /** The filter of the task listing. */
   def tasks(query: ActionTaskQuery): List[(String, String)] =
-    query.statuses.toList.map(status => "status" -> status.wireValue)
+    val builder = List.newBuilder[(String, String)]
+    appendRepeated(builder, StatusKey, query.statuses)(_.wireValue)
+    builder.result()
 
   /** The filter both artifact listings take. */
   def artifacts(query: ArtifactQuery): List[(String, String)] =
-    query.name.toList.map(name => "name" -> name)
+    query.name match
+      case Some(name) => List("name" -> name)
+      case None       => Nil
 
   /** The `visible` parameter of the runner listing. Always emitted; see the object note. */
   def runners(visibility: RunnerVisibility): List[(String, String)] =
@@ -58,7 +70,18 @@ private[codeberg4s] object ActionQueries:
     * Empty when the caller named no labels, which asks for every job rather than for none.
     */
   def runnerJobs(labels: Vector[RunnerLabel]): List[(String, String)] =
-    if labels.isEmpty then Nil else List("labels" -> labels.map(_.value).mkString(","))
+    labels.size match
+      case 0 => Nil
+      case 1 => List("labels" -> labels(0).value)
+      case _ =>
+        val joined                          = JStringBuilder()
+        joined.append(labels(0).value).discard
+        @tailrec def loop(index: Int): Unit =
+          if index < labels.size then
+            joined.append(',').append(labels(index).value).discard
+            loop(index + 1)
+        loop(1)
+        List("labels" -> joined.toString)
 
   /** The `attempt` parameter of the job-logs endpoint.
     *
@@ -66,4 +89,17 @@ private[codeberg4s] object ActionQueries:
     * [[com.worxbend.codeberg4s.repositories.actions.JobAttempt]] for why that is not spelled `attempt=0`.
     */
   def jobLogs(attempt: Option[JobAttempt]): List[(String, String)] =
-    attempt.toList.map(value => "attempt" -> value.value.toString)
+    attempt match
+      case Some(value) => List("attempt" -> value.value.toString)
+      case None        => Nil
+
+  private def appendRepeated[A](
+      builder: Builder[(String, String), List[(String, String)]],
+      key: String,
+      values: Vector[A],
+  )(render: A => String): Unit =
+    @tailrec def loop(index: Int): Unit =
+      if index < values.size then
+        builder.addOne(key -> render(values(index))).discard
+        loop(index + 1)
+    loop(0)

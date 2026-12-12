@@ -100,7 +100,7 @@ header in that case, which this library does not support. Use a token.
 "you may not see this" is the usual behaviour and is indistinguishable from
 genuine absence. Configure a token and try again before concluding anything.
 (This library's error model does not need to know which it was: both arrive as
-`Api(ctx, 404, body)`.)
+`Api(ctx, 404, body, retryAfter)`.)
 
 **The base URI is missing `/api/v1`.** `https://forge.example` as a base URI
 produces requests to `https://forge.example/repos/owner/name`, which is a web

@@ -141,8 +141,17 @@ final class IssueDtoSuite extends FunSuite with GoldenFixtures:
       case Right(value)  => fail(s"expected a failure, converted $value")
 
   test("a garbage body is a DecodeFailure, not an escaping codec exception"):
-    assert(Json.decode[IssueDto]("not json at all").isLeft)
-    assert(Json.decode[Vector[IssueDto]]("""{"id":1}""").isLeft)
+    Json.decode[IssueDto]("not json at all") match
+      case Left(failure) =>
+        assertEquals(failure.path.render, "$")
+        assert(failure.message.trim.nonEmpty && failure.message.length <= Json.MaxReasonLength + 3, failure.message)
+      case Right(value)  => fail(s"expected a failure, decoded $value")
+
+    Json.decode[Vector[IssueDto]]("""{"id":1}""") match
+      case Left(failure) =>
+        assertEquals(failure.path.render, "$")
+        assert(failure.message.trim.nonEmpty && failure.message.length <= Json.MaxReasonLength + 3, failure.message)
+      case Right(value)  => fail(s"expected a failure, decoded $value")
 
   private def single: Issue =
     convert(golden("issue/single.json")) match

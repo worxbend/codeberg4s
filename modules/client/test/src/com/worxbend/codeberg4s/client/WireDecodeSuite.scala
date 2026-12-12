@@ -2,7 +2,7 @@ package com.worxbend.codeberg4s.client
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.WireModel
-import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
+import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ListEnvelope, ResponseBody}
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
 import munit.FunSuite
@@ -32,6 +32,12 @@ final class WireDecodeSuite extends FunSuite:
     assertEquals(okDecoder(ResponseBody.utf8("{}")), Right("ok"))
     assertEquals(failDecoder(ResponseBody.utf8("{}")), Left(DecodeFailure(JsonPath.Root.field("id"), "missing id")))
 
+  test("pure preserves sensitive flag and maps total conversion"):
+    val decoder = WireDecode.pure(sensitiveDecode(Right(Item("ok"))))(_.value.length)
+
+    assert(decoder.sensitive)
+    assertEquals(decoder(ResponseBody.utf8("{}")), Right(2))
+
   test("vector and searchResults preserve sensitive flag"):
     val vecDecoder = WireDecode.vector(sensitiveDecode(Right(Vector(Item("a")))))
     val searchDecoder = WireDecode.searchResults(sensitiveDecode(Right(SearchEnvelopeDto(Some(true), Vector(Item("b"))))))
@@ -53,6 +59,29 @@ final class WireDecodeSuite extends FunSuite:
     assert(decoder.sensitive)
     assertEquals(
       decoder(ResponseBody.utf8("{}")),
+      Left(DecodeFailure(JsonPath.Root.field("entries").index(0).field("id"), "missing id")),
+    )
+
+  test("listEnvelope preserves sensitive flag, extracts bounded totalCount, and roots failures at entriesKey"):
+    final case class PagedEntries[A](items: Vector[A], total: Option[Long])
+    val okDecoder       = WireDecode.listEnvelope(
+      sensitiveDecode(Right(PagedEntries(Vector(Item("a")), Some(42L)))),
+      "entries",
+    )(_.items, _.total)
+    val overflowDecoder = WireDecode.listEnvelope(
+      sensitiveDecode(Right(PagedEntries(Vector(Item("a")), Some(Long.MaxValue)))),
+      "entries",
+    )(_.items, _.total)
+    val failDecoder     = WireDecode.listEnvelope(
+      sensitiveDecode(Right(PagedEntries(Vector(FailingItem()), Some(1L)))),
+      "entries",
+    )(_.items, _.total)
+
+    assert(okDecoder.sensitive)
+    assertEquals(okDecoder(ResponseBody.utf8("{}")), Right(ListEnvelope(Vector("a"), Some(42))))
+    assertEquals(overflowDecoder(ResponseBody.utf8("{}")), Right(ListEnvelope(Vector("a"), None)))
+    assertEquals(
+      failDecoder(ResponseBody.utf8("{}")),
       Left(DecodeFailure(JsonPath.Root.field("entries").index(0).field("id"), "missing id")),
     )
 

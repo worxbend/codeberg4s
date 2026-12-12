@@ -76,9 +76,11 @@ final class ActionQueriesSuite extends FunSuite with ValidatedFixtures:
     assertEquals(ActionQueries.runners(RunnerVisibility.AllVisible), List("visible" -> "true"))
 
   test("job-search labels are comma-joined, because the spec declares one string"):
-    val labels = Vector(orFail(RunnerLabel.from("ubuntu-latest")), orFail(RunnerLabel.from("docker")))
+    val ubuntu = orFail(RunnerLabel.from("ubuntu-latest"))
+    val docker = orFail(RunnerLabel.from("docker"))
 
-    assertEquals(ActionQueries.runnerJobs(labels), List("labels" -> "ubuntu-latest,docker"))
+    assertEquals(ActionQueries.runnerJobs(Vector(ubuntu)), List("labels" -> "ubuntu-latest"))
+    assertEquals(ActionQueries.runnerJobs(Vector(ubuntu, docker)), List("labels" -> "ubuntu-latest,docker"))
 
   test("no labels means no filter, which asks for every job"):
     assertEquals(ActionQueries.runnerJobs(Vector.empty), Nil)

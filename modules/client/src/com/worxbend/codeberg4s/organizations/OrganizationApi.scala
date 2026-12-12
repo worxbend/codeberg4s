@@ -27,7 +27,7 @@ import java.time.LocalDate
   * ==What is here, and what is on a neighbour==
   *
   * This class holds the organisation resource itself — reading it, creating it, editing it, renaming it, deleting it —
-  * plus its repositories, its teams and its activity feed. Five sub-resources are large enough to have classes of their
+  * plus its repositories, its teams and its activity feed. Six sub-resources are large enough to have classes of their
   * own, reached from here:
   *
   *   - [[hooks]] — the organisation's webhooks.
@@ -36,6 +36,7 @@ import java.time.LocalDate
   *   - [[teamAdmin]] — creating, changing and staffing teams. Named `teamAdmin` rather than `teams` only because
   *     [[teams]] is already the listing method on this class; there is no second concept behind the name.
   *   - [[quota]] — storage limits and what is using them.
+  *   - [[actions]] — the organisation's Actions runners, secrets and variables.
   *
   * ==Most of this group needs a token, whatever the specification says==
   *
@@ -499,7 +500,7 @@ object OrganizationApi:
   /** The typed rail of [[OrganizationApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a value.
     *
     * Obtained as `client.organizations.attempt`. Each method is the convenience-rail method with its failure channel
-    * materialised, so an operation exists on exactly one of the rails only if it is missing from both. The four
+    * materialised, so an operation exists on exactly one of the rails only if it is missing from both. The six
     * sub-resources have typed rails of their own — `client.organizations.hooks.attempt` and the rest.
     */
   final class Attempt private[codeberg4s] (rail: OrganizationApi)(using exec: Exec[Future]):

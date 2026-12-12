@@ -1,0 +1,191 @@
+package com.worxbend.codeberg4s.codec
+
+import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.core.DecodeFailure
+import com.worxbend.codeberg4s.issues.wire.*
+import com.worxbend.codeberg4s.pulls.wire.*
+import com.worxbend.codeberg4s.quota.wire.*
+import com.worxbend.codeberg4s.repositories.access.wire.*
+import com.worxbend.codeberg4s.repositories.actions.wire.*
+import com.worxbend.codeberg4s.repositories.admin.wire.*
+import com.worxbend.codeberg4s.repositories.gitdata.wire.*
+import com.worxbend.codeberg4s.repositories.hooks.wire.*
+import com.worxbend.codeberg4s.repositories.wire.*
+
+import org.scalacheck.Gen
+import org.scalacheck.Prop
+import org.scalacheck.Prop.forAll
+
+/** Totality properties for `repositories`, `issues`, `pulls`, and `quota` wire DTOs.
+  *
+  * Every response DTO in these groups must convert arbitrary malformed bodies, truncated payloads, and objects with
+  * unexpected field kinds into either a domain value or a bounded [[DecodeFailure]] rooted at `$`, never throwing an
+  * exception.
+  */
+final class WireDtoTotalityProps extends PropertyBase:
+
+  private val fieldKey: Gen[String] = Gen.oneOf(
+    "id",
+    "number",
+    "name",
+    "title",
+    "state",
+    "login",
+    "full_name",
+    "owner",
+    "user",
+    "body",
+    "sha",
+    "ref",
+    "path",
+    "url",
+    "html_url",
+    "type",
+    "labels",
+    "assignees",
+    "assets",
+    "files",
+    "entries",
+    "tree",
+    "groups",
+    "rules",
+    "subjects",
+    "workflow_runs",
+    "jobs",
+    "commit",
+    "commits",
+    "created_at",
+    "updated_at",
+    "closed_at",
+    "is_locked",
+    "private",
+    "active",
+  )
+
+  private val hostileObject: Gen[String] =
+    Gen
+      .choose(0, 6)
+      .flatMap(count => Gen.listOfN(count, fieldKey.flatMap(k => PropertyBase.value.map(v => (k, v)))))
+      .map(entries => Json.render(JsonValue.Obj.from(entries.distinctBy((k, _) => k))))
+
+  private val mixedBody: Gen[String] =
+    Gen.frequency(2 -> PropertyBase.body, 2 -> hostileObject)
+
+  private def isUsableFailure(failure: DecodeFailure): Prop =
+    Prop.propBoolean(failure.message.trim.nonEmpty).label("a failure must carry a non-empty message") &&
+    Prop
+      .propBoolean(failure.message.length <= Json.MaxReasonLength + 3)
+      .label(s"failure message exceeded bound (${failure.message.length} chars): ${failure.message}") &&
+    Prop
+      .propBoolean(failure.path.render.startsWith("$"))
+      .label(s"failure path must start with '$$', got '${failure.path.render}'")
+
+  private def checkModel[D <: WireModel[Any] : JsonDecoder](raw: String, label: String): Prop =
+    Json.decode[D](raw).flatMap(_.toDomain) match
+      case Right(_)      => Prop.passed
+      case Left(failure) => isUsableFailure(failure).label(s"$label on '$raw'")
+
+  private def checkWith[D: JsonDecoder](raw: String, label: String)(convert: D => Either[DecodeFailure, ?]): Prop =
+    Json.decode[D](raw).flatMap(convert) match
+      case Right(_)      => Prop.passed
+      case Left(failure) => isUsableFailure(failure).label(s"$label on '$raw'")
+
+  private def checkTotal[D: JsonDecoder](raw: String, label: String)(project: D => Any): Prop =
+    Json.decode[D](raw) match
+      case Right(dto)    =>
+        val _ = project(dto)
+        Prop.passed
+      case Left(failure) => isUsableFailure(failure).label(s"$label on '$raw'")
+
+  property("issue DTOs are total over arbitrary and field-hostile JSON bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[IssueDto](raw, "IssueDto") &&
+      checkModel[CommentDto](raw, "CommentDto") &&
+      checkModel[LabelDto](raw, "LabelDto") &&
+      checkModel[MilestoneDto](raw, "MilestoneDto") &&
+      checkModel[AttachmentDto](raw, "AttachmentDto") &&
+      checkModel[ReactionDto](raw, "ReactionDto") &&
+      checkModel[TrackedTimeDto](raw, "TrackedTimeDto") &&
+      checkModel[TimelineCommentDto](raw, "TimelineCommentDto") &&
+      checkWith[IssueSubscriptionDto](raw, "IssueSubscriptionDto")(_.toDomain) &&
+      checkWith[IssueDeadlineDto](raw, "IssueDeadlineDto")(_.toDomain)
+    }
+
+  property("pull request DTOs are total over arbitrary and field-hostile JSON bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[PullRequestDto](raw, "PullRequestDto") &&
+      checkModel[ReviewDto](raw, "ReviewDto") &&
+      checkModel[ReviewCommentDto](raw, "ReviewCommentDto") &&
+      checkModel[ChangedFileDto](raw, "ChangedFileDto") &&
+      checkModel[PullRequestBranchDto](raw, "PullRequestBranchDto")
+    }
+
+  property("quota DTOs are total over arbitrary and field-hostile JSON bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkWith[QuotaInfoDto](raw, "QuotaInfoDto")(_.toDomain) &&
+      checkTotal[QuotaGroupDto](raw, "QuotaGroupDto")(_.toDomain) &&
+      checkTotal[QuotaRuleDto](raw, "QuotaRuleDto")(_.toDomain) &&
+      checkModel[QuotaUsedArtifactDto](raw, "QuotaUsedArtifactDto") &&
+      checkModel[QuotaUsedAttachmentDto](raw, "QuotaUsedAttachmentDto") &&
+      checkModel[QuotaUsedPackageDto](raw, "QuotaUsedPackageDto")
+    }
+
+  property("repository core, release, content, and access DTOs are total over arbitrary bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[RepositoryDto](raw, "RepositoryDto") &&
+      checkModel[BranchDto](raw, "BranchDto") &&
+      checkModel[CommitDto](raw, "CommitDto") &&
+      checkModel[RepoCommitDto](raw, "RepoCommitDto") &&
+      checkModel[ReleaseDto](raw, "ReleaseDto") &&
+      checkModel[ReleaseAssetDto](raw, "ReleaseAssetDto") &&
+      checkModel[TagDto](raw, "TagDto") &&
+      checkWith[RepositoryContentDto](raw, "RepositoryContentDto")(_.toDomain) &&
+      checkModel[ContentEntryDto](raw, "ContentEntryDto") &&
+      checkModel[BranchProtectionDto](raw, "BranchProtectionDto") &&
+      checkModel[TagProtectionDto](raw, "TagProtectionDto") &&
+      checkModel[DeployKeyDto](raw, "DeployKeyDto") &&
+      checkModel[CollaboratorAccessDto](raw, "CollaboratorAccessDto")
+    }
+
+  property("repository actions, hooks, admin, and gitdata DTOs are total over arbitrary bodies".tag(Property)):
+    forAll(mixedBody) { raw =>
+      checkModel[ActionRunDto](raw, "ActionRunDto") &&
+      checkModel[ActionRunnerDto](raw, "ActionRunnerDto") &&
+      checkModel[ActionRunJobDto](raw, "ActionRunJobDto") &&
+      checkModel[ActionArtifactDto](raw, "ActionArtifactDto") &&
+      checkModel[ActionSecretDto](raw, "ActionSecretDto") &&
+      checkModel[ActionVariableDto](raw, "ActionVariableDto") &&
+      checkModel[ActionTaskDto](raw, "ActionTaskDto") &&
+      checkModel[RegisteredRunnerDto](raw, "RegisteredRunnerDto") &&
+      checkWith[DispatchedWorkflowRunDto](raw, "DispatchedWorkflowRunDto")(_.toDomain) &&
+      checkTotal[ActionRepoRefDto](raw, "ActionRepoRefDto")(_.toSlug) &&
+      checkModel[WebhookDto](raw, "WebhookDto") &&
+      checkModel[IssueTemplateDto](raw, "IssueTemplateDto") &&
+      checkModel[IssueConfigDto](raw, "IssueConfigDto") &&
+      checkModel[GitHookDto](raw, "GitHookDto") &&
+      checkModel[PushMirrorDto](raw, "PushMirrorDto") &&
+      checkModel[ActivityDto](raw, "ActivityDto") &&
+      checkModel[TopicSummaryDto](raw, "TopicSummaryDto") &&
+      checkModel[FilesResponseDto](raw, "FilesResponseDto") &&
+      checkWith[GitTreeDto](raw, "GitTreeDto")(_.toDomain) &&
+      checkModel[CompareDto](raw, "CompareDto") &&
+      checkModel[CombinedStatusDto](raw, "CombinedStatusDto") &&
+      checkModel[FileResponseDto](raw, "FileResponseDto") &&
+      checkWith[WorkflowRunsEnvelopeDto[ActionRunDto]](raw, "WorkflowRunsEnvelopeDto")(env =>
+        WireModel.all(JsonPath.Root.field(WorkflowRunsEnvelopeDto.EntriesKey), env.entries)
+      ) &&
+      checkWith[TopicSearchEnvelopeDto](raw, "TopicSearchEnvelopeDto")(env =>
+        WireModel.all(JsonPath.Root.field(TopicSearchEnvelopeDto.EntriesKey), env.entries)
+      )
+    }
+
+  property("WireModel.all over vector DTO arrays always yields domain items or bounded failure".tag(Property)):
+    forAll(PropertyBase.body) { raw =>
+      checkWith[Vector[IssueDto]](raw, "Vector[IssueDto]")(dtos => WireModel.all(JsonPath.Root, dtos)) &&
+      checkWith[Vector[ReviewDto]](raw, "Vector[ReviewDto]")(dtos => WireModel.all(JsonPath.Root, dtos)) &&
+      checkWith[Vector[ChangedFileDto]](raw, "Vector[ChangedFileDto]")(dtos => WireModel.all(JsonPath.Root, dtos)) &&
+      checkWith[Vector[QuotaUsedArtifactDto]](raw, "Vector[QuotaUsedArtifactDto]")(dtos =>
+        WireModel.all(JsonPath.Root, dtos)
+      ) &&
+      checkWith[Vector[RepositoryDto]](raw, "Vector[RepositoryDto]")(dtos => WireModel.all(JsonPath.Root, dtos))
+    }

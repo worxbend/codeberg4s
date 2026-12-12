@@ -53,7 +53,6 @@ import scala.concurrent.Future
   * anonymous harvest could reach carried `comments_count: 0` — so the model is derived from `spec/swagger.v1.json` and
   * says so on its own type. Should a capture ever contradict it, the capture wins.
   */
-
 final class ReviewCommentApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */

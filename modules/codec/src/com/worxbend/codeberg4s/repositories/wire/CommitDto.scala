@@ -56,11 +56,11 @@ final case class CommitDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, Commit] =
     for
       identifier    <- Wire.validated(at, "sha", sha)(CommitSha.from)
-      details       <- Wire.nested(at, "commit", commit)(_.toDomainAt(_))
-      authorUser    <- Wire.nested(at, "author", author)(_.toDomainAt(_))
-      committerUser <- Wire.nested(at, "committer", committer)(_.toDomainAt(_))
-      parentRefs    <- WireModel.all(at.field("parents"), parents)
-      changed       <- WireModel.all(at.field("files"), files)
+      details       <- Wire.nestedModel(at, "commit", commit)
+      authorUser    <- Wire.nestedModel(at, "author", author)
+      committerUser <- Wire.nestedModel(at, "committer", committer)
+      parentRefs    <- WireModel.allField(at, "parents", parents)
+      changed       <- WireModel.allField(at, "files", files)
     yield Commit(
       sha       = identifier,
       url       = url,

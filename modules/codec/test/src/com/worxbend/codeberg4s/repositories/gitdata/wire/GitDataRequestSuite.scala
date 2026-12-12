@@ -123,6 +123,7 @@ final class GitDataRequestSuite extends FunSuite with ValidatedFixtures:
     val first  = orFail(CommitSha.from("1111111111111111111111111111111111111111"))
     val second = orFail(CommitSha.from("2222222222222222222222222222222222222222"))
 
+    assertEquals(GitDataQueries.blobs(Vector(first)), List("shas" -> first.value))
     assertEquals(GitDataQueries.blobs(Vector(first, second)), List("shas" -> s"${first.value},${second.value}"))
     assertEquals(GitDataQueries.blobs(Vector.empty), List("shas" -> ""))
 

@@ -55,4 +55,4 @@ object WikiPageName:
       *
       * A slashed page name must not be percent-encoded into a single segment — see the type's own note.
       */
-    def segments: List[String] = name.split('/').toList
+    def segments: List[String] = PathSegment.split(name)

@@ -55,11 +55,15 @@ final class UserAccountApiSuite extends AccountApiSuite:
         assertEquals(bodyOf(backend), """{"hide_activity":true}""")
         assertEquals(settings.hidesActivity, false)
 
-  test("the settings update is retried, because it names one identity and states what it wants"):
+  test("the settings update is never retried, because partial PATCHes overwrite concurrent edits"):
     val backend = RecordingBackend(flakyThen(200, UserAccountApiSuite.SettingsBody))
 
     onApi(backend): api =>
-      api.updateSettings(UpdateUserSettings.Empty.hidingActivity).map(_ => assertEquals(attemptsOn(backend), 2))
+      api.attempt
+        .updateSettings(UpdateUserSettings.Empty.hidingActivity)
+        .map: outcome =>
+          assert(outcome.isLeft, s"a 503 on a partial PATCH must not be retried into a success, got $outcome")
+          assertEquals(attemptsOn(backend), 1, "the PATCH was retried")
 
   // --- avatar ---------------------------------------------------------------
 

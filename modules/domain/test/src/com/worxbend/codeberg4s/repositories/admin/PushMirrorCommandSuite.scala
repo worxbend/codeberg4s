@@ -92,12 +92,23 @@ final class PushMirrorCommandSuite extends FunSuite:
     Vector(
       "ssh://git@codeberg.org/owner/repo.git",
       "ssh://git@codeberg.org:2222/owner/repo.git",
+      "ssh://codeberg.org/owner/repo.git",
+      "git://codeberg.org/owner/repo.git",
+      "git://codeberg.org/@me/repo.git",
       "git@codeberg.org:owner/repo.git",
       "https://codeberg.org/@me/repo.git",
       "https://codeberg.org/owner/repo.git",
     ).foreach: remote =>
+      assert(!PushMirror.carriesEmbeddedCredential(remote), s"unexpected credential detection on '$remote'")
       val rendered = mirrorWithAddress(remote).toString
       assert(rendered.contains(remote), s"expected safe remote '$remote' to stay visible in '$rendered'")
+
+  test("PushMirror.carriesEmbeddedCredential detects embedded credentials on git:// remotes"):
+    val remote   = "git://user:secret@codeberg.org/owner/repo.git"
+    assert(PushMirror.carriesEmbeddedCredential(remote))
+    val rendered = mirrorWithAddress(remote).toString
+    assert(rendered.contains(RemoteCredential.Redacted), s"expected mask in '$rendered'")
+    assert(!rendered.contains("secret"), s"credential leaked in '$rendered'")
 
   private def mirrorWithAddress(remote: String): PushMirror =
     PushMirror(

@@ -114,5 +114,24 @@ final class IssueSubscriptionApiSuite extends FunSuite with IssueLaneHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$[1].id")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("issues.subscriptions.attempt.unsubscribe forwards DELETE with distinct owner and login, and agrees on failure"):
+    val backend = RecordingBackend(responding(200, ""))
+
+    for
+      outcome <- onApi(backend)(_.attempt.unsubscribe(Handle, Name, Number, Follower))
+      raised  <- onApi(responding(304, ""))(_.unsubscribe(Handle, Name, Number, Follower).failed)
+      typed   <- onApi(responding(304, ""))(_.attempt.unsubscribe(Handle, Name, Number, Follower))
+    yield
+      assertEquals(outcome, Right(()))
+      assertEquals(methodOf(backend), "DELETE")
+      assertEquals(
+        pathOf(backend),
+        "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/subscriptions/jkassel",
+      )
+      assertEquals(queryOf(backend), Nil)
+      assertEquals(bodyOf(backend), "")
+      assertEquals(operationOf(typed), IssueSubscriptionApi.UnsubscribeOperation)
+      assertRailsAgree(raised, typed)
+
   private def onApi[A](backend: Backend[Future])(use: IssueSubscriptionApi => Future[A]): Future[A] =
     onPipeline(backend)(pipeline => use(IssueSubscriptionApi(pipeline)))

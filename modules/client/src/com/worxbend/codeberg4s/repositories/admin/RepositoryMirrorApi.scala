@@ -67,7 +67,6 @@ import scala.concurrent.Future
   * fixture exists for any of them. Where a shape is asserted in a test, the payload was written by hand to match the
   * spec's definition — it is not evidence that Forgejo sends exactly this.
   */
-
 final class RepositoryMirrorApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -133,7 +132,7 @@ final class RepositoryMirrorApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Removes a push mirror — `DELETE /repos/{owner}/{repo}/push_mirrors/{name}`.
     *
-    * '''Retried.''' This is one of the four writes in the group that meets the bar: [[MirrorName]] is a handle Forgejo
+    * '''Retried.''' This is the one write in this group that meets the bar: [[MirrorName]] is a handle Forgejo
     * generates per mirror and does not hand out again, so a repeat addresses the same mirror or nothing at all, the end
     * state after N attempts is the state after one, and nothing is created. The cost is the usual one — after a lost
     * success the retry answers `404`, so a `404` here means "it is gone", not necessarily "it was never there".
@@ -224,7 +223,7 @@ object RepositoryMirrorApi:
   /** The stable operation id of [[RepositoryMirrorApi.pushMirrors]]. */
   val ListPushMirrorsOperation: String = "repos.admin.pushMirrors.list"
 
-  /** The stable operation id of the single push-mirror read on [[RepositoryAdminApi]]. */
+  /** The stable operation id of [[RepositoryMirrorApi.pushMirror]]. */
   val GetPushMirrorOperation: String = "repos.admin.pushMirrors.get"
 
   /** The stable operation id of [[RepositoryMirrorApi.addPushMirror]]. */
@@ -265,7 +264,7 @@ object RepositoryMirrorApi:
     def pushMirrors(owner: Owner, name: RepoName, params: PageParams): Future[Either[CodebergError, Page[PushMirror]]] =
       exec.attempt(rail.pushMirrors(owner, name, params))
 
-    /** The single push-mirror read on [[RepositoryAdminApi]], with its failure as a value. */
+    /** [[RepositoryMirrorApi.pushMirror]] with its failure as a value. */
     def pushMirror(owner: Owner, name: RepoName, mirror: MirrorName): Future[Either[CodebergError, PushMirror]] =
       exec.attempt(rail.pushMirror(owner, name, mirror))
 

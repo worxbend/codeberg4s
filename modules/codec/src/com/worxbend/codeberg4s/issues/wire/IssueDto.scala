@@ -3,7 +3,7 @@ package com.worxbend.codeberg4s.issues.wire
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.issues.{Issue, IssueNumber, LifecycleState}
+import com.worxbend.codeberg4s.issues.{Issue, IssueNumber}
 import com.worxbend.codeberg4s.users.wire.UserDto
 
 /** Forgejo's `Issue` model, field for field.
@@ -80,13 +80,11 @@ final case class IssueDto(
       identifier <- Wire.required(at, "id", id)
       index      <- Wire.validated(at, "number", number)(IssueNumber.from)
       headline   <- Wire.required(at, "title", title)
-      lifecycle  <- Wire.validated(at, "state", state)(value =>
-                      LifecycleState.from(value, Timestamps.parseOptional(closedAt))
-                    )
-      author     <- Wire.nested(at, "user", user)(_.toDomainAt(_))
-      assigned   <- WireModel.all(at.field("assignees"), assignees)
-      attached   <- WireModel.all(at.field("labels"), labels)
-      target     <- Wire.nested(at, "milestone", milestone)(_.toDomainAt(_))
+      lifecycle  <- MilestoneDto.lifecycleState(at, state, closedAt)
+      author     <- Wire.nestedModel(at, "user", user)
+      assigned   <- WireModel.allField(at, "assignees", assignees)
+      attached   <- WireModel.allField(at, "labels", labels)
+      target     <- Wire.nestedModel(at, "milestone", milestone)
     yield Issue(
       id             = identifier,
       number         = index,

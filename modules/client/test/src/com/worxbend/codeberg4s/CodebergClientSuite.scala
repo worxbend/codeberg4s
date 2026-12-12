@@ -2,10 +2,12 @@ package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.auth.ApiToken
 import com.worxbend.codeberg4s.auth.Auth
+import com.worxbend.codeberg4s.core.Telemetry
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageSize
 import com.worxbend.codeberg4s.repositories.RepositoryApi
+import com.worxbend.codeberg4s.retry.RetryPolicy
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.transport.SttpHttpPort
 
@@ -16,6 +18,8 @@ import sttp.client4.Response
 import sttp.client4.testing.RecordingBackend
 import sttp.monad.MonadError
 
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
 import munit.FunSuite
 
 import scala.concurrent.Await
@@ -24,21 +28,27 @@ import scala.concurrent.Future
 import scala.concurrent.Promise
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.FiniteDuration
+import scala.jdk.CollectionConverters.CollectionHasAsScala
 import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.util.Failure
 import scala.util.Success
 import scala.util.Try
 import scala.util.Using
 
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The published façade, end to end, over a `BackendStub`: nothing in this suite opens a socket.
+/** The published façade, end to end, mostly over a `BackendStub`.
   *
-  * The one exception is the JDK-HTTP-client test below, which builds a real client to watch it shut down. It sends no
-  * request, so it opens no socket either.
+  * Two lifecycle tests use a real JDK HTTP client instead: one watches `close()` shut down the selector thread without
+  * opening a socket, and one sends real requests through `CodebergClient(config, telemetry)` to a loopback `HttpServer`
+  * to verify telemetry callbacks and clean `close()`/`released`.
   *
   * The subject here is the wiring, not the codecs — `modules/codec` already asserts decoding against the golden
   * captures. The payloads below are therefore small hand-written bodies chosen to exercise the seams: what a caller
@@ -197,6 +207,99 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
         case other                                        => fail(s"expected the scheduler's rejection, got $other")
     finally executor.shutdown()
 
+  test("CodebergClient(config, telemetry) observes loopback HTTP requests and releases cleanly on close"):
+    Thread.interrupted().discard
+
+    val caller    = ExecutionContext.fromExecutorService(Executors.newSingleThreadExecutor())
+    val peer      = Executors.newSingleThreadExecutor()
+    val requests  = ConcurrentLinkedQueue[CallContext]()
+    val responses = ConcurrentLinkedQueue[(CallContext, Int)]()
+    val errors    = ConcurrentLinkedQueue[(CallContext, CodebergError)]()
+    val server    = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+
+    try
+      server.setExecutor(peer)
+      server
+        .createContext(
+          "/api/v1/version",
+          exchange => CodebergClientSuite.respondLoopback(exchange, 200, CodebergClientSuite.VersionBody),
+        )
+        .discard
+      server
+        .createContext(
+          "/api/v1/repos/forgejo/forgejo",
+          exchange => CodebergClientSuite.respondLoopback(exchange, 404, CodebergClientSuite.NotFoundBody),
+        )
+        .discard
+      server.start()
+
+      val base   = orFail(BaseUri.from(s"http://127.0.0.1:${server.getAddress.getPort}/api/v1"))
+      val config = CodebergConfig(Auth.Anonymous).copy(baseUri = base, retry = RetryPolicy.Off)
+      val sink   = new Telemetry[Future]:
+        override def onRequest(ctx: CallContext): Future[Unit]                     =
+          requests.add(ctx).discard
+          Future.unit
+        override def onResponse(ctx: CallContext, status: Int): Future[Unit]       =
+          responses.add((ctx, status)).discard
+          Future.unit
+        override def onError(ctx: CallContext, error: CodebergError): Future[Unit] =
+          errors.add((ctx, error)).discard
+          Future.unit
+
+      val client = CodebergClient(config, sink)(using caller)
+      try
+        val version = Await.result(client.version.get(), CodebergClientSuite.TerminationLimit)
+        assertEquals(version, CodebergClientSuite.ExpectedVersion)
+
+        val missing = Await.result(client.repos.attempt.get(Handle, Name), CodebergClientSuite.TerminationLimit)
+        missing match
+          case Left(error: CodebergError.Api) =>
+            assertEquals(summary(error), CodebergClientSuite.ExpectedNotFound)
+          case other                          => fail(s"expected a 404 Api failure, got $other")
+
+        assert(!client.released.isCompleted, "client must remain open until close()")
+      finally
+        client.close()
+        client.close()
+        Await.result(client.released, CodebergClientSuite.TerminationLimit)
+
+      assertEquals(client.released.value, Some(Success(())))
+      assert(!caller.isShutdown, "client must not shut down its caller executor")
+
+      val seenRequests  = requests.asScala.toList
+      val seenResponses = responses.asScala.toList
+      val seenErrors    = errors.asScala.toList
+
+      assertEquals(
+        seenRequests.map(ctx => (ctx.operation, ctx.method, ctx.uri)),
+        List(
+          (VersionApi.Operation, HttpMethod.Get, s"${base.value}/version"),
+          (RepositoryApi.GetOperation, HttpMethod.Get, s"${base.value}/repos/forgejo/forgejo"),
+        ),
+      )
+      assertEquals(
+        seenResponses.map((ctx, status) => (ctx.operation, status)),
+        List(
+          (VersionApi.Operation, 200),
+          (RepositoryApi.GetOperation, 404),
+        ),
+      )
+      assertEquals(
+        seenErrors.map((ctx, err) => (ctx.operation, summary(err))),
+        List(
+          (RepositoryApi.GetOperation, CodebergClientSuite.ExpectedNotFound),
+          (RepositoryApi.GetOperation, CodebergClientSuite.ExpectedNotFound),
+        ),
+      )
+    finally
+      server.stop(0)
+      peer.shutdownNow().discard
+      caller.shutdownNow().discard
+      val peerTerminated   = peer.awaitTermination(5L, TimeUnit.SECONDS)
+      val callerTerminated = caller.awaitTermination(5L, TimeUnit.SECONDS)
+      assert(peerTerminated, "loopback server executor did not terminate")
+      assert(callerTerminated, "caller executor did not terminate")
+
   test("released completes once an owned backend has closed"):
     val backend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))
     val client  = CodebergClient.owning(configFor(Auth.Anonymous), backend)
@@ -318,6 +421,13 @@ object CodebergClientSuite:
     override def close(): Future[Unit] = closing
 
     override def monad: MonadError[Future] = delegate.monad
+
+  private def respondLoopback(exchange: HttpExchange, status: Int, body: String): Unit =
+    val bytes = body.getBytes(StandardCharsets.UTF_8)
+    try
+      exchange.sendResponseHeaders(status, bytes.length.toLong)
+      exchange.getResponseBody.write(bytes)
+    finally exchange.close()
 
   /** A token that must not turn up in any rendering of a failure. */
   private val Secret: String = "cb-0123456789abcdef-secret"

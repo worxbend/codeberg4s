@@ -62,7 +62,6 @@ import java.time.LocalDate
   * fixture exists for any of them. Where a shape is asserted in a test, the payload was written by hand to match the
   * spec's definition — it is not evidence that Forgejo sends exactly this.
   */
-
 final class RepositoryInsightApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -124,8 +123,8 @@ final class RepositoryInsightApi private[codeberg4s] (pipeline: ApiPipeline[Futu
   /** Reads the key the repository's commits are signed with — `GET /repos/{owner}/{repo}/signing-key.gpg`.
     *
     * '''Not JSON.''' The response is an armored OpenPGP block under `text/plain`, so nothing parses it — see
-    * [[com.worxbend.codeberg4s.miscellaneous.PlainText]]. A repository that signs nothing answers `200` with an empty
-    * body, which is `None` here and a success, not a failure.
+    * `com.worxbend.codeberg4s.client.PlainText`. A repository that signs nothing answers `200` with an empty body,
+    * which is `None` here and a success, not a failure.
     *
     * '''Failures.''' The group contract above, minus [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]], which
     * this method cannot produce because nothing is parsed.

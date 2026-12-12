@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.client.WireDecode
+import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.miscellaneous.wire.{

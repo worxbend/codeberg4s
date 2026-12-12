@@ -55,8 +55,9 @@ import scala.concurrent.Future
   * ==Paging==
   *
   * Only [[list]] gets a `Link` header. `golden/MANIFEST.md` records that `/pulls/{n}/commits` and `/pulls/{n}/files`
-  * send `X-Total-Count` and '''no''' `Link`, so the pages those two return always report themselves as the last one.
-  * Each method below says so again where it matters.
+  * send `X-Total-Count` and '''no''' `Link`, so `nextPage` is synthesised from `X-Total-Count` by
+  * [[com.worxbend.codeberg4s.core.Pages]] while `page × items.size < totalCount` (at the cost of one extra empty
+  * request when the last page is short). Each method below says so again where it matters.
   *
   * [[pinned]] is not paged '''at all''': `/pulls/pinned` declares no `page` or `limit` parameter in the pinned spec, so
   * it returns a plain `Vector` rather than a [[com.worxbend.codeberg4s.paging.Page]] that would have nothing to report.
@@ -224,8 +225,9 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     * [[com.worxbend.codeberg4s.repositories.Commit.files]] therefore means "not requested", not "touched nothing" — the
     * changed files are [[files]].
     *
-    * '''Paging.''' As [[PullRequestReviewApi.list]]: `X-Total-Count` but no `Link`, so the page always reports itself
-    * as the last one.
+    * '''Paging.''' As [[PullRequestReviewApi.list]]: `X-Total-Count` but no `Link`, so `nextPage` is synthesised from
+    * the total while `page × items.size < X-Total-Count` (see [[com.worxbend.codeberg4s.core.Pages]]), at the cost of
+    * one extra empty request when the last page is short.
     *
     * '''Failures.''' The group contract above.
     */
@@ -247,9 +249,10 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     * resumes a listing from a named path rather than from a page number, and `whitespace` changes how the instance
     * computes the counts; both would need a modelled type of their own, and neither has a fixture to model it from.
     *
-    * '''Paging.''' As [[PullRequestReviewApi.list]]: `X-Total-Count` but no `Link`, so the page always reports itself
-    * as the last one. Compare [[Page.totalCount]] with [[PullRequest.changedFileCount]] to tell whether the listing is
-    * complete.
+    * '''Paging.''' As [[PullRequestReviewApi.list]]: `X-Total-Count` but no `Link`, so `nextPage` is synthesised from
+    * the total while `page × items.size < X-Total-Count` (see [[com.worxbend.codeberg4s.core.Pages]]), at the cost of
+    * one extra empty request when the last page is short. Compare [[Page.totalCount]] with
+    * [[PullRequest.changedFileCount]] to tell whether the listing is complete.
     *
     * '''Failures.''' The group contract above.
     */
@@ -308,7 +311,7 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
   /** Fetches a pull request's diff or patch — `GET /repos/{owner}/{repo}/pulls/{index}.{diffType}`.
     *
     * '''The one operation in this group whose response is not JSON.''' Forgejo answers `text/plain`, so the body is
-    * handed back verbatim through [[com.worxbend.codeberg4s.client.PlainText]] and nothing is parsed. It follows that
+    * handed back verbatim through `com.worxbend.codeberg4s.client.PlainText` and nothing is parsed. It follows that
     * this method can never produce [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] — there is nothing to
     * decode — and that an empty `String` is a legitimate success for a pull request that changes nothing.
     *
@@ -336,7 +339,7 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     *
     * '''This endpoint answers with a status, not a body.''' `204` means merged and `404` means not merged, and there is
     * no payload either way. So this is one of several status-as-answer probes in the library, all sharing
-    * [[com.worxbend.codeberg4s.client.StatusProbe]], that read a `404` as an answer rather than as a failure: it is
+    * `com.worxbend.codeberg4s.client.StatusProbe`, that read a `404` as an answer rather than as a failure: it is
     * turned into `false` on the success channel without reaching telemetry as an error, and every other status keeps
     * travelling on the error channel exactly as it would elsewhere.
     *

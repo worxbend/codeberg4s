@@ -25,7 +25,7 @@ import scala.concurrent.Future
   * '''Five of these do not answer JSON.''' [[signingKey]] returns an armored OpenPGP block, [[sshSigningKey]] returns
   * an OpenSSH authorized-key line, and the three renderers — [[renderMarkdown]], [[renderMarkdownRaw]] and
   * [[renderMarkup]] — return an HTML fragment, all with `Content-Type: text/plain` or `text/html`. They are decoded
-  * through [[PlainText]], which parses nothing.
+  * through `com.worxbend.codeberg4s.client.PlainText`, which parses nothing.
   *
   * ==The template catalogues==
   *
@@ -91,7 +91,7 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
   /** Reads the instance's default signing key — `GET /signing-key.gpg`.
     *
     * The response is an armored OpenPGP block as `text/plain`, not JSON, and it is handed back verbatim through
-    * [[PlainText]] for a cryptography library to parse.
+    * `com.worxbend.codeberg4s.client.PlainText` for a cryptography library to parse.
     *
     * '''`None` is a success, not a failure.''' An instance that signs nothing answers `200` with an empty body rather
     * than `404`, so absence arrives on the success channel — see [[SigningKey.from]].
@@ -169,8 +169,8 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
   /** Reads the instance's default SSH signing key — `GET /signing-key.ssh`.
     *
     * The SSH counterpart of [[signingKey]]: an OpenSSH authorized-key line as `text/plain`, handed back verbatim
-    * through [[PlainText]] for an SSH library to parse. A deployment signs with one scheme or the other, so a caller
-    * who does not know which asks both and takes whichever answers.
+    * through `com.worxbend.codeberg4s.client.PlainText` for an SSH library to parse. A deployment signs with one scheme
+    * or the other, so a caller who does not know which asks both and takes whichever answers.
     *
     * '''`None` is a success, not a failure''', exactly as for [[signingKey]] — an instance that signs nothing answers
     * `200` with an empty body. See [[SshSigningKey.from]].

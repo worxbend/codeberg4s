@@ -1,10 +1,14 @@
 package com.worxbend.codeberg4s.organizations
 
+import com.worxbend.codeberg4s.AvatarImage
 import com.worxbend.codeberg4s.ClientSuiteHarness
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
+import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.paging.PageNumber
 import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.repositories.admin.ActivityOperation
+import com.worxbend.codeberg4s.repositories.admin.CreateRepository
 import com.worxbend.codeberg4s.users.UserVisibility
 import com.worxbend.codeberg4s.users.Username
 
@@ -15,6 +19,8 @@ import sttp.model.Header
 import munit.FunSuite
 
 import scala.concurrent.Future
+
+import java.time.LocalDate
 
 /** [[OrganizationApi]] over a `BackendStub`: nothing in this suite opens a socket.
   *
@@ -243,7 +249,173 @@ final class OrganizationApiSuite extends FunSuite with ClientSuiteHarness:
         case Left(CodebergError.DecodingFailed(_, _, path, _)) => assertEquals(path.render, "$.name")
         case other                                             => fail(s"expected a decoding failure, got $other")
 
+  test("orgs.attempt.rename forwards distinct org and newName, body, and matches Future rail failure"):
+    val newName = orFail(OrgName.from("forgejo-forge"))
+
+    for
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             OrganizationApiSuite.ExpectedCall(
+               "POST",
+               "https://forge.example/api/v1/orgs/forgejo/rename",
+               Nil,
+               """{"new_name":"forgejo-forge"}""",
+             ),
+           )(_.rename(Org, newName))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(OrganizationApi.RenameOperation)(_.rename(Org, newName), _.rename(Org, newName))
+    yield ()
+
+  test("orgs.attempt mirrors forward method, path, query, body, and match Future rail failures"):
+    val avatar  = AvatarImage.ofBytes("forge".getBytes("UTF-8"))
+    val command = CreateRepository.named(orFail(RepoName.from("codeberg4s"))).initialised
+    val day     = LocalDate.of(2026, 2, 9)
+
+    for
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             OrganizationApiSuite.ExpectedCall(
+               "POST",
+               "https://forge.example/api/v1/orgs/forgejo/avatar",
+               Nil,
+               """{"image":"Zm9yZ2U="}""",
+             ),
+           )(_.updateAvatar(Org, avatar))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(OrganizationApi.UpdateAvatarOperation)(
+             _.updateAvatar(Org, avatar),
+             _.updateAvatar(Org, avatar),
+           )
+
+      _ <- checkAttemptForwarding(
+             204,
+             "",
+             OrganizationApiSuite.ExpectedCall(
+               "DELETE",
+               "https://forge.example/api/v1/orgs/forgejo/avatar",
+               Nil,
+               NoBody,
+             ),
+           )(_.deleteAvatar(Org))(unit => assertEquals(unit, ()))
+      _ <- checkAttemptFailure(OrganizationApi.DeleteAvatarOperation)(_.deleteAvatar(Org), _.deleteAvatar(Org))
+
+      _ <- checkAttemptForwarding(
+             200,
+             OrganizationApiSuite.RepoListBody,
+             OrganizationApiSuite.ExpectedCall(
+               "GET",
+               "https://forge.example/api/v1/orgs/forgejo/repos",
+               List("page" -> "2", "limit" -> "15"),
+               NoBody,
+             ),
+           )(_.repositories(Org, window(2, 15)))(page =>
+             assertEquals(page.items.map(_.slug.value), Vector("forgejo/forgejo"))
+           )
+      _ <- checkAttemptFailure(OrganizationApi.RepositoriesOperation)(
+             _.repositories(Org, window(2, 15)),
+             _.repositories(Org, window(2, 15)),
+           )
+
+      _ <- checkAttemptForwarding(
+             201,
+             OrganizationApiSuite.RepoBody,
+             OrganizationApiSuite.ExpectedCall(
+               "POST",
+               "https://forge.example/api/v1/orgs/forgejo/repos",
+               Nil,
+               """{"name":"codeberg4s","private":false,"auto_init":true,"template":false}""",
+             ),
+           )(_.createRepository(Org, command))(repo => assertEquals(repo.slug.value, "forgejo/forgejo"))
+      _ <- checkAttemptFailure(OrganizationApi.CreateRepositoryOperation)(
+             _.createRepository(Org, command),
+             _.createRepository(Org, command),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             OrganizationApiSuite.MemberListBody,
+             OrganizationApiSuite.ExpectedCall(
+               "GET",
+               "https://forge.example/api/v1/teams/42/members",
+               List("page" -> "2", "limit" -> "10"),
+               NoBody,
+             ),
+           )(_.teamMembers(Maintainers, window(2, 10)))(page =>
+             assertEquals(page.items.map(_.login.value), Vector("earl-warren"))
+           )
+      _ <- checkAttemptFailure(OrganizationApi.TeamMembersOperation)(
+             _.teamMembers(Maintainers, window(2, 10)),
+             _.teamMembers(Maintainers, window(2, 10)),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             OrganizationApiSuite.RepoListBody,
+             OrganizationApiSuite.ExpectedCall(
+               "GET",
+               "https://forge.example/api/v1/teams/42/repos",
+               List("page" -> "3", "limit" -> "5"),
+               NoBody,
+             ),
+           )(_.teamRepositories(Maintainers, window(3, 5)))(page =>
+             assertEquals(page.items.map(_.slug.value), Vector("forgejo/forgejo"))
+           )
+      _ <- checkAttemptFailure(OrganizationApi.TeamRepositoriesOperation)(
+             _.teamRepositories(Maintainers, window(3, 5)),
+             _.teamRepositories(Maintainers, window(3, 5)),
+           )
+
+      _ <- checkAttemptForwarding(
+             200,
+             OrganizationApiSuite.ActivityListBody,
+             OrganizationApiSuite.ExpectedCall(
+               "GET",
+               "https://forge.example/api/v1/orgs/forgejo/activities/feeds",
+               List("date" -> "2026-02-09", "page" -> "1", "limit" -> "30"),
+               NoBody,
+             ),
+           )(_.activities(Org, Some(day), PageParams.First))(page =>
+             assertEquals(page.items.map(_.operation), Vector(Some(ActivityOperation.CreateRepo)))
+           )
+      _ <- checkAttemptFailure(OrganizationApi.ActivitiesOperation)(
+             _.activities(Org, Some(day), PageParams.First),
+             _.activities(Org, Some(day), PageParams.First),
+           )
+    yield ()
+
   // --- harness --------------------------------------------------------------
+
+  private def checkAttemptForwarding[A](
+      status: Int,
+      responseBody: String,
+      expected: OrganizationApiSuite.ExpectedCall,
+  )(
+      call: OrganizationApi.Attempt => Future[Either[CodebergError, A]]
+  )(checkValue: A => Unit): Future[Unit] =
+    val backend = RecordingBackend(responding(status, responseBody))
+
+    onApi(backend): api =>
+      call(api.attempt).map:
+        case Right(value) =>
+          checkValue(value)
+          assertEquals(methodOf(backend), expected.method)
+          assertEquals(pathOf(backend), expected.path)
+          assertEquals(queryOf(backend), expected.query)
+          assertEquals(bodyOf(backend), expected.body)
+        case Left(error)  =>
+          fail(s"expected Right, got Left($error)")
+
+  private def checkAttemptFailure[A](expectedOperation: String)(
+      futureCall: OrganizationApi => Future[A],
+      attemptCall: OrganizationApi.Attempt => Future[Either[CodebergError, A]],
+  ): Future[Unit] =
+    onApi(responding(403, OrganizationApiSuite.UnauthorizedBody)): api =>
+      for
+        raised <- futureCall(api).failed
+        typed  <- attemptCall(api.attempt)
+      yield
+        assertEquals(operationOf(typed), expectedOperation)
+        assertRailsAgree(raised, typed)
 
   /** Builds the API under test on a pipeline over `backend`, releasing the timer whatever happens. */
   private def onApi[A](backend: Backend[Future])(use: OrganizationApi => Future[A]): Future[A] =
@@ -251,6 +423,8 @@ final class OrganizationApiSuite extends FunSuite with ClientSuiteHarness:
 
 /** The response bodies this suite stubs, kept out of the test bodies so each test reads as one behaviour. */
 object OrganizationApiSuite:
+
+  private final case class ExpectedCall(method: String, path: String, query: List[(String, String)], body: String)
 
   /** `golden/organization/org-single.json`, reduced to the keys these tests assert on. */
   private val OrgBody: String =
@@ -284,6 +458,12 @@ object OrganizationApiSuite:
       |  "full_name": "forgejo/forgejo",
       |  "owner": {"id": 70422, "login": "forgejo"}
       |}]""".stripMargin
+
+  private val RepoBody: String =
+    """{"id": 70845, "name": "forgejo", "full_name": "forgejo/forgejo", "owner": {"id": 70422, "login": "forgejo"}}"""
+
+  private val ActivityListBody: String =
+    """[{"id": 9001, "op_type": "create_repo", "is_private": false, "created": "2026-02-09T10:11:12Z"}]"""
 
   /** The paging headers `docs/HAZARDS.md` §5 captured verbatim, with the host swapped for the stub's and the total the
     * organisation listing reported on the day `golden/organization/org-list.json` was taken.

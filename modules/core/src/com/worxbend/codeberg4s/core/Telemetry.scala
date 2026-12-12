@@ -34,10 +34,15 @@ object Telemetry:
   /** A sink that observes nothing and allocates nothing per call. The default for every client. */
   def noOp[F[_]](using exec: Exec[F]): Telemetry[F] = new NoOp[F](exec)
 
+  private[core] def isNoOp(telemetry: Telemetry[?]): Boolean =
+    telemetry match
+      case _: NoOp[?] => true
+      case _          => false
+
   private final class NoOp[F[_]](exec: Exec[F]) extends Telemetry[F]:
 
-    /** The one effect this sink ever returns. Built once per instance so that no callback allocates: a client that
-      * leaves telemetry unconfigured still reaches this class three times per attempt, on every request it makes.
+    /** The one effect this sink ever returns. Built once per instance so that direct callbacks do not allocate;
+      * [[ApiPipeline]] also checks [[isNoOp]] to bypass observation and `CallContext` construction altogether.
       */
     private val done: F[Unit] = exec.pure(())
 

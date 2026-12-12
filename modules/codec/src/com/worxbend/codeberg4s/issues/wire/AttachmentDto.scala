@@ -40,17 +40,18 @@ final case class AttachmentDto(
     * heard of becomes [[com.worxbend.codeberg4s.issues.AttachmentKind.Other]] rather than failing the attachment.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, IssueAttachment] =
-    AttachmentDto.convertAt(at, this, AttachmentId.from): (identifier, fileName, byteSize, downloads, created) =>
-      IssueAttachment(
-        id                 = identifier,
-        name               = fileName,
-        size               = byteSize,
-        downloadCount      = downloads,
-        kind               = attachmentType.map(AttachmentKind.from),
-        uuid               = uuid,
-        browserDownloadUrl = browserDownloadUrl,
-        createdAt          = created,
-      )
+    AttachmentDto.convertAt(at, id, name, size, downloadCount, createdAt, AttachmentId.from):
+      (identifier, fileName, byteSize, downloads, created) =>
+        IssueAttachment(
+          id                 = identifier,
+          name               = fileName,
+          size               = byteSize,
+          downloadCount      = downloads,
+          kind               = attachmentType.map(AttachmentKind.from),
+          uuid               = uuid,
+          browserDownloadUrl = browserDownloadUrl,
+          createdAt          = created,
+        )
 
 object AttachmentDto:
 
@@ -95,16 +96,20 @@ object AttachmentDto:
   /** Shared `wire -> domain` conversion for Forgejo's `Attachment` model, parameterised over `id` validation. */
   private[codeberg4s] def convertAt[I, A](
       at: JsonPath,
-      raw: AttachmentDto,
+      id: Option[Long],
+      name: Option[String],
+      size: Option[Long],
+      downloadCount: Option[Long],
+      createdAt: Option[String],
       validateId: Long => Either[ValidationError, I],
   )(build: (I, String, Long, Long, Option[Instant]) => A): Either[DecodeFailure, A] =
     for
-      identifier <- Wire.validated(at, "id", raw.id)(validateId)
-      fileName   <- Wire.required(at, "name", raw.name)
+      identifier <- Wire.validated(at, "id", id)(validateId)
+      fileName   <- Wire.required(at, "name", name)
     yield build(
       identifier,
       fileName,
-      raw.size.getOrElse(0L),
-      raw.downloadCount.getOrElse(0L),
-      Timestamps.parseOptional(raw.createdAt),
+      size.getOrElse(0L),
+      downloadCount.getOrElse(0L),
+      Timestamps.parseOptional(createdAt),
     )

@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.RepoName
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.BranchName
 import com.worxbend.codeberg4s.repositories.admin.{
   CreateRepository,
@@ -12,7 +12,10 @@ import com.worxbend.codeberg4s.repositories.admin.{
   ObjectFormat,
   TrustModel
 }
+import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.account.CreateRepository as AccountCreateRepository
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `CreateRepoOption` and `EditRepoOption` request models — the bodies of `POST /user/repos` and
   * `PATCH /repos/{owner}/{repo}`.
@@ -131,6 +134,8 @@ private[codeberg4s] object RepositoryOptionDto:
     case Admin
     case Account
 
+  private type FieldBuilder = VectorBuilder[(String, JsonValue)]
+
   /** Renders `command` as the JSON body to `POST`.
     *
     * Every Boolean is emitted; every optional string and enum is emitted only when set. See the object note for why the
@@ -141,53 +146,31 @@ private[codeberg4s] object RepositoryOptionDto:
 
   /** Renders a `CreateRepoOption` payload using the caller's pinned key order. */
   private[codeberg4s] def renderCreateOption(option: CreateRepoOption, order: CreateRepoFieldOrder): String =
-    Json.render(JsonValue.Obj.from(createOptionFields(option, order)))
-
-  /** Builds the ordered JSON fields for `CreateRepoOption` without duplicating key-value encodings. */
-  private[codeberg4s] def createOptionFields(
-      option: CreateRepoOption,
-      order: CreateRepoFieldOrder,
-  ): List[(String, JsonValue)] =
-    val nameField        = Some(NameKey -> JsonValue.Str(option.name.value))
-    val descriptionField = option.description.map(text => DescriptionKey -> JsonValue.Str(text))
-    val privateField     = Some(PrivateKey -> JsonValue.Bool(option.isPrivate))
-    val autoInitField    = Some(AutoInitKey -> JsonValue.Bool(option.autoInit))
-    val templateField    = Some(TemplateKey -> JsonValue.Bool(option.isTemplate))
-    val branchField      = option.defaultBranch.map(branch => DefaultBranchKey -> JsonValue.Str(branch.value))
-    val readmeField      = option.readme.map(template => ReadmeKey -> JsonValue.Str(template))
-    val gitignoresField  = option.gitignores.map(templates => GitignoresKey -> JsonValue.Str(templates))
-    val licenseField     = option.license.map(template => LicenseKey -> JsonValue.Str(template))
-    val tailFields       = List(
-      option.issueLabels.map(labels  => IssueLabelsKey -> JsonValue.Str(labels)),
-      option.objectFormat.map(format => ObjectFormatNameKey -> JsonValue.Str(format.wireValue)),
-      option.trustModel.map(model    => TrustModelKey -> JsonValue.Str(model.wireValue)),
-    )
-    val ordered          = order match
+    val builder = VectorBuilder[(String, JsonValue)]()
+    builder.addOne(NameKey -> JsonValue.Str(option.name.value)).discard
+    order match
       case CreateRepoFieldOrder.Admin   =>
-        List(
-          nameField,
-          privateField,
-          autoInitField,
-          templateField,
-          descriptionField,
-          branchField,
-          readmeField,
-          gitignoresField,
-          licenseField,
-        ) ++ tailFields
+        builder.addOne(PrivateKey -> JsonValue.Bool(option.isPrivate)).discard
+        builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
+        builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
+        WireValues.appendStr(builder, DescriptionKey, option.description)
+        option.defaultBranch.foreach(branch => builder.addOne(DefaultBranchKey -> JsonValue.Str(branch.value)).discard)
+        WireValues.appendStr(builder, ReadmeKey, option.readme)
+        WireValues.appendStr(builder, GitignoresKey, option.gitignores)
+        WireValues.appendStr(builder, LicenseKey, option.license)
       case CreateRepoFieldOrder.Account =>
-        List(
-          nameField,
-          descriptionField,
-          privateField,
-          templateField,
-          autoInitField,
-          branchField,
-          gitignoresField,
-          licenseField,
-          readmeField,
-        ) ++ tailFields
-    ordered.flatten
+        WireValues.appendStr(builder, DescriptionKey, option.description)
+        builder.addOne(PrivateKey -> JsonValue.Bool(option.isPrivate)).discard
+        builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
+        builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
+        option.defaultBranch.foreach(branch => builder.addOne(DefaultBranchKey -> JsonValue.Str(branch.value)).discard)
+        WireValues.appendStr(builder, GitignoresKey, option.gitignores)
+        WireValues.appendStr(builder, LicenseKey, option.license)
+        WireValues.appendStr(builder, ReadmeKey, option.readme)
+    WireValues.appendStr(builder, IssueLabelsKey, option.issueLabels)
+    option.objectFormat.foreach(format => builder.addOne(ObjectFormatNameKey -> JsonValue.Str(format.wireValue)).discard)
+    option.trustModel.foreach(model => builder.addOne(TrustModelKey -> JsonValue.Str(model.wireValue)).discard)
+    Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`.
     *
@@ -195,86 +178,75 @@ private[codeberg4s] object RepositoryOptionDto:
     * `{}`, which Forgejo accepts and which changes nothing.
     */
   def renderEdit(command: EditRepository): String =
-    Json.render(JsonValue.Obj.from(editFields(command)))
+    val builder          = VectorBuilder[(String, JsonValue)]()
+    command.name.foreach(value          => builder.addOne(NameKey -> JsonValue.Str(value.value)).discard)
+    WireValues.appendStr(builder, DescriptionKey, command.description)
+    WireValues.appendStr(builder, "website", command.website)
+    WireValues.appendBool(builder, PrivateKey, command.isPrivate)
+    WireValues.appendBool(builder, TemplateKey, command.isTemplate)
+    command.defaultBranch.foreach(value => builder.addOne(DefaultBranchKey -> JsonValue.Str(value.value)).discard)
+    WireValues.appendBool(builder, "archived", command.archived)
+    appendUnitFields(builder, command)
+    appendMergeFields(builder, command)
+    appendMirrorFields(builder, command)
+    appendTrackerFields(builder, command)
+    Json.render(JsonValue.Obj(builder.result()))
 
-  private def editFields(command: EditRepository): List[(String, JsonValue)] =
-    List(
-      command.name.map(value          => NameKey -> JsonValue.Str(value.value)),
-      command.description.map(text    => DescriptionKey -> JsonValue.Str(text)),
-      command.website.map(url         => "website" -> JsonValue.Str(url)),
-      command.isPrivate.map(flag      => PrivateKey -> JsonValue.Bool(flag)),
-      command.isTemplate.map(flag     => TemplateKey -> JsonValue.Bool(flag)),
-      command.defaultBranch.map(value => DefaultBranchKey -> JsonValue.Str(value.value)),
-      command.archived.map(flag       => "archived" -> JsonValue.Bool(flag)),
-    ).concat(unitFields(command))
-      .concat(mergeFields(command))
-      .concat(mirrorFields(command))
-      .concat(trackerFields(command))
-      .flatten
+  private def appendUnitFields(builder: FieldBuilder, command: EditRepository): Unit =
+    WireValues.appendBool(builder, "has_issues", command.hasIssues)
+    WireValues.appendBool(builder, "has_wiki", command.hasWiki)
+    WireValues.appendBool(builder, "has_pull_requests", command.hasPullRequests)
+    WireValues.appendBool(builder, "has_projects", command.hasProjects)
+    WireValues.appendBool(builder, "has_releases", command.hasReleases)
+    WireValues.appendBool(builder, "has_packages", command.hasPackages)
+    WireValues.appendBool(builder, "has_actions", command.hasActions)
 
-  private def unitFields(command: EditRepository): List[Option[(String, JsonValue)]] =
-    List(
-      command.hasIssues.map(flag       => "has_issues" -> JsonValue.Bool(flag)),
-      command.hasWiki.map(flag         => "has_wiki" -> JsonValue.Bool(flag)),
-      command.hasPullRequests.map(flag => "has_pull_requests" -> JsonValue.Bool(flag)),
-      command.hasProjects.map(flag     => "has_projects" -> JsonValue.Bool(flag)),
-      command.hasReleases.map(flag     => "has_releases" -> JsonValue.Bool(flag)),
-      command.hasPackages.map(flag     => "has_packages" -> JsonValue.Bool(flag)),
-      command.hasActions.map(flag      => "has_actions" -> JsonValue.Bool(flag)),
+  private def appendMergeFields(builder: FieldBuilder, command: EditRepository): Unit =
+    WireValues.appendBool(builder, "allow_merge_commits", command.allowMergeCommits)
+    WireValues.appendBool(builder, "allow_rebase", command.allowRebase)
+    WireValues.appendBool(builder, "allow_rebase_explicit", command.allowRebaseExplicit)
+    WireValues.appendBool(builder, "allow_squash_merge", command.allowSquashMerge)
+    WireValues.appendBool(builder, "allow_fast_forward_only_merge", command.allowFastForwardOnlyMerge)
+    WireValues.appendBool(builder, "allow_manual_merge", command.allowManualMerge)
+    WireValues.appendBool(builder, "allow_rebase_update", command.allowRebaseUpdate)
+    WireValues.appendBool(builder, "autodetect_manual_merge", command.autodetectManualMerge)
+    WireValues.appendBool(builder, "default_delete_branch_after_merge", command.defaultDeleteBranchAfterMerge)
+    WireValues.appendBool(builder, "default_allow_maintainer_edit", command.defaultAllowMaintainerEdit)
+    command.defaultMergeStyle.foreach(style  =>
+      builder.addOne("default_merge_style" -> JsonValue.Str(style.wireValue)).discard
     )
-
-  private def mergeFields(command: EditRepository): List[Option[(String, JsonValue)]] =
-    List(
-      command.allowMergeCommits.map(flag             => "allow_merge_commits" -> JsonValue.Bool(flag)),
-      command.allowRebase.map(flag                   => "allow_rebase" -> JsonValue.Bool(flag)),
-      command.allowRebaseExplicit.map(flag           => "allow_rebase_explicit" -> JsonValue.Bool(flag)),
-      command.allowSquashMerge.map(flag              => "allow_squash_merge" -> JsonValue.Bool(flag)),
-      command.allowFastForwardOnlyMerge.map(flag     => "allow_fast_forward_only_merge" -> JsonValue.Bool(flag)),
-      command.allowManualMerge.map(flag              => "allow_manual_merge" -> JsonValue.Bool(flag)),
-      command.allowRebaseUpdate.map(flag             => "allow_rebase_update" -> JsonValue.Bool(flag)),
-      command.autodetectManualMerge.map(flag         => "autodetect_manual_merge" -> JsonValue.Bool(flag)),
-      command.defaultDeleteBranchAfterMerge.map(flag => "default_delete_branch_after_merge" -> JsonValue.Bool(flag)),
-      command.defaultAllowMaintainerEdit.map(flag    => "default_allow_maintainer_edit" -> JsonValue.Bool(flag)),
-      command.defaultMergeStyle.map(style            => "default_merge_style" -> JsonValue.Str(style.wireValue)),
-      command.defaultUpdateStyle.map(style           => "default_update_style" -> JsonValue.Str(style.wireValue)),
-      command.ignoreWhitespaceConflicts.map(flag     => "ignore_whitespace_conflicts" -> JsonValue.Bool(flag)),
+    command.defaultUpdateStyle.foreach(style =>
+      builder.addOne("default_update_style" -> JsonValue.Str(style.wireValue)).discard
     )
+    WireValues.appendBool(builder, "ignore_whitespace_conflicts", command.ignoreWhitespaceConflicts)
 
-  private def mirrorFields(command: EditRepository): List[Option[(String, JsonValue)]] =
-    List(
-      command.enablePrune.map(flag          => "enable_prune" -> JsonValue.Bool(flag)),
-      command.mirrorInterval.map(duration   => "mirror_interval" -> JsonValue.Str(duration)),
-      command.wikiBranch.map(branch         => "wiki_branch" -> JsonValue.Str(branch.value)),
-      command.globallyEditableWiki.map(flag => "globally_editable_wiki" -> JsonValue.Bool(flag)),
-    )
+  private def appendMirrorFields(builder: FieldBuilder, command: EditRepository): Unit =
+    WireValues.appendBool(builder, "enable_prune", command.enablePrune)
+    WireValues.appendStr(builder, "mirror_interval", command.mirrorInterval)
+    command.wikiBranch.foreach(branch => builder.addOne("wiki_branch" -> JsonValue.Str(branch.value)).discard)
+    WireValues.appendBool(builder, "globally_editable_wiki", command.globallyEditableWiki)
 
-  private def trackerFields(command: EditRepository): List[Option[(String, JsonValue)]] =
-    List(
-      command.externalTracker.map(settings => "external_tracker" -> externalTracker(settings)),
-      command.externalWiki.map(settings    => "external_wiki" -> externalWiki(settings)),
-      command.internalTracker.map(settings => "internal_tracker" -> internalTracker(settings)),
-    )
+  private def appendTrackerFields(builder: FieldBuilder, command: EditRepository): Unit =
+    command.externalTracker.foreach(settings => builder.addOne("external_tracker" -> externalTracker(settings)).discard)
+    command.externalWiki.foreach(settings    => builder.addOne("external_wiki" -> externalWiki(settings)).discard)
+    command.internalTracker.foreach(settings => builder.addOne("internal_tracker" -> internalTracker(settings)).discard)
 
   private def externalTracker(settings: ExternalTrackerSettings): JsonValue =
-    JsonValue.Obj.from(
-      List(
-        settings.url.map(value           => "external_tracker_url" -> JsonValue.Str(value)),
-        settings.format.map(value        => "external_tracker_format" -> JsonValue.Str(value)),
-        settings.style.map(value         => "external_tracker_style" -> JsonValue.Str(value)),
-        settings.regexpPattern.map(value => "external_tracker_regexp_pattern" -> JsonValue.Str(value)),
-      ).flatten
-    )
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, "external_tracker_url", settings.url)
+    WireValues.appendStr(builder, "external_tracker_format", settings.format)
+    WireValues.appendStr(builder, "external_tracker_style", settings.style)
+    WireValues.appendStr(builder, "external_tracker_regexp_pattern", settings.regexpPattern)
+    JsonValue.Obj(builder.result())
 
   private def externalWiki(settings: ExternalWikiSettings): JsonValue =
-    JsonValue.Obj.from(settings.url.map(value => "external_wiki_url" -> JsonValue.Str(value)).toList)
+    settings.url match
+      case Some(value) => JsonValue.Obj("external_wiki_url" -> JsonValue.Str(value))
+      case None        => JsonValue.Obj(Vector.empty)
 
   private def internalTracker(settings: InternalTrackerSettings): JsonValue =
-    JsonValue.Obj.from(
-      List(
-        settings.enableTimeTracker.map(flag                => "enable_time_tracker" -> JsonValue.Bool(flag)),
-        settings.allowOnlyContributorsToTrackTime.map(flag =>
-          "allow_only_contributors_to_track_time" -> JsonValue.Bool(flag)
-        ),
-        settings.enableIssueDependencies.map(flag          => "enable_issue_dependencies" -> JsonValue.Bool(flag)),
-      ).flatten
-    )
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendBool(builder, "enable_time_tracker", settings.enableTimeTracker)
+    WireValues.appendBool(builder, "allow_only_contributors_to_track_time", settings.allowOnlyContributorsToTrackTime)
+    WireValues.appendBool(builder, "enable_issue_dependencies", settings.enableIssueDependencies)
+    JsonValue.Obj(builder.result())

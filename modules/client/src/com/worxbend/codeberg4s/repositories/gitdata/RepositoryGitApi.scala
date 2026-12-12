@@ -42,18 +42,13 @@ import scala.concurrent.Future
   * `DELETE` and therefore idempotent in effect but still not retried, for a reason worth reading before assuming
   * otherwise.
   *
-  * ==Five of these endpoints do not answer JSON==
+  * ==Non-JSON responses==
   *
-  * `{sha}.diff` and `{sha}.patch` produce `text/plain`, and this library returns that text unchanged. `/raw`, `/media`
-  * and `/archive` produce '''bytes''' — `application/octet-stream`, a zip, a gzipped tar — and the three methods that
-  * serve them return a `String`, which is lossy for anything that is not text.
-  *
-  * That was once a limitation of core: a response body was a `String`, so the bytes were already gone before any code
-  * here saw them. It no longer is. [[com.worxbend.codeberg4s.core.CodebergResponse]] carries a
-  * [[com.worxbend.codeberg4s.core.ResponseBody]], so the bytes survive as far as the decoder, and the `String` these
-  * three return is now this group's own choice rather than something forced on it. Changing their return type is a
-  * change to the published API of this group, with its own tests and its own migration note, so it is deliberately not
-  * folded into the change that removed the constraint.
+  * `{sha}.diff` and `{sha}.patch` ([[getCommitDiff]]) produce `text/plain`, and this library returns that text
+  * unchanged. `/raw`, `/media`, `/archive` and `/editorconfig` live on [[files]] ([[RepositoryFileApi]]), where binary
+  * reads — [[RepositoryFileApi.getRawFileBytes]], [[RepositoryFileApi.getMediaFile]] and
+  * [[RepositoryFileApi.getArchive]] — return [[com.worxbend.codeberg4s.core.CodebergResponse]] (with raw bytes in
+  * `body.bytes`) under [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]].
   */
 final class RepositoryGitApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 

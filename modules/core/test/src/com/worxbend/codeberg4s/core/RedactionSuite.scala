@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.core
 
 import munit.FunSuite
 
+import java.lang.StringBuilder as JStringBuilder
+
 final class RedactionSuite extends FunSuite:
 
   private val base: String = "https://codeberg.org/api/v1"
@@ -120,3 +122,29 @@ final class RedactionSuite extends FunSuite:
         "Accept"        -> "application/json"
       )
     )
+
+  test("pathless-authority base uris strip userinfo, query, and fragment"):
+    assertEquals(Redaction.uri("https://forge.example", List("repos"), Nil), "https://forge.example/repos")
+    assertEquals(
+      Redaction.uri("https://user:hunter2@forge.example", List("repos"), Nil),
+      "https://forge.example/repos",
+    )
+    assertEquals(
+      Redaction.uri("https://user:hunter2@forge.example?token=s3cret", List("repos"), Nil),
+      "https://forge.example/repos",
+    )
+    assertEquals(Redaction.uri("https://forge.example#frag", Nil, Nil), "https://forge.example")
+    assertEquals(Redaction.uri("https://forge.example?x=a@b", Nil, Nil), "https://b")
+
+  test("appendSafeBase truncates malformed '?' or '#' appearing before '://' without leaking credentials"):
+    List(
+      "https?://user:hunter2@forge.example/api/v1"  -> "https",
+      "https#frag://user:hunter2@forge.example/api" -> "https",
+      "?://user:hunter2@forge.example"              -> "",
+      "#://user:hunter2@forge.example"              -> "",
+    ).foreach: (malformed, expected) =>
+      val builder = JStringBuilder()
+      Redaction.appendSafeBase(builder, malformed)
+      val safe    = builder.toString
+      assertEquals(safe, expected)
+      assert(!safe.contains("hunter2"), s"credential leaked in: $safe")

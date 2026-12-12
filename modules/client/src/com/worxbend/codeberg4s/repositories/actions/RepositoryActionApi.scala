@@ -55,18 +55,17 @@ import scala.concurrent.Future
   * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Writes are decided per endpoint and each
   * decision is justified where it is made:
   *
-  *   - every `POST` uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]. Forgejo offers no idempotency key, so
-  *     a repeated registration produces a second runner and a repeated dispatch produces a second run;
-  *   - `PUT` of a secret, and `PUT` of a variable that does not rename it, use
-  *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]: they set a named resource to a stated value, so
-  *     doing it twice leaves the instance in the state doing it once would have;
-  *   - a `DELETE` addressed by a server-issued id (artifact, run, runner) uses
-  *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] for the same reason, with one consequence a caller
-  *     has to know: if the first attempt succeeded and its response was lost, the retry addresses something that no
-  *     longer exists and answers `404`. A `404` from such a delete therefore means "it is gone", not necessarily "it
-  *     was never there";
-  *   - a `DELETE` of a secret or variable uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]: it is addressed
-  *     by a reusable name, so a retry after a lost success can delete an entry recreated in between.
+  *   - every `POST` ([[cancelRun]], [[dispatchWorkflow]]) uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]].
+  *     Forgejo offers no idempotency key, so a repeated dispatch produces a second run and repeating a cancellation
+  *     after a lost response can return `400`;
+  *   - a `DELETE` addressed by a server-issued id ([[deleteArtifact]], [[deleteRun]]) uses
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] because doing it twice leaves the instance in the
+  *     state doing it once would have, with one consequence a caller has to know: if the first attempt succeeded and
+  *     its response was lost, the retry addresses something that no longer exists and answers `404`. A `404` from such
+  *     a delete therefore means "it is gone", not necessarily "it was never there".
+  *
+  * Runner, secret and variable operations live on [[config]] ([[RepositoryActionConfigApi]]), which states its own
+  * retry rules.
   *
   * ==Secrets==
   *
@@ -165,11 +164,12 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *
     * '''The body is an envelope, not an array.''' This endpoint answers `{"total_count", "workflow_runs"}`, as
     * [[tasks]] does, unlike the other listings in this group; see
-    * [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]]. The body's own `total_count` is
-    * '''not''' what [[com.worxbend.codeberg4s.paging.Page.totalCount]] reports — that comes from the `X-Total-Count`
-    * header, as it does for the bare-array listings.
+    * [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]].
+    * [[com.worxbend.codeberg4s.paging.Page.totalCount]] is the `X-Total-Count` header when the instance sends it, and
+    * the body's own `total_count` as a fallback when headers are absent.
     *
-    * '''Paging.''' As [[artifacts]]: the `Link` header decides, not the number of items.
+    * '''Paging.''' The `Link` header decides when present, and otherwise the total count decides by the rule
+    * [[com.worxbend.codeberg4s.core.Pages]] states — never the number of items on the page alone.
     *
     * '''Failures.''' The group contract above.
     *
@@ -177,7 +177,7 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the filters to apply; [[ActionRunQuery.Empty]] asks for every run
     */
   def runs(owner: Owner, name: RepoName, query: ActionRunQuery, params: PageParams): Future[Page[ActionRun]] =
-    pipeline.callPage(RepositoryActionApi.runsRequest(owner, name, query, params), params)(using
+    pipeline.callEnvelopePage(RepositoryActionApi.runsRequest(owner, name, query, params), params)(using
       RepositoryActionDecoders.runs)
 
   /** Reads one run — `GET /repos/{owner}/{repo}/actions/runs/{run_id}`.
@@ -291,16 +291,18 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
   /** Lists the runner tasks of a repository — `GET /repos/{owner}/{repo}/actions/tasks`.
     *
     * '''The body is the same envelope [[runs]] returns''', down to the `workflow_runs` key, even though its elements
-    * are tasks; see [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]].
+    * are tasks; see [[com.worxbend.codeberg4s.repositories.actions.wire.WorkflowRunsEnvelopeDto]]. As on [[runs]],
+    * [[com.worxbend.codeberg4s.paging.Page.totalCount]] uses `X-Total-Count` when present and falls back to the body's
+    * `total_count` when headers are absent.
     *
     * '''Failures.''' The group contract above. This is the one operation in the group for which the spec declares a
     * `409`, and it arrives as [[com.worxbend.codeberg4s.CodebergError.Api]] like any other status.
     */
   def tasks(owner: Owner, name: RepoName, query: ActionTaskQuery, params: PageParams): Future[Page[ActionTask]] =
-    pipeline.callPage(RepositoryActionApi.tasksRequest(owner, name, query, params), params)(using
+    pipeline.callEnvelopePage(RepositoryActionApi.tasksRequest(owner, name, query, params), params)(using
       RepositoryActionDecoders.tasks)
 
-  // --- secrets --------------------------------------------------------------
+  // --- workflows ------------------------------------------------------------
 
   /** Starts a workflow by hand — `POST /repos/{owner}/{repo}/actions/workflows/{workflowfilename}/dispatches`.
     *
@@ -311,7 +313,7 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * '''Whether a run is described back is the caller's choice.''' Without [[DispatchWorkflow.returningRunInfo]] the
     * instance answers `204` with an empty body and this yields `None`; with it, `201` and a [[DispatchedWorkflowRun]].
     * Both are success, and the `Option` is that difference rather than a failure mode — see
-    * [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionDecoders]] for how an empty body is read.
+    * `com.worxbend.codeberg4s.repositories.actions.RepositoryActionDecoders` for how an empty body is read.
     *
     * '''The workflow must declare `workflow_dispatch`''', or Forgejo answers `404` — the same status as a missing file,
     * which makes a typo and an undispatchable workflow indistinguishable from the response alone.

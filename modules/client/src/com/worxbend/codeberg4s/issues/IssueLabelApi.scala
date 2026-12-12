@@ -1,8 +1,8 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, removeWithBody, write}
+import com.worxbend.codeberg4s.core.CodebergRequest.{read, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.issues.wire.{EditLabelOptionDto, IssueLabelsOptionDto}
+import com.worxbend.codeberg4s.issues.wire.IssueLabelsOptionDto
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
 
 import scala.concurrent.Future
@@ -176,9 +176,11 @@ final class IssueLabelApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''The label may be named by id or by name'''; see [[LabelRef]], including why the id is the better identifier and
     * what happens to a name containing `/`.
     *
-    * '''Retried''', because the request names exactly which label to detach from exactly which issue and the state
-    * after N attempts is the state after one. Nothing is created and nothing else is touched — the label itself
-    * survives on every other issue, which is what makes this different from [[delete]].
+    * '''Whether this is retried depends on how the label is addressed.''' [[LabelRef.ById]] uses
+    * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], because it names a row id the server never reuses,
+    * so every attempt targets the same label and the state after N attempts is the state after one. [[LabelRef.ByName]]
+    * uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because a label name can be renamed or recreated
+    * between attempts and a retry after a lost success could detach a different label than the caller named.
     *
     * '''Answers `204`''', so there is nothing to return.
     *
@@ -193,7 +195,7 @@ final class IssueLabelApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
   ): Future[Unit] =
     pipeline.callUnit(
       IssueLabelApi.removeFromIssueRequest(owner, name, number, label, command),
-      RetryEligibility.AlwaysRetry,
+      IssueLabelApi.removeEligibility(label),
     )
 
   /** Removes every label from an issue — `DELETE /repos/{owner}/{repo}/issues/{index}/labels`.
@@ -314,18 +316,13 @@ object IssueLabelApi:
       exec.attempt(rail.clearOnIssue(owner, name, number, command))
 
   private def getRequest(owner: Owner, name: RepoName, id: LabelId): CodebergRequest =
-    read(GetOperation, IssueRequests.labelPath(owner, name, id), Nil)
+    LabelScopeRequests.get(GetOperation, IssueRequests.labelsPath(owner, name), id)
 
   private def editRequest(owner: Owner, name: RepoName, id: LabelId, command: EditLabel): CodebergRequest =
-    write(
-      EditOperation,
-      HttpMethod.Patch,
-      IssueRequests.labelPath(owner, name, id),
-      EditLabelOptionDto.render(command),
-    )
+    LabelScopeRequests.edit(EditOperation, IssueRequests.labelsPath(owner, name), id, command)
 
   private def deleteRequest(owner: Owner, name: RepoName, id: LabelId): CodebergRequest =
-    remove(DeleteOperation, IssueRequests.labelPath(owner, name, id))
+    LabelScopeRequests.delete(DeleteOperation, IssueRequests.labelsPath(owner, name), id)
 
   private def listOnIssueRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
     read(ListOnIssueOperation, issueLabelsPath(owner, name, number), Nil)
@@ -356,6 +353,11 @@ object IssueLabelApi:
       IssueLabelsOptionDto.renderUpdate(command),
     )
 
+  private def removeEligibility(label: LabelRef): RetryEligibility =
+    label match
+      case LabelRef.ById(_)   => RetryEligibility.AlwaysRetry
+      case LabelRef.ByName(_) => RetryEligibility.Never
+
   private def removeFromIssueRequest(
       owner: Owner,
       name: RepoName,
@@ -382,4 +384,4 @@ object IssueLabelApi:
     )
 
   private def issueLabelsPath(owner: Owner, name: RepoName, number: IssueNumber): List[String] =
-    IssueRequests.issuePath(owner, name, number) :+ "labels"
+    IssueRequests.issuePath(owner, name, number) :+ LabelScopeRequests.LabelsSegment

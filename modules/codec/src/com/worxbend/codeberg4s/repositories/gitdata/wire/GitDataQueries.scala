@@ -4,6 +4,12 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.CommitSha
 import com.worxbend.codeberg4s.repositories.gitdata.{CommitInclude, CommitStatusQuery, RefName}
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
+import scala.collection.mutable.Builder
+
+import java.lang.StringBuilder as JStringBuilder
 
 /** The query strings the raw-git endpoints send.
   *
@@ -23,7 +29,19 @@ private[codeberg4s] object GitDataQueries:
 
   /** The `shas` parameter of `GET /repos/{owner}/{repo}/git/blobs`. */
   def blobs(shas: Vector[CommitSha]): List[(String, String)] =
-    List("shas" -> shas.map(_.value).mkString(ShaSeparator))
+    val joined = shas.size match
+      case 0 => ""
+      case 1 => shas(0).value
+      case _ =>
+        val builder                         = JStringBuilder()
+        builder.append(shas(0).value).discard
+        @tailrec def loop(index: Int): Unit =
+          if index < shas.size then
+            builder.append(ShaSeparator).append(shas(index).value).discard
+            loop(index + 1)
+        loop(1)
+        builder.toString
+    List("shas" -> joined)
 
   /** The window of `GET /repos/{owner}/{repo}/git/trees/{sha}`, which spells the size `per_page`.
     *
@@ -36,8 +54,8 @@ private[codeberg4s] object GitDataQueries:
     *   whether to descend into subtrees; emitted only when `true`, since `false` is the instance's own default
     */
   def treeWindow(params: PageParams, recursive: Boolean): List[(String, String)] =
-    Option.when(recursive)("recursive" -> "true").toList ++
-      PagingQuery.perPageWindow(params)
+    val window = PagingQuery.perPageWindow(params)
+    if recursive then ("recursive" -> "true") :: window else window
 
   /** The `stat`, `verification` and `files` parameters of `GET /repos/{owner}/{repo}/git/commits/{sha}`.
     *
@@ -47,7 +65,10 @@ private[codeberg4s] object GitDataQueries:
     * `CommitInclude`.
     */
   def commitInclude(include: CommitInclude): List[(String, String)] =
-    include.stat.map(wanted => "stat" -> wanted.toString).toList ++ noteInclude(include)
+    val builder = List.newBuilder[(String, String)]
+    include.stat.foreach(wanted => builder.addOne("stat" -> wanted.toString).discard)
+    appendNoteInclude(builder, include)
+    builder.result()
 
   /** The `verification` and `files` parameters of `GET /repos/{owner}/{repo}/git/notes/{sha}`.
     *
@@ -56,17 +77,23 @@ private[codeberg4s] object GitDataQueries:
     * does not know it.
     */
   def noteInclude(include: CommitInclude): List[(String, String)] =
-    List(
-      include.verification.map(wanted => "verification" -> wanted.toString),
-      include.files.map(wanted        => "files" -> wanted.toString),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    appendNoteInclude(builder, include)
+    builder.result()
+
+  private def appendNoteInclude(
+      builder: Builder[(String, String), List[(String, String)]],
+      include: CommitInclude,
+  ): Unit =
+    include.verification.foreach(wanted => builder.addOne("verification" -> wanted.toString).discard)
+    include.files.foreach(wanted        => builder.addOne("files" -> wanted.toString).discard)
 
   /** The `sort` and `state` filters of `GET /repos/{owner}/{repo}/commits/{ref}/statuses`. */
   def commitStatuses(query: CommitStatusQuery): List[(String, String)] =
-    List(
-      query.sort.map(ordering => "sort" -> ordering.wireValue),
-      query.state.map(wanted  => "state" -> wanted.wireName),
-    ).flatten
+    val builder = List.newBuilder[(String, String)]
+    query.sort.foreach(ordering => builder.addOne("sort" -> ordering.wireValue).discard)
+    query.state.foreach(wanted  => builder.addOne("state" -> wanted.wireName).discard)
+    builder.result()
 
   /** The optional `ref` parameter of `/raw`, `/media`, `/editorconfig` and `/contents`.
     *
@@ -75,4 +102,6 @@ private[codeberg4s] object GitDataQueries:
     * for. Absent means the repository's default branch.
     */
   def atRef(ref: Option[RefName]): List[(String, String)] =
-    ref.map(name => "ref" -> name.value).toList
+    ref match
+      case Some(name) => List("ref" -> name.value)
+      case None       => Nil

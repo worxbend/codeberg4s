@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
+import com.worxbend.codeberg4s.codec.Json
+
 import munit.FunSuite
 
 /** Projecting the embedded repository object of an `ActionRun` to a slug. */
@@ -32,6 +34,15 @@ final class ActionRepoRefDtoSuite extends FunSuite:
     val dto = ActionRepoRefDto(name = Some("a/b"), ownerLogin = Some("alice"), fullName = Some("alice/x"))
 
     assertEquals(dto.toSlug.map(_.value), Some("alice/x"))
+
+  test("toSlug returns None when owner.login/name cannot form a slug and full_name is absent"):
+    assertEquals(ActionRepoRefDto(name = None, ownerLogin = None, fullName = None).toSlug, None)
+    assertEquals(ActionRepoRefDto(name = Some("a/b"), ownerLogin = Some("alice"), fullName = None).toSlug, None)
+
+  test("JsonDecoder[ActionRepoRefDto] reads owner.login, name, and full_name from JSON"):
+    val decoded = Json.decode[ActionRepoRefDto]("""{"name":"repo","owner":{"login":"alice"},"full_name":"other/x"}""")
+    assertEquals(decoded.map(_.toSlug.map(_.value)), Right(Some("alice/repo")))
+    assertEquals(Json.decode[ActionRepoRefDto]("""{}""").map(_.toSlug), Right(None))
 
   private def fromFullName(fullName: String): Option[String] =
     ActionRepoRefDto(name = None, ownerLogin = None, fullName = Some(fullName)).toSlug.map(_.value)

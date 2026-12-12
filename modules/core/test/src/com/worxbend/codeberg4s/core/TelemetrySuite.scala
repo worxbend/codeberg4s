@@ -23,3 +23,13 @@ final class TelemetrySuite extends FunSuite:
     val error = ValidationError("owner", "must not be blank")
 
     assertEquals(telemetry.onError(context, error), Right(()))
+
+  test("isNoOp identifies Telemetry.noOp and rejects custom sinks"):
+    val custom: Telemetry[Exec.Result] = new Telemetry[Exec.Result]:
+      override def onRequest(ctx: CallContext): Exec.Result[Unit]               = Right(())
+      override def onResponse(ctx: CallContext, status: Int): Exec.Result[Unit] = Right(())
+      override def onError(ctx: CallContext, error: com.worxbend.codeberg4s.CodebergError): Exec.Result[Unit] =
+        Right(())
+
+    assert(Telemetry.isNoOp(telemetry))
+    assert(!Telemetry.isNoOp(custom))

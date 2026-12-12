@@ -291,6 +291,16 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(pathOf(backend), s"$Endpoint/13726/reviews/1654076/undismissals")
         assertEquals(bodyOf(backend), "")
 
+  test("pulls.reviews.undismiss is never retried, because a repeat returns 422 once no longer dismissed"):
+    val backend = RecordingBackend(flakyThen(200, PullRequestReviewApiSuite.ReviewBody))
+
+    onApi(backend): api =>
+      api.reviews.attempt
+        .undismiss(Handle, Name, Number, Reviewed)
+        .map: outcome =>
+          assert(outcome.isLeft, s"the undismissal must not be retried into a success, got $outcome")
+          assertEquals(backend.allInteractions.size, 1, "the undismissal was repeated")
+
   // --- review comments ------------------------------------------------------
 
   test("pulls.reviews.comments.list reads the whole set, because the endpoint declares no paging"):

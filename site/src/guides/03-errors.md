@@ -44,11 +44,15 @@ answered anything at all, you get `Api`.
 
 `ResponseTooLarge` is the one case where something did begin to arrive. This
 library reads whole bodies into memory, so every request carries a byte bound
-(`CodebergConfig.maxResponseBodyBytes`, and `maxDownloadBodyBytes` for the ZIP
-downloads); a body that passes it is abandoned part-read, which leaves no status
-to map and no body to decode. It is also the one transport cause besides `Tls`
-and `Interrupted` that is never retried — repeating the call would download the
-oversized body again on every attempt.
+(`CodebergConfig.maxResponseBodyBytes`, and `maxDownloadBodyBytes` for the
+binary downloads on `client.repos.actions` and `client.repos.git.files`); a body
+that passes it is abandoned part-read, which leaves no status to map and no body
+to decode. Plain-text and HTML endpoints — diffs, raw text files, job logs,
+signing keys, GPG verification challenges, and markdown rendering — read under
+`maxResponseBodyBytes` without JSON parsing, so they cannot fail with
+`DecodingFailed` from malformed JSON. `ResponseTooLarge` is also the one
+transport cause besides `Tls` and `Interrupted` that is never retried —
+repeating the call would download the oversized body again on every attempt.
 
 ## The two rails
 

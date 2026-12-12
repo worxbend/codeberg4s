@@ -79,8 +79,8 @@ final case class ReleaseDto(
     for
       identifier <- Wire.validated(at, "id", id)(ReleaseId.from)
       tag        <- Wire.validated(at, "tag_name", tagName)(TagName.from)
-      publisher  <- Wire.nested(at, "author", author)(_.toDomainAt(_))
-      attached   <- WireModel.all(at.field("assets"), assets)
+      publisher  <- Wire.nestedModel(at, "author", author)
+      attached   <- WireModel.allField(at, "assets", assets)
     yield Release(
       id                = identifier,
       tagName           = tag,

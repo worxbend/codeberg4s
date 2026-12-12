@@ -16,12 +16,13 @@ import com.worxbend.codeberg4s.codec.JsonDecoder
   * The key is `workflow_runs` in both, including the one whose elements are tasks. That is Forgejo's spelling, not a
   * transcription error.
   *
-  * ==`total_count` is carried and not used==
+  * ==How `total_count` is used==
   *
-  * [[com.worxbend.codeberg4s.core.ApiPipeline.callPage]] builds a [[com.worxbend.codeberg4s.paging.Page]] from the
-  * response '''headers''', so [[com.worxbend.codeberg4s.paging.Page.totalCount]] reports `X-Total-Count` and never this
-  * field. The two should agree; nothing forces them to, and a caller who needs the body's own count reads it from a DTO
-  * rather than from a page.
+  * [[com.worxbend.codeberg4s.core.ApiPipeline.callEnvelopePage]] and
+  * [[com.worxbend.codeberg4s.core.Pages.fromEnvelope]] give `X-Total-Count` precedence when present, and fall back to
+  * this field when headers are absent. The two should agree; nothing forces them to, and this fallback ensures
+  * [[com.worxbend.codeberg4s.paging.Page.totalCount]] and next-page synthesis still work when an instance or proxy
+  * omits paging headers.
   *
   * @param totalCount
   *   how many items the whole collection holds, as the body reports it

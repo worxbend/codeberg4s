@@ -6,7 +6,6 @@ import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEl
 import com.worxbend.codeberg4s.issues.wire.{
   CreateIssueCommentOptionDto,
   CreateIssueOptionDto,
-  CreateLabelOptionDto,
   EditDeadlineOptionDto,
   EditIssueOptionDto,
   IssueQueries
@@ -598,12 +597,7 @@ object IssueApi:
     read(ListLabelsOperation, IssueRequests.labelsPath(owner, name), PagingQuery.window(params))
 
   private def createLabelRequest(owner: Owner, name: RepoName, command: CreateLabel): CodebergRequest =
-    write(
-      CreateLabelOperation,
-      HttpMethod.Post,
-      IssueRequests.labelsPath(owner, name),
-      CreateLabelOptionDto.render(command),
-    )
+    LabelScopeRequests.create(CreateLabelOperation, IssueRequests.labelsPath(owner, name), command)
 
   private def listMilestonesRequest(
       owner: Owner,

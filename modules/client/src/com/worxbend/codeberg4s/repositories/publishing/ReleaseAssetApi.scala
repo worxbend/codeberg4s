@@ -54,7 +54,6 @@ import scala.concurrent.Future
   * repeat uploads the file a second time and Forgejo keeps both. The edit and the delete say what they do on their own
   * methods.
   */
-
 final class ReleaseAssetApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -145,8 +144,6 @@ final class ReleaseAssetApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
     */
   def deleteAsset(owner: Owner, name: RepoName, id: ReleaseId, asset: AssetId): Future[Unit] =
     pipeline.callUnit(ReleaseAssetApi.deleteAssetRequest(owner, name, id, asset), RetryEligibility.Never)
-
-  // --- tags -----------------------------------------------------------------
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object ReleaseAssetApi:

@@ -44,28 +44,17 @@ final case class ReleaseAssetDto(
     * absent `size` or `download_count` becomes `0`.
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ReleaseAsset] =
-    AttachmentDto.convertAt(at, asAttachment, Right.apply): (identifier, fileName, byteSize, downloads, created) =>
-      ReleaseAsset(
-        id                 = identifier,
-        name               = fileName,
-        size               = byteSize,
-        downloadCount      = downloads,
-        createdAt          = created,
-        uuid               = uuid,
-        browserDownloadUrl = browserDownloadUrl,
-      )
-
-  private def asAttachment: AttachmentDto =
-    AttachmentDto(
-      id                 = id,
-      name               = name,
-      size               = size,
-      downloadCount      = downloadCount,
-      createdAt          = createdAt,
-      uuid               = uuid,
-      browserDownloadUrl = browserDownloadUrl,
-      attachmentType     = assetType,
-    )
+    AttachmentDto.convertAt(at, id, name, size, downloadCount, createdAt, Right.apply):
+      (identifier, fileName, byteSize, downloads, created) =>
+        ReleaseAsset(
+          id                 = identifier,
+          name               = fileName,
+          size               = byteSize,
+          downloadCount      = downloads,
+          createdAt          = created,
+          uuid               = uuid,
+          browserDownloadUrl = browserDownloadUrl,
+        )
 
 object ReleaseAssetDto:
 

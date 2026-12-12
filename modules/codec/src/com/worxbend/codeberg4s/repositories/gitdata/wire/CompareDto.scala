@@ -32,8 +32,8 @@ final case class CompareDto(
     */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, CommitComparison] =
     for
-      history <- WireModel.all(at.field("commits"), commits)
-      changed <- WireModel.all(at.field("files"), files)
+      history <- WireModel.allField(at, "commits", commits)
+      changed <- WireModel.allField(at, "files", files)
     yield CommitComparison(totalCommits = totalCommits.getOrElse(0L), commits = history, files = changed)
 
 object CompareDto:

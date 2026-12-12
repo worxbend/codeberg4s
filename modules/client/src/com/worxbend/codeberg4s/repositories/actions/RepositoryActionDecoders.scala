@@ -1,8 +1,9 @@
 package com.worxbend.codeberg4s.repositories.actions
 
+import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.client.{PlainText, WireDecode}
-import com.worxbend.codeberg4s.codec.Json
-import com.worxbend.codeberg4s.core.Decode
+import com.worxbend.codeberg4s.codec.{Json, JsonDecoder, WireModel}
+import com.worxbend.codeberg4s.core.{Decode, ListEnvelope}
 import com.worxbend.codeberg4s.repositories.actions.wire.{
   ActionArtifactDto,
   ActionRunDto,
@@ -26,6 +27,12 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
   */
 private[actions] object RepositoryActionDecoders:
 
+  /** Where the elements of a `{"total_count", "workflow_runs"}` envelope sit, so a bad element reports
+    * `$.workflow_runs[n]...`.
+    */
+  private val EntriesPath: JsonPath =
+    JsonPath.Root.field(WorkflowRunsEnvelopeDto.EntriesKey)
+
   /** One artifact object. */
   val artifact: Decode[ActionArtifact] =
     WireDecode.model(Json.decoder[ActionArtifactDto])
@@ -38,18 +45,21 @@ private[actions] object RepositoryActionDecoders:
   val run: Decode[ActionRun] =
     WireDecode.model(Json.decoder[ActionRunDto])
 
-  /** The `{"total_count", "workflow_runs"}` envelope the run listing returns, unwrapped to its runs. */
-  val runs: Decode[Vector[ActionRun]] =
-    WireDecode.envelope(
-      Json.decoder[WorkflowRunsEnvelopeDto[ActionRunDto]],
-      WorkflowRunsEnvelopeDto.EntriesKey
-    )(_.entries)
+  /** The `{"total_count", "workflow_runs"}` envelope the run listing returns: its runs, and the body's own
+    * `total_count`, which stands in for `X-Total-Count` when the instance omits that header.
+    */
+  val runs: Decode[ListEnvelope[ActionRun]] =
+    workflowEnvelope[ActionRunDto, ActionRun]
 
   /** The same envelope as [[runs]], carrying tasks. The key is `workflow_runs` there too; see the envelope's note. */
-  val tasks: Decode[Vector[ActionTask]] =
-    WireDecode.envelope(Json.decoder[WorkflowRunsEnvelopeDto[ActionTaskDto]], WorkflowRunsEnvelopeDto.EntriesKey)(
-      _.entries
-    )
+  val tasks: Decode[ListEnvelope[ActionTask]] =
+    workflowEnvelope[ActionTaskDto, ActionTask]
+
+  private def workflowEnvelope[D <: WireModel[A], A](using JsonDecoder[D]): Decode[ListEnvelope[A]] =
+    WireDecode.single(Json.decoder[WorkflowRunsEnvelopeDto[D]]): dto =>
+      WireModel
+        .all(EntriesPath, dto.entries)
+        .map(items => ListEnvelope(items, ListEnvelope.countOf(dto.totalCount)))
 
   /** Every shape the organisation and account Actions surfaces answer too, decoded by [[ActionDecoders]].
     *

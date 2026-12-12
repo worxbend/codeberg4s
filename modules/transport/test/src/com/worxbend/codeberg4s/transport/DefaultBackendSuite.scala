@@ -15,6 +15,10 @@ import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.jdk.OptionConverters.RichOptional
 
 import java.net.Authenticator
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
 import java.net.http.HttpClient
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -87,6 +91,66 @@ final class DefaultBackendSuite extends FunSuite:
       SttpHttpPort.proxyCredentialsFor(Authenticator.RequestorType.SERVER, DefaultBackendSuite.ProxyAuth),
       None,
     )
+
+  test("proxy configuration without auth installs the proxy selector and no authenticator"):
+    val options = BackendOptions.httpProxy("127.0.0.1", 8080)
+    withExecutor: executor =>
+      val client = SttpHttpPort.httpClient(DefaultBackendSuite.ConnectTimeout, executor, options.proxy)
+      try
+        val selector = client.proxy.toScala.getOrElse(fail("expected a ProxySelector on the configured HttpClient"))
+        val selected = selector.select(URI.create("https://codeberg.org"))
+        assertEquals(selected.size(), 1)
+        assertEquals(selected.get(0).`type`(), Proxy.Type.HTTP)
+        assertEquals(selected.get(0).address(), InetSocketAddress.createUnresolved("127.0.0.1", 8080))
+        assertEquals(client.authenticator.toScala, None)
+      finally client.shutdown()
+
+  test("proxy configuration with auth installs ProxyAuthenticator answering only proxy challenges"):
+    val options = BackendOptions.httpProxy("127.0.0.1", 8080, "alice", "s3cret")
+    withExecutor: executor =>
+      val client = SttpHttpPort.httpClient(DefaultBackendSuite.ConnectTimeout, executor, options.proxy)
+      try
+        assert(client.proxy.toScala.isDefined, "expected a ProxySelector on the configured HttpClient")
+        val authenticator =
+          client.authenticator.toScala.getOrElse(fail("expected a ProxyAuthenticator on the configured HttpClient"))
+        val proxyUrl      = URI.create("http://127.0.0.1:8080").toURL
+        val proxyAnswer   = Option(
+          authenticator.requestPasswordAuthenticationInstance(
+            "127.0.0.1",
+            InetAddress.getLoopbackAddress,
+            8080,
+            "http",
+            "proxy",
+            "Basic",
+            proxyUrl,
+            Authenticator.RequestorType.PROXY,
+          )
+        )
+        val serverAnswer  = Option(
+          authenticator.requestPasswordAuthenticationInstance(
+            "codeberg.org",
+            InetAddress.getLoopbackAddress,
+            443,
+            "https",
+            "origin",
+            "Basic",
+            URI.create("https://codeberg.org").toURL,
+            Authenticator.RequestorType.SERVER,
+          )
+        )
+        assertEquals(proxyAnswer.map(_.getUserName), Some("alice"))
+        assertEquals(proxyAnswer.map(_.getPassword.mkString), Some("s3cret"))
+        assertEquals(serverAnswer, None)
+      finally client.shutdown()
+
+  test("httpClient with a non-Executor ExecutionContext omits custom executor wiring"):
+    val client = SttpHttpPort.httpClient(DefaultBackendSuite.ConnectTimeout, ExecutionContext.global, None)
+    try assertEquals(client.followRedirects, HttpClient.Redirect.NEVER)
+    finally client.shutdown()
+
+  test("zero-arg defaultBackend builds a closeable backend"):
+    val backend = SttpHttpPort.defaultBackend()
+    Await.result(backend.close(), DefaultBackendSuite.TerminationLimit)
 
   /** Runs `use` against an execution context that is also an `ExecutorService`, and shuts that service down afterwards.
     *

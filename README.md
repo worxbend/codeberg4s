@@ -260,7 +260,7 @@ import com.worxbend.codeberg4s.users.Username
 
 import scala.concurrent.Future
 
-val me: Future[String] = client.users.current().map(_.login)
+val me: Future[String] = client.users.current().map(_.login.value)
 
 val theirRepos: Either[ValidationError, Future[Page[Repository]]] =
   Username.from("earl-warren").map(who => client.users.repositories(who, PageParams.First))
@@ -273,7 +273,7 @@ anonymous `GET /users/{username}/followers` — measured, not guessed
 
 ### `client.issues`
 
-Ten operations. Filters are a value, not a pile of `Option` parameters:
+Fourteen operations. Filters are a value, not a pile of `Option` parameters:
 
 ```scala
 import com.worxbend.codeberg4s.issues.IssueQuery
@@ -310,7 +310,7 @@ timestamp, so "closed" and "when" cannot get out of step.
 
 ### `client.pulls`
 
-Eight operations. `head` is `PullRequestHead`, which is either a branch in this
+Thirteen operations. `head` is `PullRequestHead`, which is either a branch in this
 repository or the `owner:branch` form a fork needs; there is no way to pass one
 where the other was meant:
 
@@ -361,7 +361,7 @@ merely closed is the bug that shape prevents.
 
 ### `client.organizations`
 
-Ten operations, covering organisations, their repositories and members, and
+Fifteen operations, covering organisations, their repositories and members, and
 teams. Teams are rooted at `/teams/{id}` rather than under the organisation,
 which is why `getTeam` takes only an id:
 
@@ -423,8 +423,9 @@ page, because Forgejo adds subject types between releases.
 
 ### `client.misc`
 
-Six operations: markdown rendering in two forms, the three `settings/*`
-endpoints, and the instance signing key.
+Seventeen operations: markdown and markup rendering, the four `settings/*`
+endpoints, the GPG and SSH signing keys, the template catalogues, `nodeInfo` and
+`actionsRun`.
 
 ```scala
 import com.worxbend.codeberg4s.miscellaneous.MarkdownMode
@@ -494,7 +495,7 @@ channel materialised, so the two cannot drift.
 | `WalkTruncated`     | a `PageWalk` hit its page cap with pages still to come            | walk again from `resumeFrom`, or narrow the query |
 
 There is **no** `RateLimited` case. Forgejo reports rate limiting as an
-ordinary `429`, so it arrives as `Api(ctx, 429, body)` — and the retry engine
+ordinary `429`, so it arrives as `Api(ctx, 429, body, _)` — and the retry engine
 has usually already honoured `Retry-After` and given up before you see it,
 which arrives as `RetriesExhausted` wrapping that `Api`.
 
@@ -672,11 +673,12 @@ before full materialization. Compressed wire size is not the decoded-byte limit.
   largest JSON body Forgejo produces is a file's contents, a blob capped by the
   instance's `default_max_blob_size` (10 MiB on codeberg.org) and then
   base64-encoded, which costs four bytes per three; 16 MiB clears that.
-- `maxDownloadBodyBytes` — 50 MiB, applied only to the two ZIP-fetching
-  operations, `client.repos.actions.downloadArtifact` and `downloadRunLogs`. An artifact is whatever a workflow uploaded, so nothing
-  about `default_max_blob_size` bounds it, and one shared number would have had
-  to be either too small for ordinary artifacts or too large to bound JSON
-  usefully.
+- `maxDownloadBodyBytes` — 50 MiB, applied to the binary download
+  operations: `client.repos.actions` (`downloadArtifact`, `downloadRunLogs`) and
+  `client.repos.git.files` (`getRawFileBytes`, `getMediaFile`, `getArchive`). An
+  artifact, LFS object or source archive is not bounded by
+  `default_max_blob_size`, and one shared number would have had to be either too
+  small for downloads or too large to bound JSON usefully.
 
 Exceeding either bound is **not** retried. Repeating the call would download the
 oversized body once per attempt, which turns one oversized response into
@@ -824,7 +826,7 @@ unconfigured client is completely silent.
 
 ```bash
 ./mill modules.__.compile      # warnings are errors
-./mill modules.__.test         # unit tests (1072 today)
+./mill modules.__.test         # unit tests (5760 today)
 ./mill modules.__.reformat     # scalafmt
 ./mill modules.__.fix          # scalafix
 ./verify.sh                    # the pre-handoff gate
@@ -874,8 +876,8 @@ CODEBERG_IT=1 CODEBERG_IT_TOKEN=... \
 CODEBERG_IT=1 ./mill modules.it.test
 ```
 
-The live suite is read-only by construction — six `GET`s against a repository
-it does not own — and must stay that way.
+The live suite is read-only by construction — seven `GET`s against public
+endpoints on codeberg.org — and must stay that way.
 
 ## Design decisions
 

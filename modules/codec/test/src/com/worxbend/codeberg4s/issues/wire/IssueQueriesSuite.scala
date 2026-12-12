@@ -37,9 +37,14 @@ final class IssueQueriesSuite extends FunSuite with ValidatedFixtures:
     assertEquals(IssueQueries.issues(IssueQuery.Empty.withLabels(Vector.empty)), Nil)
 
   test("milestone titles are joined the same way"):
+    val nextRelease = orFail(MilestoneTitle.from("Forgejo v1.19.0-0"))
     assertEquals(
       IssueQueries.issues(IssueQuery.Empty.withMilestones(Vector(Release))),
       List("milestones" -> "Forgejo v1.18.0-0"),
+    )
+    assertEquals(
+      IssueQueries.issues(IssueQuery.Empty.withMilestones(Vector(Release, nextRelease))),
+      List("milestones" -> "Forgejo v1.18.0-0,Forgejo v1.19.0-0"),
     )
 
   test("timestamps are rendered as RFC-3339 with a Z offset, the form Go parses"):

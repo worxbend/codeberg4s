@@ -6,8 +6,9 @@ import com.worxbend.codeberg4s.{DiagnosticText, TransportCause}
 
 import scala.annotation.tailrec
 
+import java.lang.StringBuilder as JStringBuilder
 import java.nio.charset.StandardCharsets
-import java.util.{Base64, Locale}
+import java.util.Base64
 
 /** Scrubs configured credentials from diagnostics, never from response data handed to a decoder. */
 private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[String], headerSecrets: Vector[String]):
@@ -32,11 +33,10 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     if matches.isEmpty || limit <= 0 || !DiagnosticRedaction.containsAny(value, matches) then
       DiagnosticText.prefix(value, limit)
     else
-      val result                                                = StringBuilder(limit)
+      val result                                                = JStringBuilder(limit)
       @tailrec def append(index: Int, withheldUntil: Int): Unit =
         if index < limit then
-          val matchedUntil = matches.foldLeft(index): (end, secret) =>
-            if value.startsWith(secret, index) then math.max(end, index + secret.length) else end
+          val matchedUntil = DiagnosticRedaction.maxMatchEnd(value, matches, index)
           if matchedUntil > index && index >= withheldUntil then result.append(Redaction.Mask).discard
           val nextBoundary = math.max(withheldUntil, matchedUntil)
           if index >= nextBoundary then result.append(value.charAt(index)).discard
@@ -92,6 +92,15 @@ private[codeberg4s] object DiagnosticRedaction:
       (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
 
+  private def maxMatchEnd(value: String, matches: Vector[String], index: Int): Int =
+    @tailrec def loop(matchIndex: Int, end: Int): Int =
+      if matchIndex >= matches.size then end
+      else
+        val secret  = matches(matchIndex)
+        val nextEnd = if value.startsWith(secret, index) then math.max(end, index + secret.length) else end
+        loop(matchIndex + 1, nextEnd)
+    loop(0, index)
+
   private def containsAny(text: String, matches: Vector[String]): Boolean =
     @tailrec def loop(index: Int): Boolean =
       if index >= matches.size then false
@@ -108,16 +117,22 @@ private[codeberg4s] object DiagnosticRedaction:
       else Vector(secret, upper, lower)
 
   private def lowerPercentHex(encoded: String): String =
-    val builder                         = StringBuilder(encoded.length)
+    val builder                         = JStringBuilder(encoded.length)
     @tailrec def loop(index: Int): Unit =
       if index < encoded.length then
-        val char = encoded.charAt(index)
-        if char.equals('%') && index + 2 < encoded.length then
-          builder.append('%').discard
-          builder.append(encoded.substring(index + 1, index + 3).toLowerCase(Locale.ROOT)).discard
-          loop(index + 3)
-        else
-          builder.append(char).discard
-          loop(index + 1)
+        encoded.charAt(index) match
+          case '%' if index + 2 < encoded.length =>
+            builder
+              .append('%')
+              .append(lowerAsciiHex(encoded.charAt(index + 1)))
+              .append(lowerAsciiHex(encoded.charAt(index + 2)))
+              .discard
+            loop(index + 3)
+          case char                              =>
+            builder.append(char).discard
+            loop(index + 1)
     loop(0)
     builder.toString
+
+  private def lowerAsciiHex(char: Char): Char =
+    if char >= 'A' && char <= 'F' then (char + ('a' - 'A')).toChar else char

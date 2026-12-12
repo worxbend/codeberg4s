@@ -1,5 +1,10 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.annotation.tailrec
+import scala.collection.immutable.VectorBuilder
+
 /** Builds the JSON scalars and arrays a request body is made of.
   *
   * [[JsonValue.Num]] puts a whole number into the document model's `Long` case, so an `int64` identifier reaches the
@@ -10,6 +15,8 @@ package com.worxbend.codeberg4s.codec
   * it, so the spelling of an `int64` field is decided here rather than once per group.
   */
 private[codeberg4s] object WireValues:
+
+  private val EmptyArr: JsonValue = JsonValue.Arr(Vector.empty)
 
   /** One identifier as a JSON number. */
   def identifier(value: Long): JsonValue =
@@ -24,8 +31,45 @@ private[codeberg4s] object WireValues:
 
   /** A JSON array of identifiers, in the order given. */
   def identifiers(values: Vector[Long]): JsonValue =
-    JsonValue.Arr.from(values.map(identifier))
+    identifiersOf(values)(identity)
+
+  /** A JSON array of identifiers extracted from `values`, in the order given, without intermediate vector allocation. */
+  def identifiersOf[A](values: Vector[A])(extract: A => Long): JsonValue =
+    arrayOf(values)(value => identifier(extract(value)))
 
   /** A JSON array of strings, in the order given. */
   def strings(values: Vector[String]): JsonValue =
-    JsonValue.Arr.from(values.map(JsonValue.Str.apply))
+    stringsOf(values)(identity)
+
+  /** A JSON array of strings extracted from `values`, in the order given, without intermediate vector allocation. */
+  def stringsOf[A](values: Vector[A])(extract: A => String): JsonValue =
+    arrayOf(values)(value => JsonValue.Str(extract(value)))
+
+  /** Appends `key -> JsonValue.Str(value)` to `builder` when `value` is present. */
+  def appendStr(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[String]): Unit =
+    appendField(builder, key, value)(JsonValue.Str.apply)
+
+  /** Appends `key -> JsonValue.Bool(value)` to `builder` when `value` is present. */
+  def appendBool(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Boolean]): Unit =
+    appendField(builder, key, value)(JsonValue.Bool.apply)
+
+  private def appendField[A](
+      builder: VectorBuilder[(String, JsonValue)],
+      key: String,
+      value: Option[A],
+  )(encode: A => JsonValue): Unit =
+    value match
+      case Some(present) => builder.addOne(key -> encode(present)).discard
+      case None          => ()
+
+  private def arrayOf[A](values: Vector[A])(render: A => JsonValue): JsonValue =
+    if values.isEmpty then EmptyArr
+    else
+      val builder                         = Vector.newBuilder[JsonValue]
+      builder.sizeHint(values.size)
+      @tailrec def loop(index: Int): Unit =
+        if index < values.size then
+          builder.addOne(render(values(index))).discard
+          loop(index + 1)
+      loop(0)
+      JsonValue.Arr(builder.result())

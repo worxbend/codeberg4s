@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.repositories.gitdata
 
 import com.worxbend.codeberg4s.{PathSegment, ValidationError}
 
+import scala.annotation.tailrec
+
 /** The `basehead` path parameter of `GET /repos/{owner}/{repo}/compare/{basehead}` — two refs joined by `...`.
   *
   * Forgejo spells a comparison as one path parameter, `base...head`, and matches it with a wildcard because either half
@@ -50,12 +52,12 @@ object CompareRange:
     * `x/...y...z` from `x/...y` and `z`, and splitting it at the first `...` would leave the base `x/`.
     */
   private def joinsTwoRefs(value: String): Boolean =
-    separatorIndices(value).exists: at =>
-      isRefPath(value.substring(0, at)) && isRefPath(value.substring(at + Separator.length))
-
-  /** The index of every [[Separator]] occurrence in `value`, overlapping ones included. */
-  private def separatorIndices(value: String): Iterator[Int] =
-    Iterator.iterate(value.indexOf(Separator))(at => value.indexOf(Separator, at + 1)).takeWhile(_ >= 0)
+    @tailrec def loop(from: Int): Boolean =
+      val at = value.indexOf(Separator, from)
+      if at < 0 then false
+      else if isRefPath(value.substring(0, at)) && isRefPath(value.substring(at + Separator.length)) then true
+      else loop(at + 1)
+    loop(0)
 
   /** True when `half` is a valid multi-segment path as given; an empty half is not one. */
   private def isRefPath(half: String): Boolean =
@@ -67,4 +69,4 @@ object CompareRange:
     def value: String = range
 
     /** The range split on `/`, for appending to a request path one segment at a time. */
-    def segments: List[String] = range.split('/').toList
+    def segments: List[String] = PathSegment.split(range)

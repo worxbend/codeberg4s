@@ -51,7 +51,6 @@ import scala.concurrent.Future
   * The two listings use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. The writes name both ends of
   * one edge and state the whole intended state, so each says on its own method how it is retried.
   */
-
 final class IssueDependencyApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */

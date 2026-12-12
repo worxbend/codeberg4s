@@ -60,11 +60,11 @@ import scala.concurrent.Future
   *
   * ==Retries==
   *
-  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Every `POST` uses
-  * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because Forgejo offers no idempotency key. The two
-  * remaining writes — the settings `PATCH` and the two `DELETE`s — are retried, and each states its own argument: all
-  * three name the authenticated account, which is an identity the instance never reassigns, and all three end in the
-  * state they asked for however many times they run.
+  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Every `POST` and the settings `PATCH`
+  * use [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because Forgejo offers no idempotency key or
+  * conditional-update check. The two `DELETE`s — [[deleteAvatar]] and [[deleteEmails]] — are retried, and each states
+  * its own argument: both name the authenticated account, which is an identity the instance never reassigns, and both
+  * end in the state they asked for however many times they run.
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -89,10 +89,9 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** Changes the account's settings — `PATCH /user/settings`.
     *
-    * '''Retried''', because the request names one identity the instance never reassigns — the account the credentials
-    * belong to — and states the value it wants each key it mentions to have. Applying that twice leaves the account
-    * exactly where applying it once would, and creates nothing. Unlike a delete there is not even a `404` to explain
-    * afterwards: a retry after a lost success simply reports the settings in the state that was asked for.
+    * '''Never retried.''' Although the request names the authenticated account, the body is a partial `PATCH` payload
+    * and Forgejo offers no `ETag` or conditional-update check, so a repeat after a lost response can overwrite
+    * concurrent edits made in the meantime. A caller who knows their update is safe to repeat can re-issue the call.
     *
     * '''What the command does not mention is left alone'''; see [[UpdateUserSettings]] for how clearing a field is
     * spelled differently from leaving it untouched.
@@ -103,7 +102,7 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     * ship produces.
     */
   def updateSettings(command: UpdateUserSettings): Future[UserSettings] =
-    pipeline.call(UserAccountApi.updateSettingsRequest(command), RetryEligibility.AlwaysRetry)(using
+    pipeline.call(UserAccountApi.updateSettingsRequest(command), RetryEligibility.Never)(using
       UserAccountDecoders.settings)
 
   // --- avatar ---------------------------------------------------------------
@@ -245,9 +244,11 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** Creates a repository owned by the account — `POST /user/repos`.
     *
-    * '''No owner in the path, and that is the point.''' The repository belongs to whoever the credentials are; the
-    * admin and organisation creation routes are how a repository is made for someone else, and neither is in this
-    * group.
+    * '''No owner in the path, and that is the point.''' The repository belongs to whoever the credentials are and
+    * shares `AccountRequests.path("repos")` with
+    * [[com.worxbend.codeberg4s.repositories.admin.RepositoryAdminApi.create]] (which calls the same endpoint with
+    * [[com.worxbend.codeberg4s.repositories.admin.CreateRepository]]). The migration and organisation creation routes
+    * are how a repository is created for a remote source or another owner, and neither is in this group.
     *
     * '''Never retried.''' Forgejo offers no idempotency key. The practical effect of a repeat is a `409` rather than a
     * duplicate — the name is unique per owner — but a `409` after a lost success is indistinguishable from a `409`

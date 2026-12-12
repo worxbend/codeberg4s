@@ -56,8 +56,10 @@ import scala.concurrent.Future
   * ==Paging==
   *
   * Only [[list]] takes a [[com.worxbend.codeberg4s.paging.PageParams]], and even that one gets no `Link` header —
-  * `golden/MANIFEST.md` records `X-Total-Count` and nothing else — so the page it returns always reports itself as the
-  * last one. The rest of the reads here declare no `page` or `limit` at all and return a plain `Vector`.
+  * `golden/MANIFEST.md` records `X-Total-Count` and nothing else — so `nextPage` is synthesised from `X-Total-Count` by
+  * [[com.worxbend.codeberg4s.core.Pages]] while `page × items.size < totalCount` (at the cost of one extra empty
+  * request when the last page is short). The rest of the reads here declare no `page` or `limit` at all and return a
+  * plain `Vector`.
   *
   * ==Evidence==
   *
@@ -66,7 +68,6 @@ import scala.concurrent.Future
   * without credentials, so those models are derived from `spec/swagger.v1.json` and say so on their own types. Should a
   * capture ever contradict one, the capture wins.
   */
-
 final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -284,8 +285,9 @@ final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * request's timeline and sends the notifications that comment triggers, so a repeat after a lost success leaves a
     * second timeline entry and a second round of notifications, for a dismissal that already happened. That is a
     * created thing, and the bar for [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] is that nothing is
-    * created. [[undismiss]] is different: Forgejo writes no comment on the way back, which is why it is still retried.
-    * [[list]] resolves the uncertainty after a failed attempt — [[Review.isDismissed]] says whether it took.
+    * created. [[undismiss]] is also never retried, for a different reason: Forgejo answers `422` once the review is no
+    * longer dismissed. [[list]] resolves the uncertainty after a failed attempt — [[Review.isDismissed]] says whether
+    * it took.
     *
     * '''Answers `200`''' with the dismissed review as the body, so [[Review.isDismissed]] can be read back immediately.
     *
@@ -310,10 +312,10 @@ final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     * Puts a dismissed review back into the approval count. It carries no body: the review id is the whole request, and
     * there is nothing to say about restoring one.
     *
-    * '''Retried''' under [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]], unlike [[dismiss]]: it clears a
-    * flag on one review named by an instance-wide id, clearing it twice leaves the same state, and — the difference
-    * that matters — Forgejo writes no timeline comment and sends no notification on the way back, so a repeat after a
-    * lost success creates nothing.
+    * '''Never retried''', under [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]: Forgejo returns `422` when a
+    * review is no longer dismissed, so a retry after a lost `200` turns a request that worked into a `422` failure
+    * indistinguishable from a review that was never dismissed. Confirming with [[get]] or [[list]] resolves the
+    * uncertainty; retrying does not.
     *
     * '''Answers `200`''' with the restored review as the body.
     *
@@ -328,7 +330,7 @@ final class PullRequestReviewApi private[codeberg4s] (pipeline: ApiPipeline[Futu
   ): Future[Review] =
     pipeline.call(
       PullRequestReviewApi.undismissReviewRequest(owner, name, number, review),
-      RetryEligibility.AlwaysRetry,
+      RetryEligibility.Never,
     )(using PullRequestDecoders.review)
 
 /** The requests this group issues, its operation ids, and its typed rail. */

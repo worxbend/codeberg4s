@@ -64,7 +64,6 @@ import scala.concurrent.Future
   * each write says which case it is on its own method, and [[updateVariable]] decides per call because a rename moves
   * the target and a plain value change does not.
   */
-
 final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -139,7 +138,7 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
       using RepositoryActionDecoders.jobs
     )
 
-  // --- tasks ----------------------------------------------------------------
+  // --- secrets --------------------------------------------------------------
 
   /** Lists a repository's secrets — `GET /repos/{owner}/{repo}/actions/secrets`.
     *
@@ -267,8 +266,6 @@ final class RepositoryActionConfigApi private[codeberg4s] (pipeline: ApiPipeline
       RepositoryActionConfigApi.deleteVariableRequest(owner, name, variableName),
       ActionRetries.deleteByName,
     )
-
-  // --- workflows ------------------------------------------------------------
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object RepositoryActionConfigApi:

@@ -145,6 +145,38 @@ object Wire:
       case None        => missing(at, field)
       case Some(value) => convert(value, at.field(field))
 
+  /** Converts an optional nested [[WireModel]], deferring `at.field(field)` concatenation to failure paths. */
+  private[codeberg4s] def nestedModel[A](
+      at: JsonPath,
+      field: String,
+      dto: Option[WireModel[A]],
+  ): Either[DecodeFailure, Option[A]] =
+    dto match
+      case None        => RightNone
+      case Some(value) =>
+        value.toDomainAt(JsonPath.Root) match
+          case Right(built)  => Right(Some(built))
+          case Left(failure) => Left(failure.copy(path = at.field(field).rebase(failure.path)))
+
+  /** Rebases a failure path onto `at.field(field)` without allocating on `Right`. */
+  private[codeberg4s] def rebaseField[A](
+      at: JsonPath,
+      field: String,
+  )(result: Either[DecodeFailure, A]): Either[DecodeFailure, A] =
+    result match
+      case right @ Right(_) => right
+      case Left(failure)    => Left(failure.copy(path = at.field(field).rebase(failure.path)))
+
+  /** Converts a required nested [[WireModel]], deferring `at.field(field)` concatenation to failure paths. */
+  private[codeberg4s] def requiredNestedModel[A](
+      at: JsonPath,
+      field: String,
+      dto: Option[WireModel[A]],
+  ): Either[DecodeFailure, A] =
+    dto match
+      case None        => missing(at, field)
+      case Some(value) => rebaseField(at, field)(value.toDomainAt(JsonPath.Root))
+
   /** The largest whole-second count a [[scala.concurrent.duration.FiniteDuration]] can hold, since it stores nanos. */
   private val MaxSeconds: Long = Long.MaxValue / 1_000_000_000L
 

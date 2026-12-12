@@ -56,7 +56,6 @@ import scala.concurrent.Future
   * because a repeat after a lost success answers `409` for a protection that exists exactly as the caller asked. The
   * edits and the deletes each say what they do on their own method.
   */
-
 final class RepositoryProtectionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 
   /** The same operations, with failures as values instead of as a failed `Future`. */
@@ -237,15 +236,13 @@ final class RepositoryProtectionApi private[codeberg4s] (pipeline: ApiPipeline[F
   def deleteTagProtection(owner: Owner, name: RepoName, id: TagProtectionId): Future[Unit] =
     pipeline.callUnit(RepositoryProtectionApi.deleteTagProtectionRequest(owner, name, id), RetryEligibility.AlwaysRetry)
 
-  // --- collaborators --------------------------------------------------------
-
 /** The requests this group issues, its operation ids, and its typed rail. */
 object RepositoryProtectionApi:
 
   /** The stable operation id of [[RepositoryProtectionApi.branchProtections]]. Safe to alert on. */
   val ListBranchProtectionsOperation: String = "repos.branchProtections.list"
 
-  /** The stable operation id of the single-rule branch protection read on [[RepositoryAccessApi]]. */
+  /** The stable operation id of [[RepositoryProtectionApi.branchProtection]]. */
   val GetBranchProtectionOperation: String = "repos.branchProtections.get"
 
   /** The stable operation id of [[RepositoryProtectionApi.createBranchProtection]]. */
@@ -260,7 +257,7 @@ object RepositoryProtectionApi:
   /** The stable operation id of [[RepositoryProtectionApi.tagProtections]]. */
   val ListTagProtectionsOperation: String = "repos.tagProtections.list"
 
-  /** The stable operation id of the single-rule tag protection read on [[RepositoryAccessApi]]. */
+  /** The stable operation id of [[RepositoryProtectionApi.tagProtection]]. */
   val GetTagProtectionOperation: String = "repos.tagProtections.get"
 
   /** The stable operation id of [[RepositoryProtectionApi.createTagProtection]]. */
@@ -288,7 +285,7 @@ object RepositoryProtectionApi:
     ): Future[Either[CodebergError, Vector[BranchProtection]]] =
       exec.attempt(rail.branchProtections(owner, name))
 
-    /** The single-rule branch protection read on [[RepositoryAccessApi]], with its failure as a value. */
+    /** [[RepositoryProtectionApi.branchProtection]] with its failure as a value. */
     def branchProtection(
         owner: Owner,
         name: RepoName,
@@ -325,7 +322,7 @@ object RepositoryProtectionApi:
     def tagProtections(owner: Owner, name: RepoName): Future[Either[CodebergError, Vector[TagProtection]]] =
       exec.attempt(rail.tagProtections(owner, name))
 
-    /** The single-rule tag protection read on [[RepositoryAccessApi]], with its failure as a value. */
+    /** [[RepositoryProtectionApi.tagProtection]] with its failure as a value. */
     def tagProtection(
         owner: Owner,
         name: RepoName,

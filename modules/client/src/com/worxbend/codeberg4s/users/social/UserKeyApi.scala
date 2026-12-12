@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
+import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.users.social.wire.{CreateGpgKeyOptionDto, CreateKeyOptionDto, VerifyGpgKeyOptionDto}
 import com.worxbend.codeberg4s.users.{PublicKey, Username}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
@@ -186,7 +187,7 @@ final class UserKeyApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using
     *
     * '''This endpoint answers `text/plain`.''' The spec declares `produces: text/plain` and the `APIString` response,
     * so the body is the token itself rather than a JSON document, and it is read by
-    * [[com.worxbend.codeberg4s.miscellaneous.PlainText]] and never by a JSON parser.
+    * `com.worxbend.codeberg4s.client.PlainText` and never by a JSON parser.
     *
     * '''Failures.''' The group contract above, except that a decoding failure here means only one thing: the body was
     * blank, which cannot be signed. `GET` is safe, so the call is retried under
@@ -299,8 +300,11 @@ object UserKeyApi:
     def verifyGpgKey(command: VerifyGpgKey): Future[Either[CodebergError, GpgKey]] =
       exec.attempt(rail.verifyGpgKey(command))
 
+  private val SshKeysSegment: String = "keys"
+  private val GpgKeysSegment: String = "gpg_keys"
+
   private def createKeyRequest(command: CreateSshKey): CodebergRequest =
-    write(CreateKeyOperation, HttpMethod.Post, List("user", "keys"), CreateKeyOptionDto.render(command))
+    write(CreateKeyOperation, HttpMethod.Post, AccountRequests.path(SshKeysSegment), CreateKeyOptionDto.render(command))
 
   private def keyRequest(id: SshKeyId): CodebergRequest =
     read(KeyOperation, keyPath(id), Nil)
@@ -309,33 +313,38 @@ object UserKeyApi:
     remove(DeleteKeyOperation, keyPath(id))
 
   private def gpgKeysRequest(params: PageParams): CodebergRequest =
-    read(GpgKeysOperation, List("user", "gpg_keys"), PagingQuery.window(params))
+    read(GpgKeysOperation, AccountRequests.path(GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeysOfRequest(username: Username, params: PageParams): CodebergRequest =
-    read(GpgKeysOfOperation, List("users", username.value, "gpg_keys"), PagingQuery.window(params))
+    read(GpgKeysOfOperation, List("users", username.value, GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeyRequest(id: GpgKeyId): CodebergRequest =
     read(GpgKeyOperation, gpgKeyPath(id), Nil)
 
   private def createGpgKeyRequest(command: CreateGpgKey): CodebergRequest =
-    write(CreateGpgKeyOperation, HttpMethod.Post, List("user", "gpg_keys"), CreateGpgKeyOptionDto.render(command))
+    write(
+      CreateGpgKeyOperation,
+      HttpMethod.Post,
+      AccountRequests.path(GpgKeysSegment),
+      CreateGpgKeyOptionDto.render(command),
+    )
 
   private def deleteGpgKeyRequest(id: GpgKeyId): CodebergRequest =
     remove(DeleteGpgKeyOperation, gpgKeyPath(id))
 
   private def verificationTokenRequest: CodebergRequest =
-    read(VerificationTokenOperation, List("user", "gpg_key_token"), Nil)
+    read(VerificationTokenOperation, AccountRequests.path("gpg_key_token"), Nil)
 
   private def verifyGpgKeyRequest(command: VerifyGpgKey): CodebergRequest =
     write(
       VerifyGpgKeyOperation,
       HttpMethod.Post,
-      List("user", "gpg_key_verify"),
+      AccountRequests.path("gpg_key_verify"),
       VerifyGpgKeyOptionDto.render(command),
     )
 
   private def keyPath(id: SshKeyId): List[String] =
-    List("user", "keys", id.value.toString)
+    AccountRequests.path(SshKeysSegment, id.value.toString)
 
   private def gpgKeyPath(id: GpgKeyId): List[String] =
-    List("user", "gpg_keys", id.value.toString)
+    AccountRequests.path(GpgKeysSegment, id.value.toString)

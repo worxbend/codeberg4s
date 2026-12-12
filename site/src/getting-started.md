@@ -188,9 +188,10 @@ A `Page[A]` carries `items`, the `params` that produced it, an optional
 
 ### Walking every page
 
-`PageWalk.all`, `PageWalk.fold` and `PageWalk.foreach` walk any listing.
-`core.Pagination` implements both, but it is not constructible from outside
-`modules/core`, so a caller writes the walk by hand. Nine lines:
+`PageWalk.all`, `PageWalk.fold` and `PageWalk.foreach` (and their `.attempt`
+counterparts) walk any listing without writing a loop by hand — see
+[Pagination](guides/04-pagination.md). When you do need custom control flow,
+writing the walk by hand is nine lines:
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.{CodebergClient, Owner, RepoName}

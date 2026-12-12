@@ -127,8 +127,8 @@ final case class GpgKeyDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, GpgKey] =
     for
       identifier <- Wire.validated(at, "id", id)(GpgKeyId.from)
-      addresses  <- WireModel.all(at.field("emails"), emails)
-      children   <- WireModel.all(at.field("subkeys"), subkeys)
+      addresses  <- WireModel.allField(at, "emails", emails)
+      children   <- WireModel.allField(at, "subkeys", subkeys)
     yield GpgKey(
       id                = identifier,
       keyId             = keyId.flatMap(value => OpenPgpKeyId.from(value).toOption),

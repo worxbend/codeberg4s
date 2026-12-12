@@ -156,6 +156,24 @@ final class IssueLabelApiSuite extends FunSuite with IssueLaneHarness:
             "https://forge.example/api/v1/repos/Codeberg/Community/issues/2966/labels/bug",
           )
 
+  test("removing one label by id is retried, because the id is never reused"):
+    val backend = RecordingBackend(flakyThen(204, ""))
+
+    onApi(backend): api =>
+      api.removeFromIssue(Handle, Name, Number, LabelRef.ById(Bug), LabelRemoval.Empty).map: _ =>
+        assertEquals(attemptsOn(backend), 2, "the 503 on a ById removal was not retried")
+
+  test("removing one label by name is never retried, because names can be renamed or recreated"):
+    val backend = RecordingBackend(flakyThen(204, ""))
+    val label   = LabelRef.ByName(orFail(LabelName.from("bug")))
+
+    onApi(backend): api =>
+      api.attempt
+        .removeFromIssue(Handle, Name, Number, label, LabelRemoval.Empty)
+        .map: outcome =>
+          assert(outcome.isLeft, s"a 503 on a ByName removal must not be retried into a success, got $outcome")
+          assertEquals(attemptsOn(backend), 1, "the ByName removal was retried")
+
   test("clearing every label targets the issue's labels with no identifier, and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))
 
