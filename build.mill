@@ -1,6 +1,7 @@
 //| mvnDeps:
-//| - com.lihaoyi::mill-contrib-scoverage:1.1.7
+//| - com.lihaoyi::mill-contrib-scoverage:1.4.1
 //| - com.goyeau::mill-scalafix::0.6.2
+//| - ch.epfl.scala:scalafix-interfaces:0.14.10
 //| - com.github.lolgab::mill-mima::0.2.2
 
 package build
@@ -23,13 +24,13 @@ import mill.scalalib.scalafmt.ScalafmtModule
   * here one that really is published under the same version as the others sharing the `val`.
   */
 object Versions:
-  val scala          = "3.8.4"  // renovate: depName=org.scala-lang:scala3-library_3
-  val sttp           = "4.0.26" // renovate: depName=com.softwaremill.sttp.client4:core_3
-  val sttpModel      = "1.7.18" // renovate: depName=com.softwaremill.sttp.model:core_3
-  val jsoniter       = "2.40.1" // renovate: depName=com.github.plokhotnyuk.jsoniter-scala:jsoniter-scala-core_3
-  val munit          = "1.3.5"  // renovate: depName=org.scalameta:munit_3
-  val munitScalcheck = "1.3.0"  // renovate: depName=org.scalameta:munit-scalacheck_3
-  val scalacheck     = "1.19.0" // renovate: depName=org.scalacheck:scalacheck_3
+  val scala          = "3.9.0"  // renovate: depName=org.scala-lang:scala3-library_3
+  val sttp           = "4.1.6"  // renovate: depName=com.softwaremill.sttp.client4:core_3
+  val sttpModel      = "1.9.2"  // renovate: depName=com.softwaremill.sttp.model:core_3
+  val jsoniter       = "2.45.0" // renovate: depName=com.github.plokhotnyuk.jsoniter-scala:jsoniter-scala-core_3
+  val munit          = "1.3.7"  // renovate: depName=org.scalameta:munit_3
+  val munitScalcheck = "1.3.1"  // renovate: depName=org.scalameta:munit-scalacheck_3
+  val scalacheck     = "1.20.0" // renovate: depName=org.scalacheck:scalacheck_3
   val testcontainers = "0.44.1" // renovate: depName=com.dimafeng:testcontainers-scala-munit_3
   val scoverage      = "2.5.2"  // renovate: depName=org.scoverage:scalac-scoverage-reporter_3
 

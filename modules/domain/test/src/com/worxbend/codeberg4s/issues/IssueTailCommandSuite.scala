@@ -296,8 +296,8 @@ final class IssueTailCommandSuite extends FunSuite:
 
   test("a zero or negative duration is refused as not positive, and not as an unsendable fraction"):
     assertEquals(messageOf(AddTrackedTime.of(0.seconds)), "must be a positive duration")
-    assertEquals(messageOf(AddTrackedTime.of(-1.hour)), "must be a positive duration")
-    assertEquals(messageOf(AddTrackedTime.of(-1500.millis)), "must be a positive duration")
+    assertEquals(messageOf(AddTrackedTime.of((-1).hour)), "must be a positive duration")
+    assertEquals(messageOf(AddTrackedTime.of((-1500).millis)), "must be a positive duration")
 
   test("both tracked-time builders set their own field and leave the recorded duration alone"):
     val entry = populatedTrackedTime

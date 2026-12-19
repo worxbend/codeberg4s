@@ -1,4 +1,4 @@
-//> using scala 3.8.4
+//> using scala 3.9.0
 
 // scripts/alloc-bench.sc — bytes allocated and wall-clock time per JSON decode operation.
 //

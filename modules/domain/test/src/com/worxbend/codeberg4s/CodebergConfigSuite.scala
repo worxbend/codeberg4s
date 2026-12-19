@@ -65,7 +65,7 @@ final class CodebergConfigSuite extends FunSuite:
     assertEquals(widened(config.validate), Right(config))
 
   test("the primary constructor does not check the invariants, so copy keeps compiling and constructing"):
-    assertEquals(CodebergConfig(Auth.Anonymous).copy(readTimeout = -1.second).readTimeout, -1.second)
+    assertEquals(CodebergConfig(Auth.Anonymous).copy(readTimeout = (-1).second).readTimeout, (-1).second)
 
   test("validate rejects a zero connect timeout, on the connectTimeout field"):
     assertEquals(
@@ -74,13 +74,16 @@ final class CodebergConfigSuite extends FunSuite:
     )
 
   test("validate rejects a negative connect timeout"):
-    assertEquals(field(CodebergConfig(Auth.Anonymous).copy(connectTimeout = -1.second).validate), Some("connectTimeout"))
+    assertEquals(
+      field(CodebergConfig(Auth.Anonymous).copy(connectTimeout = (-1).second).validate),
+      Some("connectTimeout")
+    )
 
   test("validate rejects a zero read timeout, on the readTimeout field"):
     assertEquals(field(CodebergConfig(Auth.Anonymous).copy(readTimeout = Duration.Zero).validate), Some("readTimeout"))
 
   test("validate rejects a negative read timeout"):
-    assertEquals(field(CodebergConfig(Auth.Anonymous).copy(readTimeout = -1.second).validate), Some("readTimeout"))
+    assertEquals(field(CodebergConfig(Auth.Anonymous).copy(readTimeout = (-1).second).validate), Some("readTimeout"))
 
   test("validate rejects a zero response-body bound, on the maxResponseBodyBytes field"):
     assertEquals(

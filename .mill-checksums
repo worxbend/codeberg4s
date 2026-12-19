@@ -40,11 +40,11 @@
 # `.mill-version` at a version with no entry fails with an explicit message
 # rather than running an unverified binary.
 #
-# Recorded 2026-08-09: every digest below was produced by the loop above, and
+# Recorded 2026-12-19: every digest below was produced by the loop above, and
 # each download was checked against its Maven Central `.sha1` sidecar first.
 
-1.1.7                            49c1c575ad44efba1b9103ca1d6042624ef341aad9d8f4cb58fbfc56cf930e0d
-1.1.7-native-linux-amd64         d8648b12f453947f503f3906339dac622261e8ea974339ff574b0f43e480dfdb
-1.1.7-native-linux-aarch64       96ad26474945865ec4498f8133a915463c88ddba59392c23f9b4a8dfb74091a2
-1.1.7-native-mac-amd64           b003acea0aa81fa4d65391ade3c1113bb99b2c7c43571c39b7bc1a5657341875
-1.1.7-native-mac-aarch64         b50a55d06a1ef4eab5eab9b5e266af4b910b97bcf806cbbb24155b6c581ab8f1
+1.4.1                            8f35933b3734c5591504bbb239feec5830904fc1f5a397cdeac972fe377a0855
+1.4.1-native-linux-amd64         2b26b53e131e1483e16e27b77b9ae2671953d2bdaf7365a70c26c27269926d6e
+1.4.1-native-linux-aarch64       3f06890335be4a888d837cca2c93e5e76999fb31272ecbbc551b7b61957db052
+1.4.1-native-mac-amd64           de4205a9b2e8c68c45025c52c9e5e61799b6f0addaf0b8826c99b31fe1a75cd1
+1.4.1-native-mac-aarch64         97d5f12580b4804c8381b8b859b68067cdb8e9b4a4872008f974b56264009762

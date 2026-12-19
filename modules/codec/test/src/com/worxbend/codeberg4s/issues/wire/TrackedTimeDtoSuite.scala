@@ -54,7 +54,7 @@ final class TrackedTimeDtoSuite extends FunSuite:
     assertEquals(decoded("""{"id":1,"time":0}""").spent, 0.seconds)
 
   test("a negative entry decodes, because Forgejo records a correction as one"):
-    assertEquals(decoded("""{"id":1,"time":-1800}""").spent, -30.minutes)
+    assertEquals(decoded("""{"id":1,"time":-1800}""").spent, (-30).minutes)
 
   test("a time beyond the representable duration range is a decoding failure at $.time, not a thrown exception"):
     failureAt("""{"id":1,"time":9223372037}""", "$.time")
@@ -62,8 +62,8 @@ final class TrackedTimeDtoSuite extends FunSuite:
 
   test("a time at the edge of the representable duration range still converts"):
     assertEquals(decoded("""{"id":1,"time":9223372036}""").spent, 9223372036L.seconds)
-    assertEquals(decoded("""{"id":1,"time":-9223372036}""").spent, -9223372036L.seconds)
-    assertEquals(decoded("""{"id":1,"time":-60}""").spent, -60.seconds)
+    assertEquals(decoded("""{"id":1,"time":-9223372036}""").spent, (-9223372036L).seconds)
+    assertEquals(decoded("""{"id":1,"time":-60}""").spent, (-60).seconds)
 
   test("asDuration converts representable bounds and rejects overflowing Long counts"):
     Vector(0L, 7200L, -1800L, 9223372036L, -9223372036L).foreach: secs =>

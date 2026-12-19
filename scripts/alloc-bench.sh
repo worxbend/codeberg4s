@@ -45,12 +45,31 @@ command -v scala-cli >/dev/null 2>&1 || {
 }
 
 # `show` prints a JSON array whose entries are Mill path references, e.g.
-#   "qref:v1:3cca3705:/home/…/jsoniter-scala-core_3-2.40.1.jar"
-# so the path is everything from the first slash. Mill's progress output goes to
-# stderr and is kept: if the build fails, its message is what explains why.
+#   "qref:v1:3cca3705:/home/…/jsoniter-scala-core_3-2.40.1.jar" (Mill 1.1)
+#   "qref:v1:8800334a::$COURSIER/https/…/jsoniter-scala-core_3-2.45.0.jar" (Mill 1.4+)
+# Mill's progress output goes to stderr and is kept: if the build fails, its
+# message is what explains why.
+if [[ -n "${COURSIER_CACHE:-}" ]]; then
+  coursier_dir="$COURSIER_CACHE"
+elif [[ "$(uname -s)" == "Darwin" ]]; then
+  coursier_dir="$HOME/Library/Caches/Coursier/v1"
+else
+  coursier_dir="${XDG_CACHE_HOME:-$HOME/.cache}/coursier/v1"
+fi
+mill_out_dir="${MILL_OUTPUT_DIR:-$PWD/out}"
+
 classpath=$(
   "$MILL" show modules.codec.runClasspath |
-    grep -oE '/[^"]+' |
+    jq -r 'if type == "object" then .value else . end | .[]' |
+    awk -v ws="$PWD" -v mo="$mill_out_dir" -v cs="$coursier_dir" '
+      {
+        sub(/^q?ref:v[0-9]+:[0-9a-fA-F]+:([0-9a-fA-F]*:)?/, "")
+        if (index($0, "$WORKSPACE/") == 1)      $0 = ws substr($0, 11)
+        else if (index($0, "$MILL_OUT/") == 1)  $0 = mo substr($0, 10)
+        else if (index($0, "$COURSIER/") == 1)  $0 = cs substr($0, 10)
+        print
+      }
+    ' |
     grep -vE '/(scala-library|scala3-library_3)-[0-9.]+\.jar$' |
     paste -sd:
 ) || {

@@ -371,7 +371,7 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
 
     val thrown =
       try Right(client.close())
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
 
     thrown match
       case Left(error) => assert(error.eq(boom), s"expected fatal error, got $error")

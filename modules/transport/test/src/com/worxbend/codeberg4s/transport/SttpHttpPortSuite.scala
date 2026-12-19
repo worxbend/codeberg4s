@@ -652,7 +652,7 @@ final class SttpHttpPortSuite extends FunSuite:
         send(port, awkwardRequest).discard
         None
       catch
-        case error: Throwable => Some(error)
+        case error: LinkageError => Some(error)
 
     assert(caught.exists(_.eq(primary)), s"expected primary fatal error, got $caught")
     assertEquals(timer.requested, List(configFor(Auth.Anonymous).readTimeout))

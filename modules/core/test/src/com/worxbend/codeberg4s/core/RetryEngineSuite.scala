@@ -342,7 +342,7 @@ final class RetryEngineSuite extends FunSuite:
 
   test("negative baseDelay or maxDelay clamps to zero without overflowing into Long.MinValue"):
     val baseTimer  = FakeTimer(0L)
-    val basePolicy = RetryPolicy.Default.copy(maxAttempts = 100, baseDelay = -1.millis, jitter = Jitter.None)
+    val basePolicy = RetryPolicy.Default.copy(maxAttempts = 100, baseDelay = (-1).millis, jitter = Jitter.None)
 
     engine(basePolicy, baseTimer, JitterSource.Deterministic)
       .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
@@ -353,7 +353,7 @@ final class RetryEngineSuite extends FunSuite:
     assertEquals(baseTimer.sleeps, Vector.fill(99)(0.millis))
 
     val maxTimer  = FakeTimer(0L)
-    val maxPolicy = RetryPolicy.Default.copy(maxAttempts = 100, maxDelay = -1.millis, jitter = Jitter.None)
+    val maxPolicy = RetryPolicy.Default.copy(maxAttempts = 100, maxDelay = (-1).millis, jitter = Jitter.None)
 
     engine(maxPolicy, maxTimer, JitterSource.Deterministic)
       .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
@@ -369,7 +369,7 @@ final class RetryEngineSuite extends FunSuite:
 
     engine(policy, timer, JitterSource.Deterministic)
       .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
-        Right(AttemptOutcome[String](Left(apiFailure(429)), Some(-5.seconds)))
+        Right(AttemptOutcome[String](Left(apiFailure(429)), Some((-5).seconds)))
       )
       .discard
 

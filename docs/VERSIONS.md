@@ -6,7 +6,7 @@ can tell a deliberate pin from a stale one.
 
 | | |
 | --- | --- |
-| Resolved on | `2026-08-09` |
+| Resolved on | `2026-12-19` |
 | Resolver | `https://repo1.maven.org/maven2` (`maven-metadata.xml`) |
 | Authority for build pins | [`build.mill`](../build.mill) — this document mirrors it and must never contradict it |
 
@@ -46,11 +46,11 @@ against the pin in `build.mill`.
 
 | Component | Pinned | Pinned in | Latest stable | Status |
 | --- | --- | --- | --- | --- |
-| Scala | `3.8.4` | `build.mill` → `Versions.scala` | `3.8.4` | current |
-| Mill | `1.1.7` | `.mill-version` (committed) | `1.1.7` (`com.lihaoyi:mill-dist`) | current |
-| `mill-contrib-scoverage` | `1.1.7` | `build.mill` header `//| mvnDeps:` | `1.1.7` | current — must track the Mill version exactly |
+| Scala | `3.9.0` | `build.mill` → `Versions.scala` | `3.9.0` (LTS; `3.10.x` breaks `0.1.1` MiMa binary compatibility on static nested-object fields) | current |
+| Mill | `1.4.1` | `.mill-version` (committed) | `1.4.1` (`com.lihaoyi:mill-dist`) | current |
+| `mill-contrib-scoverage` | `1.4.1` | `build.mill` header `//| mvnDeps:` | `1.4.1` | current — must track the Mill version exactly |
 
-The `./mill` launcher script carries `DEFAULT_MILL_VERSION="1.1.7"`, matching
+The `./mill` launcher script carries `DEFAULT_MILL_VERSION="1.4.1"`, matching
 `.mill-version`, which overrides it anyway. The launcher default only applies to
 a checkout with no `.mill-version` at all; it used to name `1.1.6-104-5bbe1e`,
 an untagged snapshot 104 commits past the `1.1.6` tag, which is not a version
@@ -68,7 +68,7 @@ header of `.mill-checksums` carries the exact commands for regenerating it.
 Mill `0.12.x` and Ox `1.0.6`. Both are superseded here by decisions recorded in
 the lane brief:
 
-- Mill is `1.1.7`, not `0.12.x`, with the `modules/<name>/src` layout.
+- Mill is `1.4.1`, not `0.12.x`, with the `modules/<name>/src` layout.
 - **There is no Ox dependency.** The public API is `Future`-based per PLAN.md
   §3.2. SCALA_CODE_STYLE.md governs everything else, but its Ox concurrency
   chapter does not apply to this build.
@@ -80,9 +80,9 @@ deliberately short (PLAN.md ADR-2, ADR-3).
 
 | Dependency | Coordinate | Pinned | Latest stable | Status | Module |
 | --- | --- | --- | --- | --- | --- |
-| sttp client4 core | `com.softwaremill.sttp.client4::core` | `4.0.26` | `4.0.26` | current | `transport` |
-| sttp-model core | `com.softwaremill.sttp.model::core` | `1.7.18` | `1.7.18` | current | `transport` |
-| jsoniter-scala core | `com.github.plokhotnyuk.jsoniter-scala::jsoniter-scala-core` | `2.40.1` | `2.40.1` | current | `codec` |
+| sttp client4 core | `com.softwaremill.sttp.client4::core` | `4.1.6` | `4.1.6` | current | `transport` |
+| sttp-model core | `com.softwaremill.sttp.model::core` | `1.9.2` | `1.9.2` | current | `transport` |
+| jsoniter-scala core | `com.github.plokhotnyuk.jsoniter-scala::jsoniter-scala-core` | `2.45.0` | `2.45.0` | current | `codec` |
 
 Three artifacts, which is what README.md's "sttp client4 and jsoniter-scala,
 that is the list" claims. `jsoniter-scala-macros` used to be a fourth. It is the
@@ -126,12 +126,12 @@ could be forgotten.
 
 | Dependency | Coordinate | Pinned | Latest stable | Status |
 | --- | --- | --- | --- | --- |
-| munit | `org.scalameta::munit` | `1.3.5` | `1.3.5` | current |
-| munit-scalacheck | `org.scalameta::munit-scalacheck` | `1.3.0` | `1.3.0` | current |
-| ScalaCheck | `org.scalacheck::scalacheck` | `1.19.0` | `1.19.0` | current |
+| munit | `org.scalameta::munit` | `1.3.7` | `1.3.7` | current |
+| munit-scalacheck | `org.scalameta::munit-scalacheck` | `1.3.1` | `1.3.1` | current |
+| ScalaCheck | `org.scalacheck::scalacheck` | `1.20.0` | `1.20.0` | current |
 | testcontainers-scala-munit | `com.dimafeng::testcontainers-scala-munit` | `0.44.1` | `0.44.1` | current |
 
-`munit` and `munit-scalacheck` version independently — `1.3.5` and `1.3.0` are
+`munit` and `munit-scalacheck` version independently — `1.3.7` and `1.3.1` are
 both the newest stable of their own artifact, not a mismatch.
 
 testcontainers-scala is confined to `modules/it`, the environmentally unsuitable
@@ -144,7 +144,7 @@ test sweep.
 | --- | --- | --- | --- | --- |
 | scoverage | `2.5.2` | `build.mill` → `Versions.scoverage` | `2.5.2` | current |
 | Scalafmt | `3.11.5` | `.scalafmt.conf` → `version` | `3.11.5` | current |
-| Scalafix | via Mill's `__.fix` | `.scalafix.conf` (rules only, no version) | `scalafix-core` `0.14.7` | resolved transitively by Mill |
+| Scalafix | via Mill's `__.fix` | `.scalafix.conf` + `build.mill` (`scalafix-interfaces:0.14.10`) | `scalafix-core` `0.14.10` | pinned in `build.mill` for Scala 3.10.x support |
 | Stryker4s | not yet wired | — | — | scaffold only when the task calls for it (`CONTRIBUTING.md` § Tests; `docs/CONSTITUTION_MAPPING.md` § Stryker4s records what has been proven) |
 
 ### scoverage `2.5.2`

@@ -1,5 +1,5 @@
-//> using scala 3.8.4
-//> using dep org.scala-lang.modules::scala-xml:2.4.0
+//> using scala 3.9.0
+//> using dep org.scala-lang.modules::scala-xml:2.5.0
 //> using file ScoverageReports.scala
 
 // scripts/coverage-gate.sc — statement/branch coverage thresholds (PLAN.md §6.1).

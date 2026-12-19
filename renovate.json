@@ -34,6 +34,7 @@
         "com.lihaoyi:mill-dist",
         "com.lihaoyi:mill-contrib-scoverage_3",
         "com.goyeau:mill-scalafix_mill1_3",
+        "ch.epfl.scala:scalafix-interfaces",
         "com.github.lolgab:mill-mima_mill1_3",
         "org.scala-lang:scala3-library_3"
       ],
@@ -74,6 +75,14 @@
       "managerFilePatterns": ["/^build\\.mill$/"],
       "matchStrings": ["^//\\| - (?<group>[^:\\s]+)::(?<artifact>[^:\\s]+):(?<currentValue>[^:\\s]+)\\s*$"],
       "depNameTemplate": "{{{group}}}:{{{artifact}}}_3",
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "description": "Java artifacts declared with a single `:` in build.mill's header (e.g. scalafix-interfaces override).",
+      "managerFilePatterns": ["/^build\\.mill$/"],
+      "matchStrings": ["^//\\| - (?<group>[^:\\s]+):(?<artifact>[^:\\s]+):(?<currentValue>[^:\\s]+)\\s*$"],
+      "depNameTemplate": "{{{group}}}:{{{artifact}}}",
       "datasourceTemplate": "maven"
     },
     {

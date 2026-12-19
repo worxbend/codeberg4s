@@ -45,7 +45,7 @@ SCALA_VERSION=$({ grep -m1 -oE 'val +scala += *"[^"]+"' "$ROOT/build.mill" || [[
   exit 1
 }
 readonly SCALA_VERSION
-readonly MDOC_VERSION="2.9.1"
+readonly MDOC_VERSION="2.10.0"
 readonly LAIKA_VERSION="1.3.2"
 
 # --------------------------------------------------------------------------
@@ -189,16 +189,41 @@ fi
 announce "Library classpath"
 
 # `./mill show <task>` prints the task's value as JSON on stdout. For a
-# Seq[PathRef] that is an array of strings of the form "ref:v0:<hash>:/path" or
-# "qref:v1:<hash>:/path" — the prefix is Mill's cache bookkeeping and has to come
-# off. Some Mill versions wrap the value in {"value": ...}; both shapes are
-# accepted below rather than guessed at.
+# Seq[PathRef] that is an array of strings of the form "ref:v0:<hash>:/path"
+# (Mill 1.1) or "qref:v1:<hash>:<hash2>:$COURSIER/..." /
+# "ref:v0:<hash>:<hash2>:$MILL_OUT/..." (Mill 1.4+) — the cache-bookkeeping
+# prefix has to come off and Mill's portable path variables ($WORKSPACE,
+# $MILL_OUT, $COURSIER) must be expanded. Some Mill versions wrap the value in
+# {"value": ...}; both shapes are accepted below rather than guessed at.
 #
 # CODEBERG4S_SITE_CLASSPATH overrides all of this with a plain colon-separated
 # classpath. That exists because Mill takes an exclusive lock on out/, so a site
 # build cannot run while a test run is in flight — and because CI may already
 # have the classpath from an earlier step.
-strip_pathref() { sed -E 's/^q?ref:v[0-9]+:[0-9a-fA-F]+://'; }
+coursier_cache_dir() {
+  if [[ -n "${COURSIER_CACHE:-}" ]]; then
+    printf '%s' "$COURSIER_CACHE"
+  elif [[ "$(uname -s)" == "Darwin" ]]; then
+    printf '%s/Library/Caches/Coursier/v1' "$HOME"
+  else
+    printf '%s/coursier/v1' "${XDG_CACHE_HOME:-$HOME/.cache}"
+  fi
+}
+
+strip_pathref() {
+  local coursier_dir mill_out_dir
+  coursier_dir=$(coursier_cache_dir)
+  mill_out_dir="${MILL_OUTPUT_DIR:-$ROOT/out}"
+  awk -v ws="$ROOT" -v mo="$mill_out_dir" -v cs="$coursier_dir" '
+    {
+      sub(/^q?ref:v[0-9]+:[0-9a-fA-F]+:([0-9a-fA-F]*:)?/, "")
+      if (index($0, "$WORKSPACE/") == 1)      $0 = ws substr($0, 11)
+      else if (index($0, "$MILL_OUT/") == 1)  $0 = mo substr($0, 10)
+      else if (index($0, "$COURSIER/") == 1)  $0 = cs substr($0, 10)
+      print
+    }
+  '
+}
 
 if [[ -n "${CODEBERG4S_SITE_CLASSPATH:-}" ]]; then
   classpath="$CODEBERG4S_SITE_CLASSPATH"

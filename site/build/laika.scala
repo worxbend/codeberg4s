@@ -1,4 +1,4 @@
-//> using scala 3.8.4
+//> using scala 3.9.0
 //> using dep org.typelevel::laika-io:1.3.2
 //> using options -deprecation -feature -Wunused:all -Wvalue-discard -Wnonunit-statement -Werror
 

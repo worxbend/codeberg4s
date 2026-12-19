@@ -56,13 +56,13 @@ final class RetryPolicySuite extends FunSuite:
 
   test("validate rejects a negative base delay, on the baseDelay field"):
     assertEquals(
-      widened(RetryPolicy.Default.copy(baseDelay = -1.millis).validate),
+      widened(RetryPolicy.Default.copy(baseDelay = (-1).millis).validate),
       Left(ValidationError("baseDelay", "must not be negative")),
     )
 
   test("validate rejects a negative ceiling, on the maxDelay field"):
     assertEquals(
-      widened(RetryPolicy.Default.copy(baseDelay = Duration.Zero, maxDelay = -1.millis).validate),
+      widened(RetryPolicy.Default.copy(baseDelay = Duration.Zero, maxDelay = (-1).millis).validate),
       Left(ValidationError("maxDelay", "must not be negative")),
     )
 

@@ -66,8 +66,8 @@ Pinned versions for this repository:
 
 | Component | Version   | Notes                                                     |
 | --------- | --------- | --------------------------------------------------------- |
-| Scala     | 3.8.4     | Latest stable; pin in `build.mill`, do not float.         |
-| Mill      | 0.12.x    | Pinned in `.mill-version`, which is committed.            |
+| Scala     | 3.9.0     | Scala 3.9 LTS; pin in `build.mill`, do not float.         |
+| Mill      | 1.4.1     | Pinned in `.mill-version`, which is committed.            |
 | Scalafmt  | 3.11.5    | Pinned in `.scalafmt.conf`; matches the installed binary. |
 | Ox        | 1.0.6     | Direct-style concurrency.                                 |
 

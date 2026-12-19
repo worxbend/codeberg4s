@@ -10,10 +10,10 @@ set -e
 # LOCAL CHANGE: upstream ships an untagged development build here
 # ("1.1.6-104-5bbe1e" — a snapshot 104 commits past the 1.1.6 tag). It is only
 # a fallback for a checkout without `.mill-version`, but a fallback that lands
-# on an unreleased snapshot is still a build nobody can reproduce. `1.1.7` is
+# on an unreleased snapshot is still a build nobody can reproduce. `1.4.1` is
 # the release `.mill-version` already pins, so the fallback and the pin now
 # agree.
-if [ -z "${DEFAULT_MILL_VERSION}" ] ; then DEFAULT_MILL_VERSION="1.1.7"; fi
+if [ -z "${DEFAULT_MILL_VERSION}" ] ; then DEFAULT_MILL_VERSION="1.4.1"; fi
 
 if [ -z "${GITHUB_RELEASE_CDN}" ] ; then GITHUB_RELEASE_CDN=""; fi
 

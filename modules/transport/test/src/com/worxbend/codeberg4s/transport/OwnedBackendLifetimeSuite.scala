@@ -65,29 +65,25 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
         override def nowMillis: Future[Long]                       = Future.successful(0L)
         override def sleep(duration: FiniteDuration): Future[Unit] = deadline.future
       val backend              =
-        try SttpHttpPort.defaultBackend(3.seconds, caller)
-        catch
-          case error: Throwable =>
+        onFailure {
+          server.stop(0)
+          workers.shutdownNow().discard
+          workers.awaitTermination(5L, TimeUnit.SECONDS).discard
+          caller.shutdownNow().discard
+          caller.awaitTermination(5L, TimeUnit.SECONDS).discard
+        }(SttpHttpPort.defaultBackend(3.seconds, caller))
+      // Read the executor actually owned by this production default backend,
+      // not a pool built solely for the fixture.
+      val io                   =
+        onFailure {
+          try Await.result(backend.close(), 3.seconds)
+          finally
             server.stop(0)
             workers.shutdownNow().discard
             workers.awaitTermination(5L, TimeUnit.SECONDS).discard
             caller.shutdownNow().discard
             caller.awaitTermination(5L, TimeUnit.SECONDS).discard
-            throw error
-      // Read the executor actually owned by this production default backend,
-      // not a pool built solely for the fixture.
-      val io                   =
-        try ownedIo(backend)
-        catch
-          case error: Throwable =>
-            try Await.result(backend.close(), 3.seconds)
-            finally
-              server.stop(0)
-              workers.shutdownNow().discard
-              workers.awaitTermination(5L, TimeUnit.SECONDS).discard
-              caller.shutdownNow().discard
-              caller.awaitTermination(5L, TimeUnit.SECONDS).discard
-            throw error
+        }(ownedIo(backend))
       val physical             = Promise[Response[Any]]()
       val observed             = new DelegateBackend[Future, Any](backend) with Backend[Future]:
         override def send[T](call: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
@@ -230,7 +226,7 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
     val thrown             =
       try Right(backend.close())
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
 
     assertEquals(closes.get(), 1)
     thrown match
@@ -266,7 +262,7 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
     val thrown             =
       try Right(backend.close())
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
     val interruptedAfter   = Thread.interrupted()
 
     assert(interruptedAfter, "secondary InterruptedException did not restore thread interrupt status")
@@ -288,7 +284,7 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
     val thrown             =
       try Right(backend.close())
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
 
     assertEquals(closes.get(), 1)
     thrown match
@@ -307,7 +303,7 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     val backend            = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => throw primary))
     val thrown             =
       try Right(backend.close())
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
 
     assertEquals(closes.get(), 1)
     thrown match
@@ -332,7 +328,7 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
     val backend  = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => ()))
     val thrown   =
       try Right(backend.send(basicRequest.get(Uri.unsafeApply("https", "codeberg.org"))))
-      catch case error: Throwable => Left(error)
+      catch case error: LinkageError => Left(error)
 
     thrown match
       case Left(error) => assert(error.eq(primary), s"expected primary fatal error, got $error")
@@ -482,3 +478,11 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
         loop(Option(value.getCause), value :: seen)
       case _                                                           => false
     loop(Some(error), Nil)
+
+  // Fixture cleanup runs on any failure, including fatal throwables, before rethrowing unmodified.
+  private def onFailure[A](cleanup: => Unit)(thunk: => A): A =
+    try thunk
+    catch
+      case error: Throwable =>
+        cleanup
+        throw error
