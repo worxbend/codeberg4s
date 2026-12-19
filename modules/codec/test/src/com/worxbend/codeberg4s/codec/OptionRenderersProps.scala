@@ -1,7 +1,5 @@
 package com.worxbend.codeberg4s.codec
 
-import com.worxbend.codeberg4s.Owner
-import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.issues.*
 import com.worxbend.codeberg4s.issues.wire.*
 import com.worxbend.codeberg4s.miscellaneous.wire.{MarkdownOptionDto, MarkupOptionDto}
@@ -16,9 +14,8 @@ import com.worxbend.codeberg4s.repositories.actions.*
 import com.worxbend.codeberg4s.repositories.actions.wire.*
 import com.worxbend.codeberg4s.repositories.admin.*
 import com.worxbend.codeberg4s.repositories.admin.wire.*
-import com.worxbend.codeberg4s.repositories.gitdata.wire.DiffPatchOptionsDto
-import com.worxbend.codeberg4s.repositories.gitdata.wire.NoteOptionsDto
-import com.worxbend.codeberg4s.repositories.gitdata.{ApplyDiffPatch, GitAuthor}
+import com.worxbend.codeberg4s.repositories.gitdata.wire.{DiffPatchOptionsDto, GitDataQueries, NoteOptionsDto}
+import com.worxbend.codeberg4s.repositories.gitdata.{ApplyDiffPatch, CommitInclude, GitAuthor}
 import com.worxbend.codeberg4s.repositories.hooks.*
 import com.worxbend.codeberg4s.repositories.hooks.wire.*
 import com.worxbend.codeberg4s.repositories.publishing.*
@@ -35,10 +32,14 @@ import com.worxbend.codeberg4s.users.social.wire.{
   RemoteFollowOptionDto,
   VerifyGpgKeyOptionDto
 }
+import com.worxbend.codeberg4s.{AvatarImage, Owner, RepoName}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
+import org.scalacheck.Prop.AnyOperators
 import org.scalacheck.Prop.forAll
+
+import scala.concurrent.duration.DurationLong
 
 import java.time.Instant
 
@@ -489,4 +490,140 @@ final class OptionRenderersProps extends PropertyBase:
       ) &&
       assertStringFields(DispatchWorkflowOptionDto.render(dispatch), "ref" -> dispatch.ref) &&
       assertStringFields(CreateKeyOptionDto.render(deployKey), "title" -> deployKey.title, "key" -> deployKey.key)
+    }
+
+  private val safeSegmentGen: Gen[String] =
+    Gen.nonEmptyListOf(Gen.oneOf(('a' to 'z') ++ ('0' to '9') ++ Seq('-', '_'))).map(chars => s"s${chars.mkString}")
+
+  private val topicGen: Gen[Topic] =
+    safeSegmentGen.map(name => Topic.from(name).getOrElse(sys.error(s"valid topic: $name")))
+
+  private val orgNameGen: Gen[OrgName] =
+    safeSegmentGen.map(name => OrgName.from(name).getOrElse(sys.error(s"valid org: $name")))
+
+  private val emailGen: Gen[EmailAddress] =
+    for
+      local  <- safeSegmentGen
+      domain <- safeSegmentGen
+    yield EmailAddress.from(s"$local@$domain.example").getOrElse(sys.error("valid email"))
+
+  private val avatarBytesGen: Gen[Array[Byte]] =
+    Gen.listOf(Gen.choose(Byte.MinValue, Byte.MaxValue)).map(_.toArray)
+
+  property(
+    "AddTimeOptionDto, EditReactionOptionDto, AddCollaboratorOptionDto, and RepoTopicOptionsDto render valid JSON".tag(Property)
+  ):
+    forAll(
+      Gen.choose(1L, 86400L * 365L),
+      PropertyBase.escapingText,
+      safeTitle,
+      Gen.oneOf(CollaboratorPermission.values.toSeq),
+      Gen.choose(0, 5).flatMap(n => Gen.listOfN(n, topicGen).map(_.toVector)),
+    ) { (seconds, userNameText, reactionText, permission, topics) =>
+      val minimalTime = AddTrackedTime.of(seconds.seconds).getOrElse(sys.error("valid tracked time"))
+      val fullTime    = minimalTime.attributedTo(userNameText).recordedAt(sampleInstant)
+      val reaction    = ReactionContent.from(reactionText).getOrElse(sys.error(s"valid reaction: $reactionText"))
+
+      val minimalTimeCheck =
+        parseObject(AddTimeOptionDto.render(minimalTime)) ?= Right(Map("time" -> JsonValue.Int64(seconds)))
+      val fullTimeCheck    =
+        parseObject(AddTimeOptionDto.render(fullTime)) ?= Right(
+          Map(
+            "time"      -> JsonValue.Int64(seconds),
+            "user_name" -> JsonValue.Str(userNameText),
+            "created"   -> JsonValue.Str(Timestamps.render(sampleInstant)),
+          )
+        )
+      val reactionCheck    =
+        parseObject(EditReactionOptionDto.render(reaction)) ?= Right(Map("content" -> JsonValue.Str(reaction.value)))
+      val collabCheck      =
+        parseObject(AddCollaboratorOptionDto.render(permission)) ?=
+          Right(Map("permission" -> JsonValue.Str(permission.wireName)))
+      val topicsCheck      =
+        parseObject(RepoTopicOptionsDto.render(topics)) ?=
+          Right(Map("topics" -> JsonValue.Arr(topics.map(t => JsonValue.Str(t.value)))))
+
+      minimalTimeCheck && fullTimeCheck && reactionCheck && collabCheck && topicsCheck
+    }
+
+  property(
+    "avatar, email, and org-rename option renderers produce valid JSON and share the avatar encoding".tag(Property)
+  ):
+    forAll(
+      avatarBytesGen,
+      Gen.choose(0, 5).flatMap(n => Gen.listOfN(n, emailGen).map(_.toVector)),
+      orgNameGen,
+    ) { (bytes, emails, newOrgName) =>
+      val image       = AvatarImage.ofBytes(bytes)
+      val accountImg  = AccountOptionDto.renderAvatar(image)
+      val orgImg      = OrganizationOptionDto.renderAvatar(image)
+      val repoImg     = AvatarOptionDto.render(image)
+      val expectedImg = Right(Map("image" -> JsonValue.Str(image.base64)))
+
+      (parseObject(accountImg) ?= expectedImg) &&
+      (orgImg ?= accountImg) &&
+      (repoImg ?= accountImg) &&
+      (parseObject(AccountOptionDto.renderEmails(emails)) ?=
+        Right(Map("emails" -> JsonValue.Arr(emails.map(e => JsonValue.Str(e.value)))))) &&
+      (parseObject(OrganizationOptionDto.renderRename(newOrgName)) ?=
+        Right(Map("new_name" -> JsonValue.Str(newOrgName.value))))
+    }
+
+  private val jobAttemptGen: Gen[JobAttempt] =
+    Gen.choose(1L, 1000L).map(n => JobAttempt.from(n).getOrElse(sys.error("valid attempt")))
+
+  private val jobStepGen: Gen[JobStepNumber] =
+    Gen.choose(0L, 1000L).map(n => JobStepNumber.from(n).getOrElse(sys.error("valid step")))
+
+  private val jobLogQueryGen: Gen[JobLogQuery] =
+    for
+      attempt         <- Gen.option(jobAttemptGen)
+      step            <- Gen.option(jobStepGen)
+      query           <- Gen.option(PropertyBase.escapingText)
+      caseInsensitive <- Gen.option(Gen.oneOf(true, false))
+      format          <- Gen.option(Gen.oneOf(JobLogFormat.Text, JobLogFormat.Ndjson))
+    yield JobLogQuery(attempt, step, query, caseInsensitive, format)
+
+  property("ActionQueries.jobLogsQuery emits only present parameters in canonical wire order".tag(Property)):
+    forAll(jobLogQueryGen) { query =>
+      val rendered = ActionQueries.jobLogsQuery(query)
+      val expected = List(
+        query.attempt.map(value        => "attempt" -> value.value.toString),
+        query.step.map(value           => "step" -> value.value.toString),
+        query.query.map(text           => "q" -> text),
+        query.caseInsensitive.map(flag => "qi" -> flag.toString),
+        query.format.map(fmt           => "format" -> fmt.wireValue),
+      ).flatten
+
+      (rendered ?= expected) &&
+      (ActionQueries.jobLogs(query.attempt) ?= ActionQueries.jobLogsQuery(JobLogQuery.forAttempt(query.attempt))) &&
+      (ActionQueries.jobLogsQuery(JobLogQuery.Empty) ?= Nil)
+    }
+
+  private val commitIncludeGen: Gen[CommitInclude] =
+    for
+      stat         <- Gen.option(Gen.oneOf(true, false))
+      verification <- Gen.option(Gen.oneOf(true, false))
+      files        <- Gen.option(Gen.oneOf(true, false))
+    yield CommitInclude(stat, verification, files)
+
+  property(
+    "GitDataQueries commitInclude, noteInclude, and compareInclude preserve stat omission and ordering".tag(Property)
+  ):
+    forAll(commitIncludeGen) { include =>
+      val note    = GitDataQueries.noteInclude(include)
+      val compare = GitDataQueries.compareInclude(include)
+      val commit  = GitDataQueries.commitInclude(include)
+
+      val expectedNote   = List(
+        include.verification.map(flag => "verification" -> flag.toString),
+        include.files.map(flag        => "files" -> flag.toString),
+      ).flatten
+      val expectedCommit = include.stat.map(flag => "stat" -> flag.toString).toList ++ expectedNote
+
+      (note ?= expectedNote) &&
+      (compare ?= note) &&
+      (commit ?= expectedCommit) &&
+      Prop.propBoolean(!note.exists((k, _) => k.contentEquals("stat"))).label("noteInclude must omit stat") &&
+      Prop.propBoolean(!compare.exists((k, _) => k.contentEquals("stat"))).label("compareInclude must omit stat")
     }

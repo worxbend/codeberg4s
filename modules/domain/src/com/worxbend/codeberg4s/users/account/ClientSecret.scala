@@ -85,6 +85,7 @@ object ClientSecret:
     * input.
     */
   def from(value: String): Either[ValidationError, ClientSecret] =
-    TrimmedText.nonBlankBody("clientSecret", value).flatMap: trimmed =>
-      if trimmed.isBlank then Left(ValidationError("clientSecret", "must not be blank"))
-      else Right(new ClientSecret(trimmed))
+    TrimmedText
+      .nonBlankBody("clientSecret", value)
+      .flatMap(TrimmedText.rejectUnicodeBlank("clientSecret", _))
+      .map(new ClientSecret(_))

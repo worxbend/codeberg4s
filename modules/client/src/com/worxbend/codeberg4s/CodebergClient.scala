@@ -141,8 +141,10 @@ final class CodebergClient private (
 
   /** The outcome of releasing the backend this client owns — where a failed backend close is surfaced.
     *
-    * Completes once [[close]] has been called '''and''' the owned backend's own `close()` has completed; fails when
-    * that `close()` failed, with whatever it failed with, and also when it threw instead of returning a `Future`. For a
+    * Completes once [[close]] has been called '''and''' the owned backend's own `close()` has completed; fails with the
+    * backend's failure when that `close()` returned a failed `Future` or threw a non-fatal error or
+    * `InterruptedException`. If `backend.close()` throws a fatal error instead, that fatal error propagates out of
+    * [[close]] while this `Future` settles with `RejectedExecutionException("CodebergClient close aborted")`. For a
     * client built by [[CodebergClient.usingBackend]] there is nothing to release, so it completes as soon as [[close]]
     * is called. It never completes on a client that is never closed.
     *

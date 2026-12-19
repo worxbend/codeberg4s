@@ -39,10 +39,12 @@ private[codeberg4s] object ContentType:
     *   the trimmed header value, or a [[ValidationError]] naming `field`
     */
   private[codeberg4s] def headerValue(field: String, value: String): Either[ValidationError, String] =
-    TrimmedText.from(field, value).flatMap: trimmed =>
-      if trimmed.isBlank then Left(ValidationError(field, "must not be blank"))
-      else if trimmed.exists(_ > 0xFF) then Left(ValidationError(field, "must contain only Latin-1 characters"))
-      else Right(trimmed)
+    TrimmedText
+      .from(field, value)
+      .flatMap(TrimmedText.rejectUnicodeBlank(field, _))
+      .flatMap: trimmed =>
+        if trimmed.exists(_ > 0xFF) then Left(ValidationError(field, "must contain only Latin-1 characters"))
+        else Right(trimmed)
 
   /** Trims `value` and accepts it only when the result is safe to write as a `Content-Type` header value.
     *

@@ -1,11 +1,9 @@
 package com.worxbend.codeberg4s.users.account.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel, WireValues}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, OAuth2ApplicationId}
-
-import scala.util.hashing.MurmurHash3
 
 /** Forgejo's `OAuth2Application` model, field for field.
   *
@@ -46,15 +44,7 @@ final case class OAuth2ApplicationDto(
     * `String.hashCode`.
     */
   override def hashCode(): Int =
-    val h0 = MurmurHash3.mix(MurmurHash3.productSeed, "OAuth2ApplicationDto".hashCode)
-    val h1 = MurmurHash3.mix(h0, id.##)
-    val h2 = MurmurHash3.mix(h1, name.##)
-    val h3 = MurmurHash3.mix(h2, clientId.##)
-    val h4 = MurmurHash3.mix(h3, clientSecret.map(com.worxbend.codeberg4s.SecretHash.of).##)
-    val h5 = MurmurHash3.mix(h4, redirectUris.##)
-    val h6 = MurmurHash3.mix(h5, confidentialClient.##)
-    val h7 = MurmurHash3.mix(h6, created.##)
-    MurmurHash3.finalizeHash(h7, 7)
+    WireValues.hashProductWithSecret(this, 3, clientSecret)
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

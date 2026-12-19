@@ -32,7 +32,9 @@ private[codeberg4s] object AccountQueries:
     * an absent parameter and not as a blank one.
     */
   def repositoryOrder(order: RepositoryOrder): List[(String, String)] =
-    order.wireValue.toList.map(value => OrderByParameter -> value)
+    order.wireValue match
+      case Some(value) => List(OrderByParameter -> value)
+      case None        => Nil
 
   /** Binary-compatibility forwarder to [[com.worxbend.codeberg4s.quota.wire.QuotaQueries.quotaCheck]]. */
   def quotaCheck(subject: QuotaSubject): List[(String, String)] =

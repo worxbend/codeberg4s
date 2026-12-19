@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
 
 import org.scalacheck.Gen
@@ -7,6 +8,11 @@ import org.scalacheck.Prop
 import org.scalacheck.Prop.AnyOperators
 import org.scalacheck.Prop.forAll
 import org.scalacheck.Prop.forAllNoShrink
+
+import scala.annotation.tailrec
+
+import java.math.BigInteger
+import java.nio.charset.StandardCharsets
 
 /** The one promise `Json` makes: decoding is total.
   *
@@ -100,4 +106,213 @@ final class JsonProps extends PropertyBase:
       Json.decode[Long](Json.render(document)) match
         case Left(failure) => isUsableFailure(failure)
         case Right(number) => Prop.falsified.label(s"'${Json.render(document)}' decoded into the number $number")
+    }
+
+  private val hostileByte: Gen[Byte] =
+    Gen.oneOf(
+      0x00.toByte,
+      0x80.toByte,
+      0xBF.toByte,
+      0xC0.toByte,
+      0xC1.toByte,
+      0xE0.toByte,
+      0xED.toByte,
+      0xF4.toByte,
+      0xF5.toByte,
+      0xFE.toByte,
+      0xFF.toByte,
+    )
+
+  private val mutatedUtf8Bytes: Gen[Array[Byte]] =
+    for
+      raw      <- PropertyBase.body
+      base      = raw.getBytes(StandardCharsets.UTF_8)
+      cut      <- Gen.choose(0, base.length)
+      truncated = base.take(cut)
+      mutate   <- Gen.oneOf(true, false)
+      bom      <- Gen.oneOf(true, false)
+      badByte  <- hostileByte
+      pos      <- if truncated.nonEmpty then Gen.choose(0, truncated.length - 1) else Gen.const(0)
+    yield
+      val mutated =
+        if mutate && truncated.nonEmpty then
+          val copy = truncated.clone()
+          copy(pos) = badByte
+          copy
+        else truncated
+      if bom then Array[Byte](0xEF.toByte, 0xBB.toByte, 0xBF.toByte) ++ mutated else mutated
+
+  private val rawBodyBytes: Gen[Array[Byte]] =
+    Gen.frequency(
+      2 -> Gen.listOf(Gen.choose(Byte.MinValue, Byte.MaxValue)).map(_.toArray),
+      3 -> mutatedUtf8Bytes,
+      1 -> PropertyBase.value.map(doc => Json.render(doc).getBytes(StandardCharsets.UTF_8)),
+    )
+
+  property(
+    "Json.parse(Array[Byte]) and Json.decode[JsonValue](Array[Byte]) are total with usable failures".tag(Property)
+  ):
+    forAll(rawBodyBytes) { bytes =>
+      val parsed  = Json.parse(bytes)
+      val decoded = Json.decode[JsonValue](bytes)
+
+      val parseProp = parsed match
+        case Right(_)      => Prop.passed
+        case Left(failure) =>
+          isUsableFailure(failure) && (failure.path ?= JsonPath.Root)
+
+      val objProp = Json.decode[Map[String, JsonValue]](bytes) match
+        case Right(_)      => Prop.passed
+        case Left(failure) => isUsableFailure(failure)
+
+      (decoded ?= parsed) && parseProp && objProp
+    }
+
+  private val surrogateMixedText: Gen[String] =
+    Gen
+      .listOf(
+        Gen.oneOf(
+          "a",
+          "z",
+          "0",
+          "\"",
+          "\\",
+          "\n",
+          "\t",
+          "\u0000",
+          "\u2028",
+          "é",
+          "中",
+          "\uD83D\uDE00",
+          "\uD83D\uDE80",
+          "\uD800\uDC00",
+          "\uDBFF\uDFFF",
+          "\uD800",
+          "\uD83D",
+          "\uDBFF",
+          "\uDC00",
+          "\uDE00",
+          "\uDFFF",
+        )
+      )
+      .map(_.mkString)
+
+  /** Independent UTF-16 repair oracle using `String.codePointAt` to replace every unpaired surrogate with U+FFFD. */
+  private def repairSurrogatesOracle(text: String): String =
+    val out = new java.lang.StringBuilder(text.length)
+
+    @tailrec def loop(index: Int): String =
+      if index >= text.length then out.toString
+      else
+        val cp = text.codePointAt(index)
+        if Character.isSupplementaryCodePoint(cp) then
+          val _ = out.appendCodePoint(cp)
+          loop(index + 2)
+        else if Character.isSurrogate(text.charAt(index)) then
+          val _ = out.append('\uFFFD')
+          loop(index + 1)
+        else
+          val _ = out.append(text.charAt(index))
+          loop(index + 1)
+
+    loop(0)
+
+  property("Json.render repairs lone surrogates to U+FFFD and preserves valid pairs in strings and keys".tag(Property)):
+    forAll(surrogateMixedText, surrogateMixedText) { (keyText, valueText) =>
+      val repairedKey   = repairSurrogatesOracle(keyText)
+      val repairedValue = repairSurrogatesOracle(valueText)
+      val document      = JsonValue.Obj(Vector(keyText -> JsonValue.Str(valueText)))
+      val expected      = JsonValue.Obj(Vector(repairedKey -> JsonValue.Str(repairedValue)))
+
+      (Json.parse(Json.render(document)) ?= Right(expected)) &&
+      (Json.parse(Json.render(JsonValue.Str(valueText))) ?= Right(JsonValue.Str(repairedValue)))
+    }
+
+  private val BigIntMinLong: BigInteger = BigInteger.valueOf(Long.MinValue)
+  private val BigIntMaxLong: BigInteger = BigInteger.valueOf(Long.MaxValue)
+
+  private def wholePartOracle(value: BigDecimal): Option[Long] =
+    val truncated = value.bigDecimal.toBigInteger
+    if truncated.compareTo(BigIntMinLong) >= 0 && truncated.compareTo(BigIntMaxLong) <= 0 then
+      Some(truncated.longValueExact())
+    else None
+
+  private val boundaryDecimals: Gen[BigDecimal] =
+    Gen.oneOf(
+      BigDecimal("0"),
+      BigDecimal("0.0"),
+      BigDecimal("0.0000000000000000000000"),
+      BigDecimal("-0.0"),
+      BigDecimal("0e10"),
+      BigDecimal("0e-40"),
+      BigDecimal("0.9999999999999999999999"),
+      BigDecimal("-0.9999999999999999999999"),
+      BigDecimal("1e-50"),
+      BigDecimal("-1e-50"),
+      BigDecimal("9223372036854775807"),
+      BigDecimal("9223372036854775807.999999999999999999999"),
+      BigDecimal("9223372036854775808"),
+      BigDecimal("9223372036854775808.000000000000000000001"),
+      BigDecimal("-9223372036854775808"),
+      BigDecimal("-9223372036854775808.999999999999999999999"),
+      BigDecimal("-9223372036854775809"),
+      BigDecimal("-9223372036854775809.000000000000000000001"),
+      BigDecimal("92233720368547758e2"),
+      BigDecimal("-92233720368547758e2"),
+      BigDecimal("1e19"),
+      BigDecimal("-1e19"),
+    )
+
+  private val highScaleDecimal: Gen[BigDecimal] =
+    for
+      sign  <- Gen.oneOf("", "-")
+      whole <- Gen.oneOf(
+                 Gen.const("0"),
+                 Gen.choose(0L, 1000L).map(_.toString),
+                 Gen.choose(0L, Long.MaxValue).map(_.toString),
+                 Gen.const("9223372036854775807"),
+                 Gen.const("9223372036854775808"),
+                 Gen.const("9223372036854775809"),
+               )
+      zeros <- Gen.choose(18, 60)
+      tail  <- Gen.choose(1, 999)
+    yield BigDecimal(s"$sign$whole.${"0" * zeros}$tail")
+
+  private val scaledDecimal: Gen[BigDecimal] =
+    for
+      unscaled <- Gen.frequency(
+                    2 -> Gen.choose(-1000L, 1000L).map(BigInt(_)),
+                    2 -> Gen.choose(Long.MinValue, Long.MaxValue).map(BigInt(_)),
+                    1 -> Gen.choose(-1000L, 1000L).map(n => BigInt(n) * BigInt(10).pow(18)),
+                  )
+      scale    <- Gen.choose(-15, 25)
+    yield BigDecimal(new java.math.BigDecimal(unscaled.bigInteger, scale))
+
+  private val wholePartInputs: Gen[BigDecimal] =
+    Gen.frequency(
+      2 -> boundaryDecimals,
+      2 -> highScaleDecimal,
+      3 -> scaledDecimal,
+    )
+
+  property(
+    "wholePartAsLong and JsonDecoder[Long] match BigInteger truncation across scales and boundaries".tag(Property)
+  ):
+    forAll(wholePartInputs) { value =>
+      val expected = wholePartOracle(value)
+      val asNum    = JsonValue.Num(value)
+      val asDec    = JsonValue.Decimal(value)
+      val decoded  = JsonDecoder[Long].decode(asDec)
+      val decProp  = expected match
+        case Some(expectedLong) => decoded ?= Right(expectedLong)
+        case None               =>
+          decoded match
+            case Left(failure) => isUsableFailure(failure)
+            case Right(other)  => Prop.falsified.label(s"out-of-range $value decoded to $other")
+
+      (JsonValue.wholePartAsLong(value) ?= expected) &&
+      (asNum.longOpt ?= expected) &&
+      (asDec.longOpt ?= expected) &&
+      (JsonDecoder[Long].decode(asNum).toOption ?= expected) &&
+      decProp
     }

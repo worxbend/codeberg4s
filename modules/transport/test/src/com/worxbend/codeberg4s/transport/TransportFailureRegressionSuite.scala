@@ -18,8 +18,8 @@ import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.util.control.ControlThrowable
 import scala.util.{Failure, Try}
 
-import java.io.{IOException, UncheckedIOException}
-import java.net.{ConnectException, URISyntaxException, UnknownHostException}
+import java.io.{IOException, UncheckedIOException, UnsupportedEncodingException}
+import java.net.{ConnectException, URI, URISyntaxException, UnknownHostException}
 import java.nio.channels.{ClosedByInterruptException, ClosedChannelException, UnresolvedAddressException}
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -58,6 +58,11 @@ final class TransportFailureRegressionSuite extends FunSuite:
       "closed by interrupt",
       ()             => ClosedByInterruptException(),
       TransportCause.Interrupted("java.nio.channels.ClosedByInterruptException")
+    ),
+    (
+      "unsupported encoding",
+      ()             => UnsupportedEncodingException("Unsupported encoding: br"),
+      TransportCause.Unknown("Unsupported encoding: br")
     ),
   )
 
@@ -111,6 +116,17 @@ final class TransportFailureRegressionSuite extends FunSuite:
     test(
       s"${mode(synchronous)} URI-embedding SttpClientException and URISyntaxException never leak URI or query secret"
     ):
+      val uriEx        = URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad query")
+      val jdkUriCreate =
+        try
+          URI.create("https://codeberg.org/api/v1/probe?token=query-secret-probe bad").discard
+          fail("expected URI.create to throw IllegalArgumentException")
+        catch case error: IllegalArgumentException => error
+      val readEx       = SttpClientException.ReadException(sttpProbeRequest, Option.empty[Exception].orNull)
+      val meta500      = ResponseMetadata(StatusCode.InternalServerError, "Internal Server Error", Nil)
+      val meta502      = ResponseMetadata(StatusCode.BadGateway, "Bad Gateway", Nil)
+      val unexpected   = ResponseException.UnexpectedStatusCode("secret-response-body-probe", meta500)
+      val respHandling = SttpClientException.ResponseHandlingException(sttpProbeRequest, unexpected)
       val cases: List[(Throwable, TransportCause)] = List(
         SttpClientException.TooManyRedirectsException(sttpProbeRequest, 5)                                    ->
           TransportCause.Unknown("too many redirects (5)"),
@@ -124,6 +140,10 @@ final class TransportFailureRegressionSuite extends FunSuite:
           TransportCause.Unknown("Illegal character"),
         URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "  ")                ->
           TransportCause.Unknown("invalid request URI"),
+        IllegalArgumentException(uriEx.getMessage, uriEx)                                                     ->
+          TransportCause.Unknown("Bad query"),
+        jdkUriCreate                                                                                          ->
+          TransportCause.Unknown("Illegal character in query"),
         IOException(URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad"))  ->
           TransportCause.ConnectionFailed("Bad"),
         SSLException(URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad")) ->
@@ -134,26 +154,37 @@ final class TransportFailureRegressionSuite extends FunSuite:
           TransportCause.ConnectionFailed("Bad"),
         IOException(SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull))   ->
           TransportCause.ConnectionFailed("connection failed"),
+        IOException(readEx.getMessage, readEx)                                                                ->
+          TransportCause.ConnectionFailed("transport request failed"),
+        IOException(unexpected.getMessage, unexpected)                                                        ->
+          TransportCause.ConnectionFailed("response handling failed (HTTP 500)"),
+        IOException(respHandling.getMessage, respHandling)                                                    ->
+          TransportCause.ConnectionFailed("response handling failed (HTTP 500)"),
         SSLException(SttpClientException.TimeoutException(sttpProbeRequest, Option.empty[Exception].orNull))  ->
           TransportCause.Tls("request timed out"),
         UncheckedIOException(
           IOException(SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull))
         )                                                                                                     ->
           TransportCause.ConnectionFailed("connection failed"),
-        SttpClientException.ResponseHandlingException(
-          sttpProbeRequest,
-          ResponseException.UnexpectedStatusCode(
-            "secret-response-body-probe",
-            ResponseMetadata(StatusCode.InternalServerError, "Internal Server Error", Nil),
-          ),
-        )                                                                                                     ->
+        respHandling                                                                                          ->
           TransportCause.Unknown("response handling failed (HTTP 500)"),
+        IOException(respHandling)                                                                             ->
+          TransportCause.ConnectionFailed("response handling failed (HTTP 500)"),
         SttpClientException.ResponseHandlingException(
           sttpProbeRequest,
           ResponseException.DeserializationException(
             "secret-response-body-probe",
             RuntimeException("secret-response-body-probe"),
-            ResponseMetadata(StatusCode.BadGateway, "Bad Gateway", Nil),
+            meta502,
+          ),
+        )                                                                                                     ->
+          TransportCause.Unknown("response handling failed (HTTP 502)"),
+        SttpClientException.ResponseHandlingException(
+          sttpProbeRequest,
+          ResponseException.DeserializationException(
+            "secret-response-body-probe",
+            IOException("secret-inner-io-probe"),
+            meta502,
           ),
         )                                                                                                     ->
           TransportCause.Unknown("response handling failed (HTTP 502)"),
@@ -167,19 +198,35 @@ final class TransportFailureRegressionSuite extends FunSuite:
         assert(!result.toString.contains("codeberg.org"), result.toString)
         assert(!result.toString.contains("query-secret-probe"), result.toString)
         assert(!result.toString.contains("secret-response-body-probe"), result.toString)
+        assert(!result.toString.contains("secret-inner-io-probe"), result.toString)
 
-    test(s"${mode(synchronous)} cyclic SttpClientException chains terminate without leaking URI or query secret"):
-      val selfCyclic  = new SttpClientException.ReadException(sttpProbeRequest, Option.empty[Exception].orNull):
+    test(s"${mode(synchronous)} direct UnsupportedEncodingException classifies as non-retryable Unknown"):
+      val port   =
+        SttpHttpPort(rawFailure(UnsupportedEncodingException("Unsupported encoding: br"), synchronous), config, idle)
+      val result = Await.result(port.send(request, "redacted", 64L), 3.seconds)
+      assertEquals(result, Left(TransportFailure(TransportCause.Unknown("Unsupported encoding: br"))))
+
+    test(s"${mode(synchronous)} cyclic SttpClientException and IOException chains terminate without leaking"):
+      val selfCyclic   = new SttpClientException.ReadException(sttpProbeRequest, Option.empty[Exception].orNull):
         override def getCause: Throwable = this
-      val cycleHolder = AtomicReference[Throwable]()
-      val nodeA       = new SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull):
+      val cycleHolder  = AtomicReference[Throwable]()
+      val nodeA        = new SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull):
         override def getCause: Throwable = cycleHolder.get()
-      val nodeB       = SttpClientException.ReadException(sttpProbeRequest, nodeA)
+      val nodeB        = SttpClientException.ReadException(sttpProbeRequest, nodeA)
       cycleHolder.set(nodeB)
+      val selfCyclicIo = new IOException("https://codeberg.org/api/v1/probe?token=query-secret-probe"):
+        override def getCause: Throwable = this
+      val ioHolder     = AtomicReference[Throwable]()
+      val ioFirst      = new IOException("https://codeberg.org/api/v1/probe?token=query-secret-probe"):
+        override def getCause: Throwable = ioHolder.get()
+      val ioSecond     = IOException(ioFirst.getMessage, ioFirst)
+      ioHolder.set(ioSecond)
 
       val cycleCases = List(
-        selfCyclic -> TransportCause.Unknown("transport request failed"),
-        nodeA      -> TransportCause.ConnectionFailed("connection failed"),
+        selfCyclic   -> TransportCause.Unknown("transport request failed"),
+        nodeA        -> TransportCause.ConnectionFailed("connection failed"),
+        selfCyclicIo -> TransportCause.ConnectionFailed(selfCyclicIo.getClass.getName),
+        ioFirst      -> TransportCause.ConnectionFailed("java.io.IOException"),
       )
       for (error, expected) <- cycleCases do
         val port   = SttpHttpPort(rawFailure(error, synchronous), config, idle)

@@ -75,11 +75,18 @@ final class PushMirrorCommandSuite extends FunSuite:
   test("PushMirror.toString masks non-SSH userinfo and embedded SSH/SCP passwords"):
     Vector(
       "https://user:secret@codeberg.org/owner/repo.git"       -> Vector("user:", "secret"),
+      "https://user:p?ss@codeberg.org/owner/repo.git"         -> Vector("user:", "p?ss"),
+      "https://user:p#ss@codeberg.org/owner/repo.git"         -> Vector("user:", "p#ss"),
+      "https://user:p?ss@codeberg.org"                        -> Vector("user:", "p?ss"),
+      "https://p?ss@codeberg.org/owner/repo.git"              -> Vector("p?ss@"),
+      "https://p#ss@codeberg.org/owner/repo.git"              -> Vector("p#ss@"),
       "HTTPS://token@codeberg.org/owner/repo.git"             -> Vector("token@"),
       "http://user@codeberg.org/owner/repo.git"               -> Vector("user@"),
       "//user:secret@codeberg.org/owner/repo.git"             -> Vector("user:", "secret"),
+      "//user:p?ss@codeberg.org/owner/repo.git"               -> Vector("user:", "p?ss"),
       "//token@codeberg.org/owner/repo.git"                   -> Vector("token@"),
       "git+https://token@codeberg.org/owner/repo.git"         -> Vector("token@"),
+      "git+https://user:p#ss@codeberg.org/owner/repo.git"     -> Vector("user:", "p#ss"),
       "git+http://token@codeberg.org/owner/repo.git"          -> Vector("token@"),
       "ftp://token@files.example/owner/repo.git"              -> Vector("token@"),
       "ftps://token@files.example/owner/repo.git"             -> Vector("token@"),
@@ -105,6 +112,12 @@ final class PushMirrorCommandSuite extends FunSuite:
       "\u3000git:secret@codeberg.org:owner/repo.git"          -> Vector("git:", "secret"),
       "\u0000https://user:secret@codeberg.org/owner/repo.git" -> Vector("user:", "secret"),
       "\u0000ssh://git:secret@codeberg.org/owner/repo.git"    -> Vector("git:", "secret"),
+      "\u007fhttps://user:secret@codeberg.org/owner/repo.git" -> Vector("user:", "secret"),
+      "\u0085ssh://git:secret@codeberg.org/owner/repo.git"    -> Vector("git:", "secret"),
+      "\u00a0https://user:secret@codeberg.org/owner/repo.git" -> Vector("user:", "secret"),
+      "\u202f//user:secret@codeberg.org/owner/repo.git"       -> Vector("user:", "secret"),
+      "\ufeffhttps://user:secret@codeberg.org/owner/repo.git" -> Vector("user:", "secret"),
+      "\ufeffgit:secret@codeberg.org:owner/repo.git"          -> Vector("git:", "secret"),
     ).foreach: (remote, leakedMarkers) =>
       assert(PushMirror.carriesEmbeddedCredential(remote), s"expected credential detection on '$remote'")
       val rendered = mirrorWithAddress(remote).toString
@@ -130,10 +143,22 @@ final class PushMirrorCommandSuite extends FunSuite:
       "git@codeberg.org:repo@v2.git",
       "git@codeberg.org:org/repo@v2.git",
       "git@[::1]:@org/repo.git",
+      "codeberg.org:owner/repo.git",
+      "codeberg.org/owner/repo.git",
+      "codeberg.org/@org/repo.git",
+      "codeberg.org:2222/@org/repo.git",
+      "git@codeberg.org/owner/repo.git",
       "\u2003ssh://git@codeberg.org/owner/repo.git",
       "\u0000git@codeberg.org:@org/repo.git",
+      "\u007fssh://git@codeberg.org/owner/repo.git",
+      "\u0085ssh://git@codeberg.org/owner/repo.git",
+      "\u00a0https://codeberg.org/@me/repo.git",
+      "\u202fssh://git@codeberg.org/owner/repo.git",
+      "\ufeffhttps://codeberg.org/@me/repo.git",
       "https://codeberg.org/@me/repo.git",
       "https://codeberg.org/owner/repo.git",
+      "https://codeberg.org?user=@me",
+      "https://codeberg.org#@me",
     ).foreach: remote =>
       assert(!PushMirror.carriesEmbeddedCredential(remote), s"unexpected credential detection on '$remote'")
       val rendered = mirrorWithAddress(remote).toString

@@ -36,6 +36,8 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
       if firstMatch < 0 then DiagnosticText.prefix(value, limit)
       else
         val result                                           = JStringBuilder(limit)
+        val nextPositions                                    =
+          if matches.size > 1 then Array.fill(matches.size)(-2) else DiagnosticRedaction.EmptyPositions
         @tailrec def append(pos: Int, matchStart: Int): Unit =
           if matchStart < 0 then result.append(value, pos, limit).discard
           else
@@ -43,7 +45,11 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
             result.append(Redaction.Mask).discard
             val spanEnd = DiagnosticRedaction.expandMatchSpan(value, matches, matchStart, limit)
             if spanEnd < limit then
-              append(spanEnd, DiagnosticRedaction.nextMatchStart(value, matches, spanEnd, limit))
+              val nextStart =
+                if nextPositions.nonEmpty then
+                  DiagnosticRedaction.nextMatchStartCached(value, matches, nextPositions, spanEnd, limit)
+                else DiagnosticRedaction.nextMatchStart(value, matches, spanEnd, limit)
+              append(spanEnd, nextStart)
         append(0, firstMatch)
         val sanitized                                        = result.toString
         // A short credential can coincide with the mask, or be recreated where a mask meets ordinary text.
@@ -94,17 +100,62 @@ private[codeberg4s] object DiagnosticRedaction:
       (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
 
+  /** Shared empty array used by single-pattern scrubs so they allocate no cache. */
+  private val EmptyPositions: Array[Int] = Array.emptyIntArray
+
   // Non-empty elements are guaranteed by `DiagnosticRedaction.apply`.
   private def nextMatchStart(value: String, matches: Vector[String], from: Int, limit: Int): Int =
+    findEarliestMatch(value, matches, EmptyPositions, from, limit)
+
+  /** Multi-pattern next-match lookup backed by a per-call cache (`-2` unqueried, `-1` absent in `[..., limit)`). */
+  private def nextMatchStartCached(
+      value: String,
+      matches: Vector[String],
+      nextPositions: Array[Int],
+      from: Int,
+      limit: Int,
+  ): Int =
+    findEarliestMatch(value, matches, nextPositions, from, limit)
+
+  private def findEarliestMatch(
+      value: String,
+      matches: Vector[String],
+      nextPositions: Array[Int],
+      from: Int,
+      limit: Int,
+  ): Int =
+    val useCache                                           = nextPositions.nonEmpty
     @tailrec def loop(matchIndex: Int, earliest: Int): Int =
       if matchIndex >= matches.size || (earliest >= 0 && earliest <= from) then earliest
       else
-        val found        = value.indexOf(matches(matchIndex), from)
+        val found        =
+          if useCache then cachedIndexOf(value, matches(matchIndex), nextPositions, matchIndex, from, limit)
+          else boundedIndexOf(value, matches(matchIndex), from, limit)
         val nextEarliest =
-          if found >= 0 && found < limit && (earliest < 0 || found < earliest) then found
+          if found >= 0 && (earliest < 0 || found < earliest) then found
           else earliest
         loop(matchIndex + 1, nextEarliest)
     loop(0, -1)
+
+  private def boundedIndexOf(value: String, pattern: String, from: Int, limit: Int): Int =
+    val idx = value.indexOf(pattern, from)
+    if idx >= 0 && idx < limit then idx else -1
+
+  private def cachedIndexOf(
+      value: String,
+      pattern: String,
+      nextPositions: Array[Int],
+      matchIndex: Int,
+      from: Int,
+      limit: Int,
+  ): Int =
+    val cached = nextPositions(matchIndex)
+    if cached >= -1 && cached < 0 then -1
+    else if cached >= from then cached
+    else
+      val stored = boundedIndexOf(value, pattern, from, limit)
+      nextPositions(matchIndex) = stored
+      stored
 
   private def expandMatchSpan(value: String, matches: Vector[String], start: Int, limit: Int): Int =
     @tailrec def loop(cursor: Int, end: Int): Int =

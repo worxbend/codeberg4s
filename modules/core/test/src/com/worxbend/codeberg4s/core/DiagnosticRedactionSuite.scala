@@ -251,3 +251,29 @@ final class DiagnosticRedactionSuite extends FunSuite:
     // Int.MaxValue bound on a stateful charset must not overflow or over-allocate.
     val unbounded = redaction.excerpt(paddedBody(50, s"hello $secret"), Int.MaxValue)
     assertEquals(unbounded, s"hello ${Redaction.Mask}")
+
+  test("multi-pattern scrubbing handles large repeated inputs with absent and interleaved patterns accurately"):
+    val password  = " secret/value+1 "
+    val wire      = Base64.getEncoder.encodeToString(s"user:$password".getBytes(StandardCharsets.UTF_8))
+    val encoded   = Redaction.percentEncode(password)
+    val redaction = basic("user", password)
+    val repeats   = 10000
+
+    // Raw password repeats 10,000 times while percent-encoded lowercase and wire forms are absent or sparse.
+    val repeatedChunk = s"k=$password;"
+    val maskedChunk   = s"k=${Redaction.Mask};"
+    val input         = s"$repeatedChunk".repeat(repeats) + s"mid:$encoded;" + repeatedChunk.repeat(200) + s"end:$wire"
+    val expected      = maskedChunk.repeat(repeats) + s"mid:${Redaction.Mask};" + maskedChunk.repeat(200) +
+      s"end:${Redaction.Mask}"
+
+    val scrubbed = redaction.text(input)
+    assertEquals(scrubbed, expected)
+    assert(!scrubbed.contains("secret/value+1"))
+    assert(!scrubbed.contains(wire))
+    assert(!scrubbed.contains(encoded))
+
+    // Exercise multi-pattern headerSecrets cache with trimmed/stripped variants absent except at tail.
+    val trimmed      = password.trim
+    val headerInput  = s"h=$trimmed;".repeat(4000) + s"tail:$wire"
+    val headerExpect = s"h=${Redaction.Mask};".repeat(4000) + s"tail:${Redaction.Mask}"
+    assertEquals(redaction.prefixHeader(headerInput, headerExpect.length + 10), Some(headerExpect))

@@ -38,14 +38,24 @@ final class BaseUriSuite extends FunSuite:
     assertEquals(BaseUri.from("https:// /api/v1"), Left(ValidationError("baseUri", HostMessage)))
     assertEquals(BaseUri.from("https://   /"), Left(ValidationError("baseUri", HostMessage)))
     assertEquals(BaseUri.from("https://\u2003/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("https://\u00a0/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("https://\u2007/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("https://\u202f/api/v1"), Left(ValidationError("baseUri", HostMessage)))
     assertEquals(BaseUri.from("http:// :3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
     assertEquals(BaseUri.from("http://\u2003:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("http://\u00a0:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("http://\u2007:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("http://\u202f:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
 
   test("rejects embedded whitespace in host or path"):
     val whitespace = Left(ValidationError("baseUri", "must not contain whitespace"))
     assertEquals(BaseUri.from("https://codeberg .org/api/v1"), whitespace)
     assertEquals(BaseUri.from("https://codeberg.org/api v1"), whitespace)
     assertEquals(BaseUri.from("https://codeberg.org/api\u2003v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg\u00a0.org/api/v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg.org/api\u00a0v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg.org/api\u2007v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg.org/api\u202fv1"), whitespace)
 
   test("still accepts a syntactically non-numeric port so transport parsing remains testable"):
     assertEquals(value(BaseUri.from("https://forge.example:nope/api/v1")), Some("https://forge.example:nope/api/v1"))
@@ -120,7 +130,36 @@ final class BaseUriSuite extends FunSuite:
     ).foreach: candidate =>
       assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
 
-  test("carriesUserInfo strips both Unicode whitespace and ASCII control prefixes before detecting userinfo"):
+  test("carriesUserInfo detects '?' and '#' inside embedded URL passwords while preserving query/fragment '@'"):
+    Vector(
+      "https://user:p?ss@forge.example/hook",
+      "https://user:p#ss@forge.example/hook",
+      "https://user:p?s#s@forge.example/hook",
+      "https://user:p?ss@forge.example",
+      "https://user:p#ss@forge.example",
+      "https://p?ss@forge.example/hook",
+      "https://p#ss@forge.example/hook",
+      "//user:p?ss@forge.example/hook",
+      "//user:p#ss@forge.example",
+      "//p?ss@forge.example/hook",
+      "git+https://user:p?ss@forge.example/owner/repo.git",
+    ).foreach: candidate =>
+      assert(BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to detect '$candidate'")
+
+    Vector(
+      "https://forge.example?user=@me",
+      "https://forge.example#@me",
+      "//forge.example?user=@me",
+      "//forge.example#@me",
+      "https://forge.example?q=1/path@me",
+      "https://forge.example?q=1",
+      "https://forge.example#frag",
+    ).foreach: candidate =>
+      assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
+
+  test(
+    "carriesUserInfo strips ASCII controls, DEL, C1 controls, Unicode spaces, and BOM prefixes before detecting userinfo"
+  ):
     Vector(
       "\u2003https://user:secret@forge.example/hook",
       "\u3000https://token@forge.example/hook\u3000",
@@ -131,6 +170,12 @@ final class BaseUriSuite extends FunSuite:
       "\u0000https://user:secret@forge.example/hook",
       "\u0000//user:secret@forge.example/hook",
       "\u0000\u2003https://user:secret@forge.example/hook\u0000",
+      "\u007fhttps://user:secret@forge.example/hook\u007f",
+      "\u0085https://user:secret@forge.example/hook\u0085",
+      "\u00a0https://user:secret@forge.example/hook\u00a0",
+      "\u202f//user:secret@forge.example/hook\u202f",
+      "\ufeffhttps://user:secret@forge.example/hook\ufeff",
+      "\ufeff\u00a0\u0085\u007f//token@forge.example/hook",
     ).foreach: candidate =>
       assert(BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to detect '$candidate'")
 
@@ -138,6 +183,11 @@ final class BaseUriSuite extends FunSuite:
       "\u2003https://forge.example/@me",
       "\u3000//forge.example/@me\u3000",
       "\u0000https://forge.example/@me",
+      "\u007fhttps://forge.example/@me",
+      "\u0085https://forge.example/@me",
+      "\u00a0https://forge.example/@me",
+      "\u202f//forge.example/@me",
+      "\ufeffhttps://forge.example/@me",
     ).foreach: candidate =>
       assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
 

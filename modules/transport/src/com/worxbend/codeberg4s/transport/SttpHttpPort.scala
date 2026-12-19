@@ -15,7 +15,7 @@ import com.worxbend.codeberg4s.core.{
   TransportFailure
 }
 import com.worxbend.codeberg4s.syntax.discard
-import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, TransportCause}
+import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, PathSegment, TransportCause}
 
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.httpclient.HttpClientFutureBackend
@@ -41,7 +41,7 @@ import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
 
-import java.io.IOException
+import java.io.{IOException, UnsupportedEncodingException}
 import java.net.http.{HttpClient, HttpTimeoutException}
 import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, URISyntaxException, UnknownHostException}
 import java.nio.channels.{ClosedByInterruptException, UnresolvedAddressException}
@@ -165,7 +165,7 @@ final class SttpHttpPort(
   /** Deliberately opaque: this object holds the configured credentials, so it renders nothing about its state. */
   override def toString: String = "SttpHttpPort"
 
-  /** Preflight checks — negative body bound, base URI parse, header/body validation — run before arming a timer or
+  /** Preflight checks — negative body bound, base URI parse, path/header/body validation — run before arming a timer or
     * dialing so invalid requests never leak a deadline task or get masked by a timeout.
     */
   private def preflight(
@@ -208,13 +208,18 @@ final class SttpHttpPort(
       try
         sending.onComplete { result =>
           try
-            slot.getAndSet(None).foreach: promise =>
-              try promise.tryComplete(SttpHttpPort.adaptResponse(result, redaction)).discard
-              catch
-                case fatal: Throwable =>
-                  promise.tryFailure(fatal).discard
-                  throw fatal // scalafix:ok DisableSyntax
-            cancelSettled()
+            slot.getAndSet(None) match
+              case Some(promise) =>
+                try
+                  val adapted = SttpHttpPort.adaptResponse(result, redaction)
+                  cancelSettled()
+                  promise.tryComplete(adapted).discard
+                catch
+                  case fatal: Throwable =>
+                    promise.tryFailure(fatal).discard
+                    throw fatal // scalafix:ok DisableSyntax
+              case None          =>
+                cancelSettled()
           finally cancelOnAbort()
         }(using ExecutionContext.parasitic)
         attached.set(true)
@@ -240,9 +245,10 @@ final class SttpHttpPort(
     * primary throwable. Every status uses this decoded allocation bound, without premature String conversion or the
     * pinned wire guard's exact-bound/Long narrowing defects.
     *
-    * The `Left` comes from [[SttpHttpPort.callerHeaders]], which refuses invalid request header names or values, or
-    * from [[SttpHttpPort.withBody]], which refuses a body whose media type or multipart field/file name cannot be
-    * written safely into headers.
+    * The `Left` comes from [[SttpHttpPort.validatePath]], which refuses empty, control-bearing, or traversal path
+    * segments, from [[SttpHttpPort.callerHeaders]], which refuses invalid request header names or values, or from
+    * [[SttpHttpPort.withBody]], which refuses a body whose media type or multipart field/file name cannot be written
+    * safely into headers.
     *
     * '''The order the headers go on is the security-relevant part.''' sttp's `header` defaults to
     * `DuplicateHeaderBehavior.Replace`, so a name written twice keeps the value written last. The order below is
@@ -257,6 +263,7 @@ final class SttpHttpPort(
       maxBodyBytes: Long,
   ): Either[TransportFailure, Request[Either[TransportFailure, Array[Byte]]]] =
     for
+      _        <- SttpHttpPort.validatePath(request.path)
       headers  <- SttpHttpPort.callerHeaders(request.headers)
       carrying <- SttpHttpPort.withBody(request.body, template)
     yield
@@ -518,6 +525,17 @@ object SttpHttpPort:
   private def target(uri: Uri, request: CodebergRequest): Uri =
     uri.addPath(request.path).addParams(request.query*)
 
+  /** The detail reported when a caller-supplied request path segment is empty, contains a control character, or
+    * contains a traversal segment. Never echoes the path.
+    */
+  private[transport] val UnsafePathSegment: String =
+    "a request path segment is empty, contains a control character, or contains a traversal segment"
+
+  private def validatePath(path: List[String]): Either[TransportFailure, Unit] =
+    if path.exists(segment => segment.isEmpty || segment.exists(_.isControl) || PathSegment.hasTraversalSegment(segment))
+    then Left(TransportFailure(TransportCause.Unknown(UnsafePathSegment)))
+    else Right(())
+
   /** The header names this port owns, lowercased so a lookup can be case-insensitive the way HTTP is.
     *
     * A header name is case-insensitive on the wire, so `authorization` and `Authorization` are one header and a set
@@ -697,8 +715,8 @@ object SttpHttpPort:
       case interrupt: InterruptedException => !graph.primary.exists(_.eq(interrupt))
       case _                               => false
 
-  /** Cancels an armed deadline after the logical outcome has already settled. Nonfatal and interrupt failures cannot
-    * escape after settlement; an interrupt restores the thread's interrupt status.
+  /** Cancels an armed deadline when settling a send. Nonfatal and interrupt failures are absorbed (an interrupt
+    * restores the thread's interrupt status); fatal errors propagate.
     */
   private def cancelSettled(armed: CancelableTimer.Armed[Future]): Unit =
     try armed.cancel()
@@ -743,9 +761,7 @@ object SttpHttpPort:
                 TransportCause.ConnectionFailed(detail(error, redaction))
           .orElse:
             causes.collectFirst:
-              case error: IOException => TransportCause.ConnectionFailed(detail(error, redaction))
-          .orElse:
-            causes.collectFirst:
+              case error: IOException          => TransportCause.ConnectionFailed(detail(error, redaction))
               case error: ResponseException[?] => TransportCause.Unknown(detail(error, redaction))
           .getOrElse(TransportCause.Unknown(detail(causes.lastOption.getOrElse(original), redaction)))
 
@@ -760,6 +776,7 @@ object SttpHttpPort:
       case _: ClosedByInterruptException       => Some(TransportCause.Interrupted(_))
       case _: StreamMaxLengthExceededException => Some(TransportCause.ResponseTooLarge(_))
       case _: TimeoutException                 => Some(TransportCause.Timeout(_))
+      case _: UnsupportedEncodingException     => Some(TransportCause.Unknown(_))
       case _                                   => None
     make.map(_(detail(error, redaction)))
 
@@ -790,11 +807,16 @@ object SttpHttpPort:
       case other                                                    =>
         val visited = other :: seen
         Option(other.getCause) match
-          case Some(cause) if Option(other.getMessage).contains(cause.toString) =>
+          case Some(cause) if copiesCauseMessage(other, cause) =>
             if visited.exists(_.eq(cause)) then fallback.getOrElse(other.getClass.getName)
             else safeMessage(cause, fallback, visited)
-          case _                                                                =>
+          case _                                               =>
             DiagnosticText.nonBlankMessage(other)
+
+  private def copiesCauseMessage(wrapper: Throwable, cause: Throwable): Boolean =
+    Option(wrapper.getMessage).exists: message =>
+      message.exists(c => c > ' ' && !c.isWhitespace && !Character.isSpaceChar(c)) &&
+      (Option(cause.toString).exists(message.contentEquals) || Option(cause.getMessage).exists(message.contentEquals))
 
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =
     val message = safeMessage(error, None, Nil)

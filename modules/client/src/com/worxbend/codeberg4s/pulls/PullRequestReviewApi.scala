@@ -484,9 +484,8 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       request: ReviewRequest,
   ): CodebergRequest =
-    CodebergRequest.write(
+    CodebergRequest.removeWithBody(
       RemoveReviewRequestsOperation,
-      HttpMethod.Delete,
       reviewersPath(owner, name, number),
       PullReviewRequestOptionsDto.render(request),
     )

@@ -95,7 +95,7 @@ object PushMirror:
     val schemeAuthorityStart = BaseUri.authorityStart(trimmed)
     if schemeAuthorityStart < 0 then carriesSchemelessPassword(trimmed)
     else if isSshScheme(trimmed, schemeAuthorityStart) then carriesSshSchemePassword(trimmed, schemeAuthorityStart)
-    else BaseUri.carriesUserInfo(trimmed)
+    else BaseUri.hasUserInfoAt(trimmed, schemeAuthorityStart)
 
   private def isSshScheme(trimmed: String, schemeAuthorityStart: Int): Boolean =
     if schemeAuthorityStart <= 2 then false

@@ -696,6 +696,116 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
           case other                                          =>
             fail(s"expected decoder telemetry, got $other")
 
+  test("repeated JSON keys straddling the 175-205 char boundary never leak ApiToken prefixes on either rail"):
+    val tokenAuth = Auth.Token(orFail(ApiToken.from(token)))
+    val forbidden = Vector(token, token.take(5))
+    val lengths   = Vector(175, 182, 190, 198, 200, 205)
+
+    lengths.foldLeft(Future.unit): (acc, keyLength) =>
+      acc.flatMap: _ =>
+        val key      = "p".repeat(keyLength - token.length) + token
+        val body     = s"""{"$key":0,"$key":1}"""
+        val observed = Observed()
+        withClient(responding(200, body), tokenAuth, observed): client =>
+          val outcome = both(client, ordinary): error =>
+            cleanError(error, forbidden)
+            error match
+              case CodebergError.DecodingFailed(_, snippet, _, reason) =>
+                clean(snippet, forbidden)
+                clean(reason, forbidden)
+                assert(
+                  reason.startsWith("duplicated field (key omitted)"),
+                  s"keyLength=$keyLength expected omitted key reason, got: $reason",
+                )
+              case other                                               =>
+                fail(s"keyLength=$keyLength expected DecodingFailed, got $other")
+          outcome.map: _ =>
+            assertEvents(observed, Some(200))
+            cleanEvents(observed, forbidden)
+
+  private val quoteBackslashCases: Vector[(String, Auth, String, Vector[String])] =
+    val quoteToken    = """diag"only-token"""
+    val quoteTokenEsc = """diag\"only-token"""
+    val slashToken    = """diag\only-token"""
+    val slashTokenEsc = """diag\\only-token"""
+    val bothToken     = """diag"tok\en-secret"""
+    val bothTokenEsc  = """diag\"tok\\en-secret"""
+    val bothPass      = """diag"pass\word-secret"""
+    val bothPassEsc   = """diag\"pass\\word-secret"""
+    val bothBasicWire =
+      Base64.getEncoder.encodeToString(s"$username:$bothPass".getBytes(StandardCharsets.UTF_8))
+    Vector(
+      (
+        "ApiToken with quote",
+        Auth.Token(orFail(ApiToken.from(quoteToken))),
+        quoteTokenEsc,
+        Vector(quoteToken, quoteTokenEsc, quoteToken.take(6), "only-token"),
+      ),
+      (
+        "ApiToken with backslash",
+        Auth.Token(orFail(ApiToken.from(slashToken))),
+        slashTokenEsc,
+        Vector(slashToken, slashTokenEsc, slashToken.take(6), "only-token"),
+      ),
+      (
+        "ApiToken with quote and backslash",
+        Auth.Token(orFail(ApiToken.from(bothToken))),
+        bothTokenEsc,
+        Vector(bothToken, bothTokenEsc, bothToken.take(6), "en-secret"),
+      ),
+      (
+        "Auth.Basic with quote and backslash",
+        orFail(Auth.basic(username, orFail(Password.from(bothPass)))),
+        bothPassEsc,
+        Vector(bothPass, bothPassEsc, bothPass.take(6), "word-secret", bothBasicWire),
+      ),
+    )
+
+  quoteBackslashCases.foreach: (label, auth, escapedKey, forbidden) =>
+    test(s"$label repeated JSON key never leaks raw, prefix, or escaped secret into DecodingFailed or telemetry"):
+      val padding     = "p".repeat(CodebergError.MaxSnippetLength)
+      val paddedBody  = s"""{"padding":"$padding","$escapedKey":0,"$escapedKey":1}"""
+      val observedPad = Observed()
+
+      val paddedCheck = withClient(responding(200, paddedBody), auth, observedPad): client =>
+        val outcome = both(client, ordinary): error =>
+          cleanError(error, forbidden)
+          error match
+            case CodebergError.DecodingFailed(_, snippet, _, reason) =>
+              clean(snippet, forbidden)
+              clean(reason, forbidden)
+              assert(reason.startsWith("duplicated field (key omitted)"), s"$label padded reason: $reason")
+            case other                                               =>
+              fail(s"$label expected DecodingFailed, got $other")
+        outcome.map: _ =>
+          assertEvents(observedPad, Some(200))
+          cleanEvents(observedPad, forbidden)
+
+      val shortBody     = s"""{"$escapedKey":0,"$escapedKey":1}"""
+      val observedShort = Observed()
+
+      val shortCheck = withClient(responding(200, shortBody), auth, observedShort): client =>
+        val outcome = both(client, ordinary): error =>
+          error match
+            case CodebergError.DecodingFailed(_, _, _, reason) =>
+              clean(reason, forbidden)
+              assert(reason.startsWith("duplicated field (key omitted)"), s"$label short reason: $reason")
+            case other                                         =>
+              fail(s"$label expected DecodingFailed, got $other")
+        outcome.map: _ =>
+          assertEvents(observedShort, Some(200))
+          observedShort.events.flatMap(_._3).foreach:
+            case CodebergError.DecodingFailed(_, _, _, reason) =>
+              clean(reason, forbidden)
+              assert(reason.startsWith("duplicated field (key omitted)"), s"$label telemetry reason: $reason")
+            case other                                         =>
+              fail(s"$label expected decoder telemetry, got $other")
+
+      for
+        _ <- paddedCheck
+        _ <- shortCheck
+      yield ()
+
   private final class EchoBackend(delegate: Backend[Future], echo: String, synchronous: Boolean)
       extends Backend[Future]:
 

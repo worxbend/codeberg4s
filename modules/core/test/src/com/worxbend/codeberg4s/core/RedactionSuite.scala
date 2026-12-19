@@ -169,6 +169,26 @@ final class RedactionSuite extends FunSuite:
       List("hunter2", "p?ss", "p#ss", "ss@", "s3cret", "frag").foreach: secret =>
         assert(!rendered.contains(secret), s"'$secret' survived in: $rendered")
 
+  test("scheme-relative base uris prefixed with controls, Unicode space separators, or BOM strip userinfo"):
+    val prefixes = List(
+      "\u0000",
+      "\u0001",
+      "\u001f",
+      "\u007f",
+      "\u0085",
+      "\u009f",
+      "\u00a0",
+      "\u2003",
+      "\u202f",
+      "\u3000",
+      "\ufeff",
+      "\ufeff\u0000\u00a0\u2003 ",
+    )
+    prefixes.foreach: prefix =>
+      val rendered = Redaction.uri(s"$prefix//user:hunter2@forge.example/api/v1", List("repos"), Nil)
+      assertEquals(rendered, s"$prefix//forge.example/api/v1/repos")
+      assert(!rendered.contains("hunter2"), s"credential leaked for prefix ${prefix.map(_.toInt)}: $rendered")
+
   test("isSensitiveHeader matches all sensitive headers case-insensitively and rejects ordinary headers"):
     val sensitive = List(
       "Set-Cookie",

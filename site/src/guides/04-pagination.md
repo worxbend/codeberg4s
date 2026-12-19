@@ -107,8 +107,10 @@ the first, and a page past the end answers **`200` with `[]`** rather than `404`
 
 ## Walking every page
 
-To walk every page without writing this loop, see [PageWalk](#walking-every-page-with-pagewalk)
-below — so you write the loop. Here it is:
+To walk every page without writing the loop by hand, use
+[`PageWalk`](#walking-every-page-with-pagewalk) below. If you need custom
+control flow — or want to see the termination rule `PageWalk` implements —
+here is the manual loop:
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient
@@ -353,9 +355,9 @@ a `429`, and the next page is not known until this one arrives.
 A walk is bounded at `PageWalk.MaxPages` (10 000), so an instance that never
 stops offering `rel="next"` cannot hang your process.
 
-Note what `PageWalk` is *not*: it is not a method on each listing. Sixty
-`listAll` methods would be sixty places for the termination rule above to be got
-wrong, and that rule is the subtle part.
+Note what `PageWalk` is *not*: it is not a method on each listing. Putting
+`listAll` across the 52 API classes would be fifty-two places for the
+termination rule above to be got wrong, and that rule is the subtle part.
 
 ## Where the evidence is
 

@@ -6,7 +6,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from mill_pathref import resolve_pathref
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = {'modules.domain': 'codeberg4s-domain_3', 'modules.core': 'codeberg4s-core_3', 'modules.codec': 'codeberg4s-codec_3', 'modules.transport': 'codeberg4s-transport_3', 'modules.client': 'codeberg4s-client_3'}
@@ -35,7 +42,7 @@ def main() -> None:
     poms = json.loads(output(str(ROOT / "mill"), "show", f"{SELECTOR}.pom"))
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
     for module, artifact in ARTIFACTS.items():
-        path = poms[f"{module}.pom"].split(":", 3)[3]
+        path = resolve_pathref(poms[f"{module}.pom"], ROOT)
         pom = ET.parse(path).getroot()
         coordinates = tuple(pom.findtext(f"m:{field}", namespaces=ns) for field in
                             ("groupId", "artifactId", "version"))

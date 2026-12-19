@@ -2,6 +2,9 @@ package com.worxbend.codeberg4s.miscellaneous.wire
 
 import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.miscellaneous.MarkdownRenderRequest
+import com.worxbend.codeberg4s.syntax.discard
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `MarkdownOption` model — the '''request''' body of `POST /markdown`.
   *
@@ -37,7 +40,7 @@ final case class MarkdownOptionDto(
     * Cannot fail: every field is already a plain JSON value, and the JSON parser escapes the strings.
     */
   def toJson: String =
-    Json.render(JsonValue.Obj.from(MarkdownOptionDto.fields(text, mode, wiki, context)))
+    Json.render(JsonValue.Obj(MarkdownOptionDto.fields(text, mode, wiki, context)))
 
 object MarkdownOptionDto:
 
@@ -50,8 +53,24 @@ object MarkdownOptionDto:
       wiki    = request.page.isWiki,
     )
 
+  /** Appends the four keys `MarkdownOption` and `MarkupOption` share (`Text`, `Mode`, `Wiki`, then `Context` only when
+    * present) to `builder` in wire order so callers allocate a single `Vector`.
+    */
+  private[codeberg4s] def appendFields(
+      builder: VectorBuilder[(String, JsonValue)],
+      text: String,
+      mode: String,
+      wiki: Boolean,
+      context: Option[String],
+  ): Unit =
+    builder.addOne("Text" -> JsonValue.Str(text)).discard
+    builder.addOne("Mode" -> JsonValue.Str(mode)).discard
+    builder.addOne("Wiki" -> WireValues.bool(wiki)).discard
+    WireValues.appendStr(builder, "Context", context)
+
   /** The four keys `MarkdownOption` and `MarkupOption` share, in wire order: `Text`, `Mode`, `Wiki`, then `Context`
-    * only when there is one. The one place those spellings are written; [[MarkupOptionDto]] appends its two paths.
+    * only when there is one. The one place those spellings are written; [[MarkupOptionDto]] appends its two paths via
+    * [[appendFields]].
     */
   private[codeberg4s] def fields(
       text: String,
@@ -59,8 +78,6 @@ object MarkdownOptionDto:
       wiki: Boolean,
       context: Option[String],
   ): Vector[(String, JsonValue)] =
-    Vector[(String, JsonValue)](
-      "Text" -> JsonValue.Str(text),
-      "Mode" -> JsonValue.Str(mode),
-      "Wiki" -> WireValues.bool(wiki),
-    ) ++ context.map(value => "Context" -> JsonValue.Str(value))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    appendFields(builder, text, mode, wiki, context)
+    builder.result()

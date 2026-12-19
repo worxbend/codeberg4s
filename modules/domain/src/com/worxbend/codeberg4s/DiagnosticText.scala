@@ -37,6 +37,10 @@ private[codeberg4s] object DiagnosticText:
     else if maxTotalChars <= Ellipsis.length then prefix(Ellipsis, maxTotalChars)
     else s"${prefix(value, maxTotalChars - Ellipsis.length)}$Ellipsis"
 
-  /** Returns `error.getMessage` when non-null and non-blank, otherwise `error.getClass.getName`. */
+  /** Returns `error.getMessage` when non-null and non-blank (including Unicode whitespace and space separators),
+    * otherwise `error.getClass.getName`.
+    */
   def nonBlankMessage(error: Throwable): String =
-    Option(error.getMessage).filter(_.trim.nonEmpty).getOrElse(error.getClass.getName)
+    Option(error.getMessage)
+      .filter(_.exists(c => c > ' ' && !c.isWhitespace && !Character.isSpaceChar(c)))
+      .getOrElse(error.getClass.getName)

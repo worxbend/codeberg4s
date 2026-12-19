@@ -129,6 +129,10 @@ final class ResponseBodySuite extends FunSuite:
   test("the declared charset is honoured, whatever case it was written in"):
     assertEquals(ResponseBody.charsetOf(Some("text/plain; CharSet=ISO-8859-1")), StandardCharsets.ISO_8859_1)
 
+  test("charset parameter matching uses ASCII case folding and rejects Unicode lookalikes"):
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; char\u017fet=ISO-8859-1")), StandardCharsets.UTF_8)
+    assertEquals(ResponseBody.charsetOf(Some("text/plain; CHARSET=ISO-8859-1")), StandardCharsets.ISO_8859_1)
+
   test("a quoted charset value is unquoted, as RFC 9110 allows"):
     assertEquals(ResponseBody.charsetOf(Some("""text/plain; charset="utf-8"""")), StandardCharsets.UTF_8)
 

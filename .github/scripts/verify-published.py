@@ -8,9 +8,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from mill_pathref import resolve_pathref
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = {'modules.domain': 'codeberg4s-domain_3', 'modules.core': 'codeberg4s-core_3', 'modules.codec': 'codeberg4s-codec_3', 'modules.transport': 'codeberg4s-transport_3', 'modules.client': 'codeberg4s-client_3'}
@@ -34,7 +41,7 @@ def artifact_files(data: dict, artifact: str, version: str) -> list[tuple[Path, 
     payload = data["payload"]
     if len(payload) != 4 or {name for _, name in payload} != expected:
         raise ValueError(f"{artifact}: expected POM, binary, source and javadoc jars")
-    return [(Path(ref.split(":", 3)[3]), f"com/worxbend/{artifact}/{version}/{name}")
+    return [(resolve_pathref(ref, ROOT), f"com/worxbend/{artifact}/{version}/{name}")
             for ref, name in payload]
 
 

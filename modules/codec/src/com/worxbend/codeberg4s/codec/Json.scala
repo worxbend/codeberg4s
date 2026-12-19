@@ -5,6 +5,7 @@ import com.worxbend.codeberg4s.{CodebergConfig, DiagnosticText, JsonPath}
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{ReaderConfig, readFromArray, readFromString, writeToString}
 
+import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
 /** The single door between a response body and a wire DTO.
@@ -157,13 +158,18 @@ object Json:
     * message, so the guarantee has to be proved on the method itself.
     */
   private[codec] def reasonOf(error: Throwable): String =
-    val firstLine = DiagnosticText
-      .nonBlankMessage(error)
-      .trim
-      .linesIterator
-      .nextOption()
-      .getOrElse(error.getClass.getName)
+    val trimmed   = DiagnosticText.nonBlankMessage(error).trim
+    val lineEnd   = firstLineTerminator(trimmed, 0)
+    val firstLine = if lineEnd < 0 then trimmed else trimmed.substring(0, lineEnd)
     bound(firstLine)
+
+  @tailrec
+  private def firstLineTerminator(text: String, index: Int): Int =
+    if index >= text.length then -1
+    else
+      text.charAt(index) match
+        case '\n' | '\r' | '\u0085' | '\u2028' | '\u2029' => index
+        case _ => firstLineTerminator(text, index + 1)
 
   private[codec] def bound(line: String): String =
     DiagnosticText.bound(line, MaxReasonLength)

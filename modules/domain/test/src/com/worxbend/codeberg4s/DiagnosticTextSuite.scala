@@ -79,7 +79,24 @@ final class DiagnosticTextSuite extends FunSuite:
       DiagnosticText.nonBlankMessage(new IllegalArgumentException("   \t\n ")),
       "java.lang.IllegalArgumentException",
     )
+    assertEquals(
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException("\u2003")),
+      "java.lang.IllegalArgumentException",
+    )
+    assertEquals(
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException("\u3000")),
+      "java.lang.IllegalArgumentException",
+    )
+    assertEquals(
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException("\u00a0")),
+      "java.lang.IllegalArgumentException",
+    )
+    assertEquals(
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException(" \u2003\u3000\u00a0\u202f\t\n")),
+      "java.lang.IllegalArgumentException",
+    )
 
   test("nonBlankMessage returns the Throwable message when it contains non-blank text"):
     assertEquals(DiagnosticText.nonBlankMessage(new IllegalArgumentException("boom")), "boom")
     assertEquals(DiagnosticText.nonBlankMessage(new IllegalArgumentException("  boom  ")), "  boom  ")
+    assertEquals(DiagnosticText.nonBlankMessage(new IllegalArgumentException("\u00a0boom\u2003")), "\u00a0boom\u2003")

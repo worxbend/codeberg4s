@@ -39,9 +39,9 @@ private[codeberg4s] object IssueLabelsOptionDto:
 
   /** Renders `command` as the JSON body of the label clear or single removal; `{}` when it says nothing. */
   def renderRemoval(command: LabelRemoval): String =
-    val builder = VectorBuilder[(String, JsonValue)]()
-    WireValues.appendStrOf(builder, "updated_at", command.updatedAt)(Timestamps.render)
-    Json.render(JsonValue.Obj(builder.result()))
+    command.updatedAt match
+      case Some(moment) => Json.render(JsonValue.Obj("updated_at" -> JsonValue.Str(Timestamps.render(moment))))
+      case None         => WireValues.EmptyObjJson
 
   private def reference(label: LabelRef): JsonValue =
     label match

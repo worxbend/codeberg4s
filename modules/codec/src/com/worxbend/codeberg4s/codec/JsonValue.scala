@@ -1,8 +1,5 @@
 package com.worxbend.codeberg4s.codec
 
-import com.worxbend.codeberg4s.DiagnosticText
-import com.worxbend.codeberg4s.syntax.discard
-
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
 
 import scala.annotation.tailrec
@@ -73,7 +70,7 @@ sealed trait JsonValue:
     * kind. Nothing is allocated for an [[JsonValue.Int64]] beyond the `Option` itself.
     */
   def longOpt: Option[Long] = this match
-    case JsonValue.Int64(value)   => Some(value)
+    case JsonValue.Int64(value)   => JsonValue.someLong(value)
     case JsonValue.Decimal(value) => JsonValue.wholePartAsLong(value)
     case _                        => None
 
@@ -177,10 +174,18 @@ object JsonValue:
   private val Int64Cache: Array[Int64] =
     Array.tabulate(256)(offset => Int64(Int64CacheMin + offset.toLong))
 
+  private val SomeInt64Cache: Array[Option[Long]] =
+    Array.tabulate(256)(offset => Some(Int64CacheMin + offset.toLong))
+
   /** Returns a cached [[Int64]] singleton for values in `-128L..127L`, or a fresh instance otherwise. */
   private[codec] def int64(value: Long): Int64 =
     if value >= Int64CacheMin && value <= Int64CacheMax then Int64Cache((value - Int64CacheMin).toInt)
     else Int64(value)
+
+  /** Returns a cached `Some[Long]` singleton for values in `-128L..127L`, or a fresh `Some` otherwise. */
+  private[codec] def someLong(value: Long): Option[Long] =
+    if value >= Int64CacheMin && value <= Int64CacheMax then SomeInt64Cache((value - Int64CacheMin).toInt)
+    else Some(value)
 
   /** An object, keeping its fields in document order.
     *
@@ -285,7 +290,7 @@ object JsonValue:
     val unscaled = bd.scale match
       case 0 => bd.unscaledValue
       case _ => bd.toBigInteger
-    if unscaled.bitLength <= 63 then Some(unscaled.longValue)
+    if unscaled.bitLength <= 63 then someLong(unscaled.longValue)
     else None
 
   /** The whole part of `value` as a `Long`, or `None` when it does not fit one.
@@ -303,15 +308,18 @@ object JsonValue:
   private[codec] def wholePartAsLong(value: BigDecimal): Option[Long] =
     val intDigits = value.precision.toLong - value.scale.toLong
     value.signum match
-      case 0                                    => Some(0L)
-      case _ if intDigits <= 0L                 => Some(0L)
+      case 0                                    => someLong(0L)
+      case _ if intDigits <= 0L                 => someLong(0L)
       case _ if intDigits > MaxLongDigits       => None
       case _ if value.scale <= 0                => exactLong(value.bigDecimal)
       case _ if value.scale <= MaxFastLongScale =>
         exactLong(value.bigDecimal.setScale(0, java.math.RoundingMode.DOWN))
       case sign                                 =>
         val digits = value.bigDecimal.unscaledValue.abs.toString.substring(0, intDigits.toInt)
-        if sign < 0 then s"-$digits".toLongOption else digits.toLongOption
+        val parsed = if sign < 0 then s"-$digits".toLongOption else digits.toLongOption
+        parsed match
+          case Some(whole) => someLong(whole)
+          case None        => None
 
   /** How many slots the hash index over an object of `fields` fields gets, for `fields` of at least one.
     *
@@ -472,63 +480,37 @@ object JsonValue:
         if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
         obj
 
-  private val HexDigits: String = "0123456789abcdef"
+  /** Maximum key length echoed verbatim in a repeated-key failure message.
+    *
+    * Keeping this at 128 guarantees that `duplicated field "$name", offset: 0x...` stays strictly below
+    * [[Json.MaxReasonLength]] (200), so [[Json.reasonOf]] never clips an echoed key before downstream redaction sees
+    * the full name.
+    */
+  private val MaxDiagnosticKeyLength: Int = 128
 
-  private def needsKeyEscaping(c: Char): Boolean =
+  private def isUnsafeKeyChar(c: Char): Boolean =
     c match
-      case '"' | '\\' | '\u007F' => true
-      case other => other < 0x20
+      case '"' | '\\' | '\u2028' | '\u2029' => true
+      case other => Character.isISOControl(other)
 
   @tailrec
-  private def firstEscapedKeyChar(text: String, index: Int): Int =
+  private def firstUnsafeKeyChar(text: String, index: Int): Int =
     if index >= text.length then -1
-    else if needsKeyEscaping(text.charAt(index)) then index
-    else firstEscapedKeyChar(text, index + 1)
-
-  /** Bounds `name` to `Json.MaxReasonLength` and escapes control characters, quotes, and backslashes so repeated-key
-    * diagnostics stay single-line and log-safe. Returns the bounded prefix unchanged (zero allocation) when all
-    * characters are printable non-control characters other than `"` and `\`.
-    */
-  private def sanitizeKeyForError(name: String): String =
-    val bounded = DiagnosticText.prefix(name, Json.MaxReasonLength)
-    val first   = firstEscapedKeyChar(bounded, 0)
-    if first < 0 then bounded
-    else
-      val escaped = new java.lang.StringBuilder(bounded.length + 8)
-      escaped.append(bounded, 0, first).discard
-
-      @tailrec def appendRest(index: Int): String =
-        if index >= bounded.length || escaped.length >= Json.MaxReasonLength then escaped.toString
-        else
-          (bounded.charAt(index) match
-            case '\n'                     => escaped.append("\\n")
-            case '\r'                     => escaped.append("\\r")
-            case '\t'                     => escaped.append("\\t")
-            case '"'                      => escaped.append("\\\"")
-            case '\\'                     => escaped.append("\\\\")
-            case c if needsKeyEscaping(c) =>
-              val code = c.toInt
-              escaped
-                .append("\\u00")
-                .append(HexDigits.charAt((code >>> 4) & 0xF))
-                .append(HexDigits.charAt(code & 0xF))
-            case c                        =>
-              escaped.append(c)
-          ).discard
-          appendRest(index + 1)
-
-      DiagnosticText.prefix(appendRest(first), Json.MaxReasonLength)
+    else if isUnsafeKeyChar(text.charAt(index)) then index
+    else firstUnsafeKeyChar(text, index + 1)
 
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *
     * That method is not called here because it formats the name out of the reader's character buffer, which by the time
-    * an object is complete holds the last string the reader saw rather than the offending key. `name` is pre-bounded at
-    * `Json.MaxReasonLength` and control-character escaped before building the message so an oversized or
-    * control-bearing repeated key never allocates an unbounded exception string or breaks single-line diagnostics.
+    * an object is complete holds the last string the reader saw rather than the offending key. Only short keys without
+    * quotes, backslashes, ISO control characters (C0, DEL, C1), or Unicode line/paragraph separators are echoed
+    * verbatim; anything else fails closed without quoting the key so oversized or hostile repeated keys never clip
+    * mid-secret or corrupt single-line diagnostics.
     */
   private def repeatedKeyError(in: JsonReader, name: String): Nothing =
-    val sanitized = sanitizeKeyForError(name)
-    in.decodeError(s"""duplicated field "$sanitized"""")
+    if name.length <= MaxDiagnosticKeyLength && firstUnsafeKeyChar(name, 0) < 0 then
+      in.decodeError(s"""duplicated field "$name"""")
+    else in.decodeError("duplicated field (key omitted)")
 
   /** `text` with every unpaired UTF-16 surrogate replaced by U+FFFD, which is what Go's `encoding/json` writes for
     * invalid text; jsoniter instead throws. Returns `text` itself, unallocated, when it is already well formed.

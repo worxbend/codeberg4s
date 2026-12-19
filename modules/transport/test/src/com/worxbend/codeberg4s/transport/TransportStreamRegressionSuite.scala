@@ -107,6 +107,19 @@ final class TransportStreamRegressionSuite extends FunSuite:
       assert(wire.closed.get(), "body remained open after success")
     finally Await.result(backend.close(), 3.seconds)
 
+  test("unsupported Content-Encoding (br) classifies as non-retryable Unknown and closes acquired stream"):
+    val wire    = CountingStream(ByteArrayInputStream(Array[Byte](1, 2, 3)))
+    val backend = HttpClientFutureBackend.usingClient(AcquiringClient(wire, 200, "br"))
+    try
+      val result = Await.result(SttpHttpPort(backend, config, idle).send(request, "redacted", 8192L), 3.seconds)
+      result match
+        case Left(TransportFailure(TransportCause.Unknown(detail))) =>
+          assert(detail.contains("br"), s"expected unsupported encoding detail, got $detail")
+        case other                                                  =>
+          fail(s"expected non-retryable Unknown for unsupported Content-Encoding, got $other")
+      assert(wire.closed.get(), "acquired stream remained open after unsupported Content-Encoding")
+    finally Await.result(backend.close(), 3.seconds)
+
   test("a response acquired after logical timeout is still consumed and closed without replacing the timeout"):
     val wire                 = CountingStream(ByteArrayInputStream(Array[Byte](1, 2, 3)))
     val arrival              = CompletableFuture[HttpResponse[InputStream]]()

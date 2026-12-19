@@ -1,14 +1,11 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import com.worxbend.codeberg4s.BaseUri
-import com.worxbend.codeberg4s.PropertyBase
+import com.worxbend.codeberg4s.{BaseUri, PropertyBase, WireVocabulary}
 
 import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 import org.scalacheck.Prop.propBoolean
-
-import java.util.Locale
 
 /** What the class note of [[HookConfig]] promises through both entry doors, [[HookConfig.from]] and
   * [[HookConfig.withEntry]]: no redacted key and no `url` carrying user information gets in, and the two doors agree.
@@ -17,7 +14,11 @@ import java.util.Locale
   */
 final class HookConfigProps extends PropertyBase:
 
-  private val padding: Gen[String] = Gen.listOf(Gen.const(' ')).map(_.mkString)
+  private val paddingChar: Gen[Char] =
+    Gen.oneOf(' ', '\t', '\u0000', '\u007f', '\u0085', '\u2003', '\u3000', '\u00a0', '\u202f', '\ufeff')
+
+  private val padding: Gen[String] =
+    Gen.choose(0, 4).flatMap(count => Gen.listOfN(count, paddingChar)).map(_.mkString)
 
   private def randomCase(word: String): Gen[String] =
     Gen
@@ -31,7 +32,7 @@ final class HookConfigProps extends PropertyBase:
                     HookConfig.SecretKey,
                     HookConfig.AuthorizationHeaderKey,
                     HookConfig.UrlKey,
-                    HookConfig.ContentTypeKey
+                    HookConfig.ContentTypeKey,
                   ),
                   Gen.alphaNumStr,
                 )
@@ -40,10 +41,33 @@ final class HookConfigProps extends PropertyBase:
       after  <- padding
     yield before + cased + after
 
+  private val urlSample: Gen[String] =
+    for
+      before <- padding
+      url    <- Gen.oneOf(
+                  "https://user:token@host/x",
+                  "HTTPS://u@h/",
+                  "//user:token@host/x",
+                  "ssh://git:token@host/x",
+                  "git+https://user:token@host/x",
+                  "https://user:p?ss@host/x",
+                  "https://user:p#ss@host/x",
+                  "https://user:p?ss@host",
+                  "https://p?ss@host/x",
+                  "https://p#ss@host/x",
+                  "https://host/a@b",
+                  "https://host?user=@me",
+                  "https://host#@me",
+                  "//host/a@b",
+                  "git+https://host/@team/hook",
+                )
+      after  <- padding
+    yield before + url + after
+
   private val value: Gen[String] =
     Gen.oneOf(
       arbitrary[String],
-      Gen.oneOf("https://user:token@host/x", "HTTPS://u@h/", "https://host/a@b"),
+      urlSample,
     )
 
   /** Distinct keys by construction, so the fold's keep-previous-url semantics cannot diverge from `filterNot`. */
@@ -51,7 +75,7 @@ final class HookConfigProps extends PropertyBase:
     Gen.mapOf(Gen.zip(key, value))
 
   private def normalized(key: String): String =
-    key.trim.toLowerCase(Locale.ROOT)
+    WireVocabulary.asciiLowerCase(BaseUri.stripPadding(key))
 
   property("from never keeps a redacted key"):
     forAll(entries) { raw =>
@@ -64,7 +88,7 @@ final class HookConfigProps extends PropertyBase:
       val leaked = HookConfig
         .from(raw)
         .entries
-        .filter((k, v) => normalized(k).equals(HookConfig.UrlKey) && BaseUri.carriesUserInfo(v.toLowerCase(Locale.ROOT)))
+        .filter((k, v) => normalized(k).equals(HookConfig.UrlKey) && BaseUri.carriesUserInfo(v))
       leaked.isEmpty :| s"user-info urls kept under: ${leaked.keys.mkString(", ")}"
     }
 

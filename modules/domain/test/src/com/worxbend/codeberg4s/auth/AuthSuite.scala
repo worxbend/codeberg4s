@@ -33,6 +33,16 @@ final class AuthSuite extends FunSuite:
   test("a basic username must not be blank"):
     assertEquals(field(Auth.basic("   ", password(Secret))), Some("username"))
 
+  test("a basic username rejects Unicode-only whitespace as blank"):
+    val blank = Left(ValidationError("username", "must not be blank"))
+    assertEquals(Auth.basic("\u2003", password(Secret)), blank)
+    assertEquals(Auth.basic("\u3000", password(Secret)), blank)
+    assertEquals(Auth.basic(" \u2003\u3000\n", password(Secret)), blank)
+
+  test("a basic username accepts non-ASCII UTF-8 characters per RFC 7617"):
+    assertEquals(basic("jörg", password(Secret)), Auth.Basic("jörg", password(Secret)))
+    assertEquals(basic("  jörg\n", password(Secret)), Auth.Basic("jörg", password(Secret)))
+
   test("a basic username must not contain a colon, which would make the instance read a different user"):
     assertEquals(field(Auth.basic("a:b", password(Secret))), Some("username"))
     assertEquals(

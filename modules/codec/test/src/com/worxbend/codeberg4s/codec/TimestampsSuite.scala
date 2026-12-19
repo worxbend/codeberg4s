@@ -255,3 +255,32 @@ final class TimestampsSuite extends FunSuite:
     assertEquals(Timestamps.parseGit("0001-01-01T00:00:00.000000001Z"), Some(afterGoZero))
     assertEquals(Timestamps.parseGit("0001-01-01T01:00:00.000000001+01:00"), Some(afterGoZero))
     assertEquals(Timestamps.parseGit("0001-01-01t00:00:00.000000001z"), Some(afterGoZero))
+
+  test("lowercase z and provably invalid offsets agree with the JDK on the fixed-layout fast path"):
+    val samples = Seq(
+      "2026-08-01T22:12:04z",
+      "2026-08-01T22:12:04.123z",
+      "2026-08-01T22:12:04.123456789z",
+      "1970-01-01T00:00:00z",
+      "1970-01-01T00:00:00.000000001z",
+      "0001-01-01T00:00:00z",
+      "0001-01-01T00:00:00.000000001z",
+      "2024-01-02T03:04:05.1",
+      "2024-01-02T03:04:05.123",
+      "2024-01-02T03:04:05x",
+      "2024-01-02T03:04:05.123x",
+      "2024-01-02T03:04:05+",
+      "2024-01-02T03:04:05+18:00",
+      "2024-01-02T03:04:05-18:00",
+      "2024-01-02T03:04:05+18:01",
+      "2024-01-02T03:04:05-18:01",
+      "2024-01-02T03:04:05+05:60",
+      "2024-01-02T03:04:05+0a:00",
+      "2024-01-02T03:04:05+05:0a",
+      "2024-01-02T03:04:05x05:00",
+      "2024-01-02T03:04:05+01:00:30",
+    )
+
+    samples.foreach: value =>
+      assertEquals(Timestamps.parse(value), viaJdk(value), value)
+      assertEquals(Timestamps.parseGit(value), viaJdkGit(value), value)

@@ -2,13 +2,11 @@ package com.worxbend.codeberg4s.users.social.wire
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.auth.ApiToken
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Timestamps, Wire, WireModel, WireValues}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.RepositoryMetaDto
 import com.worxbend.codeberg4s.repositories.RepoSlug
 import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessTokenName, CreatedAccessToken, TokenScope}
-
-import scala.util.hashing.MurmurHash3
 
 /** Forgejo's `AccessToken` model, field for field.
   *
@@ -73,15 +71,7 @@ final case class AccessTokenDto(
     * `String.hashCode`.
     */
   override def hashCode(): Int =
-    val h0 = MurmurHash3.mix(MurmurHash3.productSeed, "AccessTokenDto".hashCode)
-    val h1 = MurmurHash3.mix(h0, id.##)
-    val h2 = MurmurHash3.mix(h1, name.##)
-    val h3 = MurmurHash3.mix(h2, scopes.##)
-    val h4 = MurmurHash3.mix(h3, sha1.map(com.worxbend.codeberg4s.SecretHash.of).##)
-    val h5 = MurmurHash3.mix(h4, tokenLastEight.##)
-    val h6 = MurmurHash3.mix(h5, repositories.##)
-    val h7 = MurmurHash3.mix(h6, created.##)
-    MurmurHash3.finalizeHash(h7, 7)
+    WireValues.hashProductWithSecret(this, 3, sha1)
 
   /** Converts to the domain '''without''' the credential, reporting failure paths relative to `at`.
     *

@@ -25,8 +25,8 @@ enum RetryEligibility:
     *
     *   - a `DELETE` addressed by a server-issued id — an issue comment, a webhook, a deploy key, a label, a milestone,
     *     a team. The instance never reuses such an id, so a repeat can only find the resource already gone;
-    *   - a `PUT` or `PATCH` that replaces whole state or sets a named resource to a stated value — a webhook edit, the
-    *     whole set of a repository's topics or flags, a secret's value, a star, a watch, a follow;
+    *   - a `PUT` or `PATCH` that replaces whole state or sets a named resource to a stated value — the whole set of a
+    *     repository's topics or flags, a secret's value, an issue's pin position, a star, a watch, a follow;
     *   - a bodyless mark-read call on the notifications group, where a repeat is a no-op;
     *   - a rendering endpoint (`POST /markdown`) that stores nothing.
     *

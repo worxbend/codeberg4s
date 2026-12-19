@@ -30,7 +30,7 @@ aspirational, and it distinguishes four things:
 | DRY tool (`dry4*`)                  | **PMD 7.30.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`96` in `verify.sh`); raw `--gate` mode red above 0 |
 | CRAP tool (`crap4*`)                | `scripts/crap.sc` — CRAP = `comp² × (1 − cov)³ + comp`, from the scoverage XML  | Wired; **complexity is a documented proxy, not a CFG analysis** |
 | Integration / environmentally unsuitable boundary | `modules/it`, Testcontainers-Forgejo plus an opt-in live smoke suite, excluded from the default run | Wired  |
-| Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 24 suites (170 properties) across `domain`, `core`, `codec`, `transport` and `client` |
+| Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 25 suites (189 properties) across `domain`, `core`, `codec`, `transport` and `client` |
 | Acceptance Pipeline (APS, Gherkin)  | `gherkin-parser` / `gherkin-mutator` from unclebob/Acceptance-Pipeline-Specification | **Not scaffolded** |
 | Speclj / Clojure defaults           | n/a — Clojure-only rules                                                        | n/a    |
 | "Avoid Maven for Java tests"        | Analogue: acceptance work would get a dedicated runner module, not `mill modules.__.test` | n/a while APS is dormant |
@@ -138,16 +138,19 @@ wrap); and manifests are tool-managed — never hand-edited.
 - **Property tests kept out of routine verification.** `verify.sh` passes
   `--exclude-tags=Property`, so the suites run on request rather than in the
   default gate and mutation and coverage numbers stay comparable
-  build-to-build. There are 24 ScalaCheck property suites (170 properties)
-  across `domain` (9), `core` (6), `codec` (6), `transport` (2) and `client`
-  (1), built on per-module `PropertyBaseProps` traits that pin the ScalaCheck
-  seed so a counterexample is reproducible rather than a flake. Nothing
-  enforces the tag mechanically: a property written without `.tag(Property)`
-  silently rejoins the default gate, which is a review item, not a build one.
-  Codec round-trip/totality/field-index/timestamp laws, renderer laws,
-  pagination value types, transport bounded-body/port laws, `PageWalk` laws
-  (`PageWalkProps`), and retry bounds are all covered — see `docs/ROADMAP.md`
-  §"Phase 2".
+  build-to-build. There are 25 ScalaCheck property suites (189 properties)
+  across `domain` (9), `core` (6), `codec` (7), `transport` (2) and `client`
+  (1), built on per-module `PropertyBase` traits (in `PropertyBaseProps.scala`)
+  that pin the ScalaCheck seed so a counterexample is reproducible rather than
+  a flake. Every module's `PropertyBase.munitTests()` mechanically tags every
+  property test in its subclasses with `Property`, so a property written without
+  an explicit `.tag(Property)` cannot silently rejoin the routine gate; in
+  addition, `verify.sh --properties` enforces both a total `PROPERTY_TEST_FLOOR`
+  and a fresh, non-zero per-module JUnit property count across all five
+  modules. Codec round-trip/totality/redaction/field-index/timestamp laws,
+  renderer laws, pagination value types, transport bounded-body/port laws,
+  `PageWalk` laws (`PageWalkProps`), and retry bounds are all covered — see
+  `docs/ROADMAP.md` §"Phase 2".
 - **Project-local caches.** `out/` and `.cache/` live inside the worktree and are
   gitignored; nothing the build does writes outside the project.
 - **Inspect `--help` or the docs before relying on an unfamiliar command.**

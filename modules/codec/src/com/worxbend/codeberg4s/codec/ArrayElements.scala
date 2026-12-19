@@ -49,7 +49,8 @@ private[codeberg4s] object ArrayElements:
     * @param values
     *   the decoded elements, in the order the server sent them
     * @param one
-    *   converts a single element, given the element and the path that element sits at
+    *   converts a single element; invoked with [[com.worxbend.codeberg4s.JsonPath.Root]] on the happy path, and any
+    *   `Left` failure path is rebased onto `at.index(position)`
     */
   def convert[D, A](at: JsonPath, values: Vector[D])(
       one: (D, JsonPath) => Either[DecodeFailure, A]

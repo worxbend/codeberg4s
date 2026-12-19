@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.miscellaneous
 
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RequestBody, RetryEligibility}
 import com.worxbend.codeberg4s.miscellaneous.wire.{MarkdownOptionDto, MarkupOptionDto}
 import com.worxbend.codeberg4s.repositories.actions.ActionRun
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
@@ -16,8 +16,11 @@ import scala.concurrent.Future
   * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
-  * Nothing here takes a repository or a user, which is what makes the group unusual: every operation describes the
-  * '''instance''', so the answers are the same for every caller and cheap to cache for the lifetime of a client.
+  * Nothing here takes a repository or a user path segment, which is what makes the group unusual: most operations
+  * describe the '''instance''' (settings, signing keys, template catalogues and NodeInfo), so those answers are the
+  * same for every caller and cheap to cache for the lifetime of a client. The exceptions are [[actionsRun]] — which
+  * resolves the calling Actions token to its live workflow run — and the three renderers ([[renderMarkdown]],
+  * [[renderMarkdownRaw]] and [[renderMarkup]]), whose output depends on each request's document and options.
   * `GET /version` belongs to the same instance-level family (alongside the seventeen operations here) and lives on
   * [[com.worxbend.codeberg4s.VersionApi]], which predates this class.
   *
@@ -153,9 +156,9 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
 
   /** Reads the instance's web-interface settings — `GET /settings/ui`.
     *
-    * The one member of the `/settings` family that changes nothing about what the API will accept. Its use is agreeing
-    * with the web UI: [[ServerUiSettings.allowedReactions]] is what the reaction endpoints will take, and offering an
-    * emoji that is not on that list earns a `422` from them.
+    * Mostly web-interface defaults (`customEmojis`, `defaultTheme`) that do not change what the API accepts, with one
+    * exception: [[ServerUiSettings.allowedReactions]] is what the reaction endpoints will take, and offering an emoji
+    * that is not on that list earns a `403` from them.
     *
     * '''Failures.''' As [[repositorySettings]]: no field is required, so a JSON object always decodes and this
     * operation cannot produce [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] on one. `GET` is safe, so the
@@ -486,9 +489,6 @@ object MiscellaneousApi:
     def actionsRun(): Future[Either[CodebergError, ActionRun]] =
       exec.attempt(rail.actionsRun())
 
-  /** The `Content-Type` `POST /markdown/raw` consumes: its body is the markdown source itself, not a JSON document. */
-  private val PlainTextUtf8: String = "text/plain; charset=utf-8"
-
   private val ApiSettingsRequest: CodebergRequest =
     settingsRequest(ApiSettingsOperation, "api")
 
@@ -563,4 +563,10 @@ object MiscellaneousApi:
 
   /** The one request in this group whose body is not JSON: the markdown source is sent verbatim as plain text. */
   private def markdownRawRequest(markdown: String): CodebergRequest =
-    CodebergRequest.text(RenderMarkdownRawOperation, HttpMethod.Post, List("markdown", "raw"), markdown, PlainTextUtf8)
+    CodebergRequest.text(
+      RenderMarkdownRawOperation,
+      HttpMethod.Post,
+      List("markdown", "raw"),
+      markdown,
+      RequestBody.TextMediaType,
+    )

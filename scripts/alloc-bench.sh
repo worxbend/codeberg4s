@@ -107,7 +107,7 @@ classpath=$(
       }
     ' |
     grep -vE '/(scala-library|scala3-library_3)-[0-9.]+\.jar$' |
-    paste -sd:
+    paste -sd: -
 ) || {
   echo "alloc-bench: could not resolve modules.codec.runClasspath (see above)" >&2
   exit 2

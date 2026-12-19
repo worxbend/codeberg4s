@@ -345,15 +345,17 @@ final class SttpHttpPortProps extends PropertyBase:
       hostSlug    <- tokenValueGen
       querySecret <- tokenValueGen
       bodySecret  <- tokenValueGen
+      ioSecret    <- tokenValueGen
       statusCode  <- Gen.oneOf(400, 401, 403, 500, 502)
       redirects   <- Gen.choose(1, 20)
       reason      <- Gen.oneOf("Malformed query", "   ", "Illegal escape")
-      shape       <- Gen.choose(0, 5)
-      wrapMode    <- Gen.choose(0, 3)
+      shape       <- Gen.choose(0, 7)
+      wrapMode    <- Gen.choose(0, 6)
     yield
       val host               = s"host-$hostSlug.invalid"
       val secretQ            = s"qsec-$querySecret"
       val secretB            = s"bsec-$bodySecret"
+      val secretIo           = s"iosec-$ioSecret"
       val rawUri             = s"https://$host/api/v1/probe?token=$secretQ"
       val sttpReq            = basicRequest.get(Uri.unsafeParse(rawUri))
       val meta               = ResponseMetadata(StatusCode(statusCode), "err", Nil)
@@ -367,13 +369,26 @@ final class SttpHttpPortProps extends PropertyBase:
             sttpReq,
             ResponseException.UnexpectedStatusCode(secretB, meta),
           )
+        case 5 =>
+          SttpClientException.ResponseHandlingException(
+            sttpReq,
+            ResponseException.DeserializationException(secretB, IOException(secretIo), meta),
+          )
+        case 6 =>
+          ResponseException.UnexpectedStatusCode(secretB, meta)
         case _ => URISyntaxException(rawUri, reason)
       val wrapped: Throwable = wrapMode match
         case 0 => inner
         case 1 => IOException(inner)
         case 2 => SSLException(inner)
-        case _ => UncheckedIOException(IOException(inner))
-      (wrapped, List(host, secretQ, secretB))
+        case 3 => UncheckedIOException(IOException(inner))
+        case 4 => IllegalArgumentException(inner.getMessage, inner)
+        case 5 => IOException(inner.getMessage, inner)
+        case _ =>
+          val selfCyclic = new IOException(s"https://$host/api/v1?token=$secretQ&$secretB&$secretIo"):
+            override def getCause: Throwable = this
+          selfCyclic
+      (wrapped, List(host, secretQ, secretB, secretIo))
 
   property("secret-bearing URIs and response bodies are scrubbed on SttpClientException and URISyntaxException"
     .tag(Property)):
@@ -387,3 +402,92 @@ final class SttpHttpPortProps extends PropertyBase:
             .label(s"forbidden secret from $forbidden leaked in $rendered")
         case Right(other)  =>
           Prop.falsified.label(s"expected Left failure, got $other")
+
+  property("ResponseHandlingException wrapping DeserializationException with inner IOException stays scrubbed Unknown"
+    .tag(Property)):
+    forAll(tokenValueGen, tokenValueGen, tokenValueGen, Gen.oneOf(400, 401, 403, 500, 502)):
+      (hostSlug, bodySecret, ioSecret, statusCode) =>
+        val host    = s"host-$hostSlug.invalid"
+        val secretB = s"bsec-$bodySecret"
+        val secretI = s"iosec-$ioSecret"
+        val sttpReq = basicRequest.get(Uri.unsafeParse(s"https://$host/api/v1/probe?token=$secretB"))
+        val meta    = ResponseMetadata(StatusCode(statusCode), "err", Nil)
+        val error   = SttpClientException.ResponseHandlingException(
+          sttpReq,
+          ResponseException.DeserializationException(secretB, IOException(secretI), meta),
+        )
+        val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+        val port    = SttpHttpPort(rawFailingBackend(error), config, Idle)
+        runSync(port, requestWith(Nil)) match
+          case Left(TransportFailure(TransportCause.Unknown(detail))) =>
+            (detail ?= s"response handling failed (HTTP $statusCode)") &&
+            Prop.propBoolean(!detail.contains(host) && !detail.contains(secretB) && !detail.contains(secretI))
+              .label(s"secret leaked in $detail")
+          case other                                                  =>
+            Prop.falsified.label(s"expected scrubbed Unknown, got $other")
+
+  private val controlCharGen: Gen[Char] =
+    Gen.oneOf('\u0000', '\u0007', '\t', '\n', '\r', '\u001F', '\u007F', '\u0085', '\u009F')
+
+  private val safePathAtomGen: Gen[String] =
+    val safeChar = Gen.frequency(
+      8 -> Gen.alphaNumChar,
+      2 -> Gen.oneOf('-', '_', '~', ' ', '.'),
+    )
+    Gen.choose(1, 10).flatMap(n => Gen.listOfN(n, safeChar).map(_.mkString)).suchThat(s => s != "." && s != "..")
+
+  private val validPathSegmentGen: Gen[String] =
+    Gen.frequency(
+      3 -> safePathAtomGen,
+      2 ->
+        (for
+          a <- safePathAtomGen
+          b <- safePathAtomGen
+        yield s"$a/$b"),
+      1 -> safePathAtomGen.map(s => s"$s/"),
+    )
+
+  private val unsafePathSegmentGen: Gen[String] =
+    val empty     = Gen.const("")
+    val traversal =
+      for
+        dot   <- Gen.oneOf(".", "..")
+        shape <- Gen.choose(0, 3)
+        a     <- safePathAtomGen
+        b     <- safePathAtomGen
+      yield shape match
+        case 0 => dot
+        case 1 => s"$a/$dot"
+        case 2 => s"$dot/$b"
+        case _ => s"$a/$dot/$b"
+    val control   =
+      for
+        prefix <- safePathAtomGen
+        ctrl   <- controlCharGen
+        suffix <- safePathAtomGen
+      yield s"$prefix$ctrl$suffix"
+    Gen.frequency(1 -> empty, 3 -> traversal, 3 -> control)
+
+  property("valid non-empty, control-free, traversal-free path segments pass preflight".tag(Property)):
+    forAll(Gen.choose(0, 5).flatMap(n => Gen.listOfN(n, validPathSegmentGen))): path =>
+      val backend = RecordingBackend(BackendStub.asynchronousFuture.whenAnyRequest.thenRespondOk())
+      val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port    = SttpHttpPort(backend, config, Idle)
+      val result  = runSync(port, requestWith(Nil).copy(path = path))
+
+      (result.map(_.status) ?= Right(200)) &&
+      (backend.allInteractions.size ?= 1).label("valid path must reach backend")
+
+  property("empty, control-bearing, or traversal path segments are refused at preflight".tag(Property)):
+    forAll(
+      Gen.choose(0, 3).flatMap(n => Gen.listOfN(n, validPathSegmentGen)),
+      unsafePathSegmentGen,
+      Gen.choose(0, 3).flatMap(n => Gen.listOfN(n, validPathSegmentGen)),
+    ): (before, bad, after) =>
+      val backend = RecordingBackend(BackendStub.asynchronousFuture.whenAnyRequest.thenRespondOk())
+      val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port    = SttpHttpPort(backend, config, Idle)
+      val result  = runSync(port, requestWith(Nil).copy(path = before ::: (bad :: after)))
+
+      (result ?= Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafePathSegment)))) &&
+      (backend.allInteractions.size ?= 0).label("backend must not see a refused path")

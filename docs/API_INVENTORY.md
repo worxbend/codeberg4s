@@ -109,11 +109,13 @@ the in-scope tags contain, less the 7 the spec marks `deprecated: true` (§4).
 | `admin` | 51 | out-of-scope | Instance administration. Explicit non-goal, PLAN.md §0. |
 | *deprecated* | 7 | excluded | Operations the spec marks `deprecated: true`, spread over `user`, `repository`, `issue` and `organization`. The library targets the current API only; each one's replacement is named in §4. |
 
-**OAuth2 token acquisition** is out of scope as a *flow*, per PLAN.md §0: the
-library accepts a pre-obtained token only. The endpoints that manage OAuth2
-applications are tagged `user` and are therefore listed in the `user` table
-below — they are marked `out-of-scope` in the Notes column rather than removed,
-so the inventory stays a faithful mirror of the spec.
+**OAuth2 token acquisition** (authorization-code/PKCE redirects and token
+exchange) is out of scope as a *flow*, per PLAN.md §0: the library accepts a
+pre-obtained token only. By contrast, the five REST endpoints that manage
+registered OAuth2 applications (`/user/applications/oauth2` and
+`/user/applications/oauth2/{id}`) are tagged `user`, counted in the in-scope v1
+surface, and implemented on `client.users.applications` (`UserApplicationApi`,
+with `Decode.sensitive` on credential-bearing responses).
 
 ---
 
@@ -159,11 +161,11 @@ GET 48 · POST 12 · PATCH 3 · PUT 6 · DELETE 12
 | [x] | POST | `/user/actions/variables/{variablename}` | `createUserVariable` | token | — |  |
 | [x] | PUT | `/user/actions/variables/{variablename}` | `updateUserVariable` | token | — |  |
 | [x] | POST | `/user/activitypub/follow` | `userCurrentActivityPubFollow` | token | — |  |
-| [x] | GET | `/user/applications/oauth2` | `userGetOAuth2Applications` | token | page+limit | out-of-scope (OAuth2 app mgmt) |
-| [x] | POST | `/user/applications/oauth2` | `userCreateOAuth2Application` | token | — | out-of-scope (OAuth2 app mgmt) |
-| [x] | DELETE | `/user/applications/oauth2/{id}` | `userDeleteOAuth2Application` | token | — | out-of-scope (OAuth2 app mgmt) |
-| [x] | GET | `/user/applications/oauth2/{id}` | `userGetOAuth2Application` | token | — | out-of-scope (OAuth2 app mgmt) |
-| [x] | PATCH | `/user/applications/oauth2/{id}` | `userUpdateOAuth2Application` | token | — | out-of-scope (OAuth2 app mgmt) |
+| [x] | GET | `/user/applications/oauth2` | `userGetOAuth2Applications` | token | page+limit | OAuth2 app mgmt via `client.users.applications` (token flows out-of-scope) |
+| [x] | POST | `/user/applications/oauth2` | `userCreateOAuth2Application` | token | — | OAuth2 app mgmt via `client.users.applications` (token flows out-of-scope) |
+| [x] | DELETE | `/user/applications/oauth2/{id}` | `userDeleteOAuth2Application` | token | — | OAuth2 app mgmt via `client.users.applications` (token flows out-of-scope) |
+| [x] | GET | `/user/applications/oauth2/{id}` | `userGetOAuth2Application` | token | — | OAuth2 app mgmt via `client.users.applications` (token flows out-of-scope) |
+| [x] | PATCH | `/user/applications/oauth2/{id}` | `userUpdateOAuth2Application` | token | — | OAuth2 app mgmt via `client.users.applications` (token flows out-of-scope) |
 | [x] | DELETE | `/user/avatar` | `userDeleteAvatar` | token | — |  |
 | [x] | POST | `/user/avatar` | `userUpdateAvatar` | token | — |  |
 | [x] | PUT | `/user/block/{username}` | `userBlockUser` | token | — |  |

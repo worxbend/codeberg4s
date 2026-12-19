@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.core
 
+import com.worxbend.codeberg4s.BaseUri
 import com.worxbend.codeberg4s.syntax.discard
 
 import scala.annotation.tailrec
@@ -88,16 +89,16 @@ object Redaction:
           appendBeforeTail(builder, baseUri, at + 1, baseUri.length)
 
   private def authorityStart(baseUri: String): Int =
-    val first = skipWhitespace(baseUri, 0)
+    val first = skipLeadingPadding(baseUri, 0)
     if baseUri.startsWith(SchemeRelativeMarker, first) then first + SchemeRelativeMarker.length
     else
       val marker = baseUri.indexOf(AuthorityMarker)
       if marker < 0 then -1 else marker + AuthorityMarker.length
 
   @tailrec
-  private def skipWhitespace(value: String, index: Int): Int =
-    if index >= value.length || !value.charAt(index).isWhitespace then index
-    else skipWhitespace(value, index + 1)
+  private def skipLeadingPadding(value: String, index: Int): Int =
+    if index >= value.length || !BaseUri.isTrimmedPadding(value.charAt(index)) then index
+    else skipLeadingPadding(value, index + 1)
 
   private def appendBeforeTail(builder: JStringBuilder, value: String, from: Int, limit: Int): Unit =
     val tail = findTail(value, from, limit)

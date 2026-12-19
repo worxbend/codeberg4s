@@ -83,9 +83,13 @@ unset unit_modules covered_modules production_src module
 # change that adds one group fails, and a change that removes ten is told to
 # bank the win by lowering this number.
 #
-# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-19 against
+# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-20 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
-# tokens — 96 groups, after removing the redundant 3-arity `NestedMembers`
+# tokens — 94 groups, after centralizing `SecretHash`-backed `MurmurHash3`
+# product hashing in `WireValues.hashProductWithSecret` across `TeamInviteDto`,
+# `RegisteredRunnerDto`, `OAuth2ApplicationDto`, and `AccessTokenDto`.
+# Previously on 2026-12-19 with PMD 7.30.0 it read 96 groups, after removing the
+# redundant 3-arity `NestedMembers`
 # `objectArrays`/`stringArrays`/`kindArray3` overloads and chaining the two
 # 3-field callers (`PullRequestDto`, `PayloadCommitDto`) through the 2-arity +
 # 1-arity helpers. Previously on 2026-12-19 with PMD 7.30.0 it read 97 groups,
@@ -172,7 +176,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=96
+readonly CPD_BASELINE_GROUPS=94
 
 with_slow=false
 nightly=false
@@ -303,6 +307,8 @@ if $properties; then
   property_targets=()
   chain_targets property_targets --include-tags=Property
   property_log="$work_dir/properties.log"
+  property_started="$work_dir/properties.started"
+  touch "$property_started"
   run_logged "$property_log" "$MILL" "${property_targets[@]}" || fail "property suites"
 
   property_failed=$(sum_failed "$property_log")
@@ -322,8 +328,40 @@ if $properties; then
     printf '  applies a trailing one to the last target only.\n' >&2
     fail "no property suite ran"
   fi
+
+  # MEASURED, NOT RECALLED: `./verify.sh --properties` executed 189 properties
+  # across 25 suites on 2026-12-20 (domain 73, core 46, codec 47, transport 14,
+  # client 9). 150 leaves room for properties to be merged or trimmed and none
+  # for a major module to drop out silently.
+  readonly PROPERTY_TEST_FLOOR=150
+  if [[ "$property_executed" -lt "$PROPERTY_TEST_FLOOR" ]]; then
+    fail "only $property_executed properties executed, floor is $PROPERTY_TEST_FLOOR — the property suite is not actually running"
+  fi
   printf '  %s properties executed across %s suite(s)\n' \
     "$property_executed" "$(wc -l <<<"$props_ran")"
+
+  # Every module in the chain has to have executed at least one property of its
+  # own. Mill's JUnit report counts ignored non-Property suites in both `tests`
+  # and `skipped`, so `tests - skipped` is the module's executed property count,
+  # and at least one executed `*Props` testsuite entry proves a property suite
+  # actually ran in that module rather than a stale cached XML.
+  for target in "${UNIT_MODULES[@]}"; do
+    report="out/${target//./\/}/testForked.dest/test-report.xml"
+    if [[ ! -f "$report" || ! "$report" -nt "$property_started" ]]; then
+      fail "$target left no fresh test report at $report — did the module run at all?"
+    fi
+    module_total=$(sed -n 's/.*<testsuites [^>]*tests="\([0-9]*\)".*/\1/p' "$report" | head -1)
+    module_skipped=$(sed -n 's/.*<testsuites [^>]*skipped="\([0-9]*\)".*/\1/p' "$report" | head -1)
+    if [[ -z "$module_total" ]]; then
+      fail "$target left an unparseable test report at $report"
+    fi
+    module_executed=$((module_total - ${module_skipped:-0}))
+    module_props=$(grep -cE '<testsuite [^>]*name="[^"]*Props\.[^"]*"[^>]*skipped="0"' "$report" || true)
+    if [[ "$module_executed" -le 0 || "$module_props" -eq 0 ]]; then
+      fail "$target executed $module_executed properties ($module_props *Props entries; tests=$module_total, skipped=${module_skipped:-0}) — no property suite ran in this module"
+    fi
+    printf '    %-24s %5s properties\n' "$target" "$module_executed"
+  done
 
   printf '\n\033[32m✓ verify.sh --properties passed in %ds\033[0m\n' "$(($(date +%s) - start_time))"
   exit 0

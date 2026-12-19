@@ -179,14 +179,13 @@ object FutureTimer:
           if !compareAndSet(state, SlotState.Done) then markDone()
         case SlotState.Done | SlotState.Cancelled => ()
 
-    @tailrec
     private def claimCancel(): Boolean =
       get() match
         case state @ SlotState.Scheduled(task) =>
           if compareAndSet(state, SlotState.Cancelled) then
             task.cancel(false).discard
             true
-          else claimCancel()
+          else false
         case SlotState.Unassigned | SlotState.Done | SlotState.Cancelled => false
 
   private final class SleepCancelledException(message: String)

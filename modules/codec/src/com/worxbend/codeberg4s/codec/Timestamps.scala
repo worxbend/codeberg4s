@@ -111,17 +111,23 @@ object Timestamps:
     */
   private val OffsetMismatch: Int = Int.MinValue
 
-  /** Reads `yyyy-MM-ddTHH:mm:ss`, optional `.fraction`, then `Z` or `±HH:mm`, and answers the instant it names after
-    * applying the sentinel policy directly to `(epochSecond, nanos)`.
+  /** Distinct from [[OffsetMismatch]]; marks an offset suffix that `OffsetDateTime.parse` is guaranteed to reject, so
+    * [[fixedLayout]] answers `None` directly without throwing in [[parseFallback]].
+    */
+  private val OffsetInvalid: Int = Int.MinValue + 1
+
+  /** Reads `yyyy-MM-ddTHH:mm:ss`, optional `.fraction`, then `Z`/`z` or `±HH:mm`, and answers the instant it names
+    * after applying the sentinel policy directly to `(epochSecond, nanos)`.
     *
     * Non-fixed layouts (fewer than 20 characters or different separators), empty-fraction forms (such as `.Z`, which
     * `ISO_LOCAL_TIME` accepts with `minWidth = 0`), and unrecognised offset spellings ([[OffsetMismatch]], such as
-    * offsets with seconds or lowercase `z`) fall back to [[parseFallback]] (`java.time.OffsetDateTime.parse`), keeping
-    * the accepted input set identical to `OffsetDateTime.parse`. Once the fixed separators match, proven-invalid
-    * date/time fields (non-digit components, impossible calendar dates such as `2023-02-29` or `0000-00-00`,
-    * out-of-range clock fields) and over-long fractions (more than 9 fractional digits) return `None` directly without
-    * throwing `DateTimeParseException` in the JDK fallback. A valid fixed-layout sentinel instant also short-circuits
-    * to `None` without allocating an `Instant`/`Some` or invoking the JDK fallback.
+    * offsets with seconds) fall back to [[parseFallback]] (`java.time.OffsetDateTime.parse`), keeping the accepted
+    * input set identical to `OffsetDateTime.parse`. Once the fixed separators match, proven-invalid date/time fields
+    * (non-digit components, impossible calendar dates such as `2023-02-29` or `0000-00-00`, out-of-range clock fields),
+    * over-long fractions (more than 9 fractional digits), and provably invalid offsets ([[OffsetInvalid]]: missing
+    * offset, invalid 1-character suffix, or malformed/out-of-range 6-character `?:??` suffix) return `None` directly
+    * without throwing `DateTimeParseException` in the JDK fallback. A valid fixed-layout sentinel instant also
+    * short-circuits to `None` without allocating an `Instant`/`Some` or invoking the JDK fallback.
     *
     * The whole parse is integer arithmetic over `charAt`. On the accepted common path it allocates the resulting
     * `Instant` and `Some` and nothing else — no formatter lookup, no `LocalDate`, no `OffsetDateTime`, no closure or
@@ -146,17 +152,38 @@ object Timestamps:
         if hasFraction && fractionDigits > 9 then None
         else if hasFraction && fractionDigits < 1 then parseFallback(value, requireAfterEpoch)
         else
-          offsetSeconds(value, fractionEnd) match
-            case OffsetMismatch => parseFallback(value, requireAfterEpoch)
-            case offset         =>
-              val nanos       =
-                if hasFraction then scaleToNanos(digitsValue(value, fractionStart, fractionEnd, 0), fractionDigits)
-                else 0
-              val secondOfDay = hour * 3600 + minute * 60 + second
-              val epochSecond = epochDay(year, month, day) * SecondsPerDay + secondOfDay - offset
-              if isAccepted(epochSecond, nanos, requireAfterEpoch) then
-                Some(Instant.ofEpochSecond(epochSecond, nanos.toLong))
-              else None
+          finishFixedLayout(
+            value,
+            year,
+            month,
+            day,
+            hour * 3600 + minute * 60 + second,
+            hasFraction,
+            fractionEnd,
+            requireAfterEpoch,
+          )
+
+  private def finishFixedLayout(
+      value: String,
+      year: Int,
+      month: Int,
+      day: Int,
+      secondOfDay: Int,
+      hasFraction: Boolean,
+      fractionEnd: Int,
+      requireAfterEpoch: Boolean,
+  ): Option[Instant] =
+    offsetSeconds(value, fractionEnd) match
+      case OffsetInvalid  => None
+      case OffsetMismatch => parseFallback(value, requireAfterEpoch)
+      case offset         =>
+        val nanos       =
+          if hasFraction then
+            scaleToNanos(digitsValue(value, MinimumLength, fractionEnd, 0), fractionEnd - MinimumLength)
+          else 0
+        val epochSecond = epochDay(year, month, day) * SecondsPerDay + secondOfDay - offset
+        if isAccepted(epochSecond, nanos, requireAfterEpoch) then Some(Instant.ofEpochSecond(epochSecond, nanos.toLong))
+        else None
 
   /** `String.startsWith(prefix, offset)` rather than a comparison against a `Char`, because `.scalafix.conf` bans
     * universal equality — the same reason `LinkHeader` reaches for `equalsIgnoreCase`.
@@ -165,11 +192,16 @@ object Timestamps:
     value.startsWith("-", 4) && value.startsWith("-", 7) && value.startsWith("T", 10) &&
     value.startsWith(":", 13) && value.startsWith(":", 16)
 
-  /** Reads `Z` or `±HH:mm` at `index`, and only if it runs to the end of the string — which is what rejects trailing
-    * garbage. Answers seconds east of UTC, or [[OffsetMismatch]].
+  /** Reads `Z`/`z` or `±HH:mm` at `index`, and only if it runs to the end of the string — which is what rejects
+    * trailing garbage. Answers seconds east of UTC, [[OffsetInvalid]] for suffixes `OffsetDateTime.parse` is guaranteed
+    * to reject, or [[OffsetMismatch]] for other shapes that may still be valid in [[parseFallback]].
     */
   private def offsetSeconds(value: String, index: Int): Int = (value.length - index) match
-    case 1 if value.startsWith("Z", index)     => 0
+    case 0                                     => OffsetInvalid
+    case 1                                     =>
+      value.charAt(index) match
+        case 'Z' | 'z' => 0
+        case _ => OffsetInvalid
     case 6 if value.startsWith(":", index + 3) => signedOffsetSeconds(value, index)
     case _                                     => OffsetMismatch
 
@@ -178,12 +210,12 @@ object Timestamps:
     val hours   = twoDigits(value, index + 1)
     val minutes = twoDigits(value, index + 4)
     val total   = hours * 3600 + minutes * 60
-    if hours < 0 || minutes < 0 || minutes > 59 || total > MaxOffsetSeconds then OffsetMismatch
+    if hours < 0 || minutes < 0 || minutes > 59 || total > MaxOffsetSeconds then OffsetInvalid
     else
       value.charAt(index) match
         case '+' => total
         case '-' => -total
-        case _   => OffsetMismatch
+        case _   => OffsetInvalid
 
   private def isRealDate(year: Int, month: Int, day: Int): Boolean =
     month >= 1 && month <= 12 && day >= 1 && day <= lengthOfMonth(year, month)

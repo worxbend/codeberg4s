@@ -109,13 +109,28 @@ private[codeberg4s] object HeaderParameters:
     loop(firstSlash)
     builder.toString
 
-  /** Checks whether `raw.substring(from, eq).trim` equals `name` case-insensitively without allocating a key string. */
+  /** Checks whether `raw.substring(from, eq).trim` equals `name` using ASCII-only case folding without allocating a key
+    * string.
+    */
   private[core] def keyEqualsIgnoreCase(raw: String, from: Int, eq: Int, name: String): Boolean =
     val keyStart = trimLeft(raw, from, eq)
     val keyEnd   = trimRight(raw, keyStart, eq)
-    keyEnd - keyStart >= name.length &&
-    keyEnd - keyStart <= name.length &&
-    raw.regionMatches(true, keyStart, name, 0, name.length)
+    val length   = name.length
+    keyEnd - keyStart >= length &&
+    keyEnd - keyStart <= length &&
+    asciiRegionEquals(raw, keyStart, name, 0, length)
+
+  @tailrec
+  private def asciiRegionEquals(raw: String, offset: Int, name: String, index: Int, length: Int): Boolean =
+    if index >= length then true
+    else if asciiCharMatches(raw.charAt(offset + index), name.charAt(index)) then
+      asciiRegionEquals(raw, offset, name, index + 1, length)
+    else false
+
+  private def asciiCharMatches(left: Char, right: Char): Boolean =
+    val a = if left >= 'A' && left <= 'Z' then left + 32 else left.toInt
+    val b = if right >= 'A' && right <= 'Z' then right + 32 else right.toInt
+    a >= b && a <= b
 
   /** Returns `value.substring(from, to).trim` without allocating an intermediate untrimmed substring. */
   private[core] def trimmedSubstring(value: String, from: Int, to: Int): String =

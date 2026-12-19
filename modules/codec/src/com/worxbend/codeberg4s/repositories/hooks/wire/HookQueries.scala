@@ -14,4 +14,6 @@ private[codeberg4s] object HookQueries:
     * Empty when the caller named no reference, which asks Forgejo to load the commit it would have chosen itself.
     */
   def hookTest(ref: Option[String]): List[(String, String)] =
-    ref.toList.map(value => "ref" -> value)
+    ref match
+      case Some(value) => List("ref" -> value)
+      case None        => Nil

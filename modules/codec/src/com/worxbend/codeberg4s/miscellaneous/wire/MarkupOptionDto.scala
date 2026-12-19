@@ -1,7 +1,9 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest
+
+import scala.collection.immutable.VectorBuilder
 
 /** Forgejo's `MarkupOption` model — the '''request''' body of `POST /markup`.
   *
@@ -46,11 +48,11 @@ final case class MarkupOptionDto(
     * [[com.worxbend.codeberg4s.miscellaneous.MarkupRenderRequest]] does not validate the two paths.
     */
   def toJson: String =
-    val fields = MarkdownOptionDto.fields(text, mode, wiki, context) ++
-      filePath.map(value => "FilePath" -> JsonValue.Str(value)) ++
-      branchPath.map(value => "BranchPath" -> JsonValue.Str(value))
-
-    Json.render(JsonValue.Obj.from(fields))
+    val builder = VectorBuilder[(String, JsonValue)]()
+    MarkdownOptionDto.appendFields(builder, text, mode, wiki, context)
+    WireValues.appendStr(builder, "FilePath", filePath)
+    WireValues.appendStr(builder, "BranchPath", branchPath)
+    Json.render(JsonValue.Obj(builder.result()))
 
 object MarkupOptionDto:
 

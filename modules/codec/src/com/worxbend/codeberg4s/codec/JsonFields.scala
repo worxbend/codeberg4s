@@ -131,7 +131,7 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     if at < 0 then None
     else
       entries(at)._2 match
-        case JsonValue.Int64(value)   => Some(value)
+        case JsonValue.Int64(value)   => JsonValue.someLong(value)
         case JsonValue.Decimal(value) => JsonValue.wholePartAsLong(value)
         case _                        => None
 

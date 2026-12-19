@@ -7,15 +7,18 @@ body:
       value: |
         Two things worth knowing before you write:
 
-        - **All 439 in-scope operations are implemented.** If an endpoint looks
-          missing, check `docs/API_INVENTORY.md` first — it lists every
-          operation in the pinned specification and marks the 67 that are
-          deliberately out of scope for v1 (`admin`, `activitypub`, `package`).
-        - **Some gaps are known and tracked.** `listAll` and `foldPages` are
-          the standing example: `core.Pagination` implements both, but neither
-          is reachable from the published API. `docs/ROADMAP.md` Phase 2 owns
-          that. A second issue for a tracked gap costs a maintainer more than
-          it costs you.
+        - **All 445 in-scope operations are implemented (444 distinct).** If an
+          endpoint looks missing, check `docs/API_INVENTORY.md` first — it lists
+          every operation in the pinned specification and marks the 68 that are
+          deliberately out of scope or deferred for v1 (`admin`, `activitypub`,
+          `package`) plus the 7 deprecated operations excluded from the surface.
+        - **Check what is already shipped or tracked.** Full-collection walking
+          is already provided by `com.worxbend.codeberg4s.paging.PageWalk`
+          (`all`, `fold`, `foreach` and `.attempt` mirrors) rather than
+          per-group `listAll` methods, and known v1 non-goals or roadmap items
+          are recorded in `docs/ROADMAP.md`. A second issue for an
+          already-shipped or tracked item costs a maintainer more than it costs
+          you.
 
   - type: dropdown
     id: kind
@@ -91,7 +94,7 @@ body:
         rails — the direct one and `attempt`.
       render: scala
       placeholder: |
-        def listAll(owner: Owner, name: RepoName, query: IssueQuery): Future[Vector[Issue]]
+        def getSummary(owner: Owner, name: RepoName): Future[RepositorySummary]
     validations:
       required: false
 

@@ -1,11 +1,9 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel, WireValues}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId, RunnerRegistrationToken}
-
-import scala.util.hashing.MurmurHash3
 
 /** Forgejo's `RegisterRunnerResponse` model — what a successful runner registration hands back.
   *
@@ -33,11 +31,7 @@ final case class RegisteredRunnerDto(
     * `String.hashCode`.
     */
   override def hashCode(): Int =
-    val h0 = MurmurHash3.mix(MurmurHash3.productSeed, "RegisteredRunnerDto".hashCode)
-    val h1 = MurmurHash3.mix(h0, id.##)
-    val h2 = MurmurHash3.mix(h1, uuid.##)
-    val h3 = MurmurHash3.mix(h2, token.map(com.worxbend.codeberg4s.SecretHash.of).##)
-    MurmurHash3.finalizeHash(h3, 3)
+    WireValues.hashProductWithSecret(this, 2, token)
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

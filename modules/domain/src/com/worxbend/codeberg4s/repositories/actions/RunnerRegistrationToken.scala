@@ -56,6 +56,7 @@ object RunnerRegistrationToken:
     * the rejected input.
     */
   def from(value: String): Either[ValidationError, RunnerRegistrationToken] =
-    TrimmedText.from("runnerRegistrationToken", value).flatMap: trimmed =>
-      if trimmed.isBlank then Left(ValidationError("runnerRegistrationToken", "must not be blank"))
-      else Right(new RunnerRegistrationToken(trimmed))
+    TrimmedText
+      .from("runnerRegistrationToken", value)
+      .flatMap(TrimmedText.rejectUnicodeBlank("runnerRegistrationToken", _))
+      .map(new RunnerRegistrationToken(_))

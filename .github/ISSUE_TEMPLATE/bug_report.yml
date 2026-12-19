@@ -21,9 +21,9 @@ body:
       label: codeberg4s version
       description: >
         The version of `codeberg4s-client` (or whichever artifact you depend
-        on) that reproduces this. `0.1.0-SNAPSHOT` plus a commit hash is fine
-        while nothing is published.
-      placeholder: "0.1.0"
+        on) that reproduces this. Include a commit hash if you are testing
+        against `main` or a `-SNAPSHOT`.
+      placeholder: "0.1.1"
     validations:
       required: true
 
@@ -50,7 +50,7 @@ body:
       description: >
         The value of `client.version.get()`, or the string at the bottom of the
         instance's web UI. Leave blank only if you genuinely cannot obtain it.
-      placeholder: "16.0.0-dev-753-6bcc6da0+gitea-1.22.0"
+      placeholder: "17.0.0-178-4e13368+gitea-1.22.0"
     validations:
       required: false
 
@@ -70,16 +70,18 @@ body:
     attributes:
       label: Which CodebergError case did you observe?
       description: >
-        The ADT has exactly these five cases. There is no `NotFound` and no
-        `RateLimited`: a 404 arrives as `Api(ctx, 404, body)` and a 429 as
-        `Api(ctx, 429, body)`, or as `RetriesExhausted` wrapping one. Pick the
-        last option if the call succeeded and simply returned the wrong thing.
+        The ADT has exactly these six cases. There is no `NotFound` and no
+        `RateLimited`: a 404 arrives as `Api(ctx, 404, body, retryAfter)` and a
+        429 as `Api(ctx, 429, body, retryAfter)`, or as `RetriesExhausted`
+        wrapping one. Pick one of the last two options if no `CodebergError`
+        was produced.
       options:
         - "Transport — nothing reached the server"
         - "Api — the server answered non-2xx"
         - "DecodingFailed — a 2xx payload did not match the model"
         - "Validation — a smart constructor rejected an argument"
         - "RetriesExhausted — the retry engine gave up"
+        - "WalkTruncated — a PageWalk hit its page cap"
         - "None — the call succeeded but the result was wrong"
         - "The call never completed (hang, deadlock, leak)"
     validations:
@@ -144,7 +146,7 @@ body:
       label: Environment
       description: Scala version, JDK, operating system, and your build tool.
       placeholder: |
-        Scala 3.8.4, Temurin 21.0.5, Linux, Mill 1.1.7
+        Scala 3.9.0, Temurin 25, Linux, Mill 1.4.1
     validations:
       required: false
 

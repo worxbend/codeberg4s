@@ -46,12 +46,12 @@ object BaseUri:
     if normalised.length <= scheme.length then Left(invalid(NoHostMessage))
     else
       val authority         = authorityOf(normalised, scheme)
-      val strippedAuthority = authority.stripLeading()
+      val strippedAuthority = authority.dropWhile(isUriWhitespace)
       if authority.contains('@') then Left(invalid("must not carry user information before the host"))
       else if normalised.contains('?') then Left(invalid("must not carry a query string"))
       else if normalised.contains('#') then Left(invalid("must not carry a fragment"))
       else if strippedAuthority.isEmpty || strippedAuthority.startsWith(":") then Left(invalid(NoHostMessage))
-      else if normalised.exists(_.isWhitespace) then Left(invalid("must not contain whitespace"))
+      else if normalised.exists(isUriWhitespace) then Left(invalid("must not contain whitespace"))
       else Right(normalised)
 
   private def stripTrailingSlashes(value: String): String =
@@ -67,8 +67,9 @@ object BaseUri:
     else if value.startsWith(HttpPrefix) then Some(HttpPrefix)
     else None
 
-  /** Strips leading and trailing ASCII control/space (`<= ' '`) and Unicode whitespace (`Char.isWhitespace`), so
-    * credential detection handles both `\u0000`-prefixed values and Unicode padding such as `\u2003` or `\u3000`.
+  /** Strips leading and trailing ASCII control/space (`<= ' '`), DEL/C1 controls (`Char.isControl`), Unicode whitespace
+    * (`Char.isWhitespace`), Unicode space separators (`Character.isSpaceChar`, such as `\u00a0` or `\u202f`), and UTF-8
+    * BOM (`\ufeff`), so credential detection handles control, space-separator, and BOM prefixes uniformly.
     */
   private[codeberg4s] def stripPadding(value: String): String =
     val length = value.length
@@ -91,7 +92,7 @@ object BaseUri:
       else value.substring(start, end + 1)
 
   /** Whether a URI value with a `<scheme>://...` or scheme-relative (`//...`) authority carries user information before
-    * the host.
+    * the host, including passwords containing raw `?` or `#` characters before `@`.
     *
     * The same check [[com.worxbend.codeberg4s.repositories.hooks.HookConfig]] uses before it stores a webhook URL: a
     * rendered value can reach a log, and user information is a credential.
@@ -99,11 +100,27 @@ object BaseUri:
   private[codeberg4s] def carriesUserInfo(value: String): Boolean =
     val trimmed = stripPadding(value)
     val start   = authorityStart(trimmed)
-    if start < 0 then false
-    else
-      val end = authorityEnd(trimmed, start)
-      val at  = trimmed.indexOf('@', start)
-      at >= 0 && at < end
+    start >= 0 && hasUserInfoAt(trimmed, start)
+
+  /** Whether an already-trimmed URI carries user information starting at authority index `start`.
+    *
+    * Detects both standard `user[:pass]@host` before `/`, `?`, or `#`, and credentials whose password contains a raw
+    * `?` or `#` before `@` (for example `user:p?ss@host` or `p#ss@host/path`), while preserving pathless query or
+    * fragment `@` values such as `https://forge.example?user=@me` and `https://forge.example#@me`.
+    */
+  private[codeberg4s] def hasUserInfoAt(trimmed: String, start: Int): Boolean =
+    val end = authorityEnd(trimmed, start)
+    val at  = trimmed.indexOf('@', start)
+    if at >= 0 && at < end then true
+    else if end < trimmed.length && isQueryOrFragmentStart(trimmed.charAt(end)) then
+      val slash    = trimmed.indexOf('/', end + 1)
+      val slashEnd = if slash < 0 then trimmed.length else slash
+      val lastAt   = trimmed.lastIndexOf('@', slashEnd - 1)
+      if lastAt <= end then false
+      else
+        val colon = trimmed.indexOf(':', start)
+        (colon >= start && colon < end) || slashEnd < trimmed.length
+    else false
 
   /** Index where a URI authority starts after `//` or `<scheme>://`, or `-1` when `value` has neither. */
   private[codeberg4s] def authorityStart(value: String): Int =
@@ -112,10 +129,6 @@ object BaseUri:
       val schemeEnd = value.indexOf("://")
       if schemeEnd > 0 && isValidScheme(value, schemeEnd) then schemeEnd + 3
       else -1
-
-  /** Whether an already-trimmed `value` begins with `//`, `http://`, or `https://` (ASCII case-insensitive). */
-  private[codeberg4s] def isHttpOrRelativeScheme(value: String): Boolean =
-    value.startsWith("//") || schemeOf(WireVocabulary.asciiLowerCase(value.take(HttpsPrefix.length))).isDefined
 
   /** The index at which the authority ends: the first `/`, `?` or `#` at or after `start`, or `value.length`. */
   private[codeberg4s] def authorityEnd(value: String, start: Int): Int =
@@ -146,8 +159,22 @@ object BaseUri:
       case '+' | '-' | '.' => true
       case _ => false)
 
-  private def isTrimmedPadding(char: Char): Boolean =
-    char <= ' ' || char.isWhitespace
+  /** Whether `char` is stripped as surrounding padding by [[stripPadding]] and core URI redaction. */
+  private[codeberg4s] def isTrimmedPadding(char: Char): Boolean =
+    char <= ' ' || char.isControl || char.isWhitespace || Character.isSpaceChar(char) || isBom(char)
+
+  private def isBom(char: Char): Boolean =
+    char match
+      case '\ufeff' => true
+      case _        => false
+
+  private def isUriWhitespace(char: Char): Boolean =
+    char.isWhitespace || Character.isSpaceChar(char)
+
+  private def isQueryOrFragmentStart(char: Char): Boolean =
+    char match
+      case '?' | '#' => true
+      case _ => false
 
   private def endsAuthority(char: Char): Boolean =
     char match

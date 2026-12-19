@@ -297,21 +297,28 @@ final class IdentifierProps extends PropertyBase:
 
   private def isTrimmed(value: String): Boolean = value.trim.equals(value)
 
+  private def isUriWhitespace(char: Char): Boolean =
+    char.isWhitespace || Character.isSpaceChar(char)
+
   /** A scheme (sometimes one this client cannot speak, or none), hostile text, then sometimes a path, a query, a
-    * fragment or user information — so the base URI property reaches both its accepted and its rejected branches.
+    * fragment, Unicode space separators, or user information — so the base URI property reaches both its accepted and
+    * its rejected branches.
     */
   private val baseUriCandidate: Gen[String] =
     for
       scheme <- Gen.oneOf("http://", "https://", "HTTP://", "ftp://", "")
-      body   <- PropertyBase.hostileText
-      tail   <- Gen.oneOf("", "/api/v1", "/", "?q=1", "#f", "@h")
+      body   <- Gen.frequency(
+                  4 -> PropertyBase.hostileText,
+                  1 -> Gen.oneOf("\u00a0", "\u2007", "\u202f", "\u00a0:3000", "codeberg\u00a0.org", "codeberg\u202f.org"),
+                )
+      tail   <- Gen.oneOf("", "/api/v1", "/", "?q=1", "#f", "@h", "/api\u00a0v1", "/api\u2007v1", "/api\u202fv1")
     yield scheme + body + tail
 
   /** An `http` or `https` value whose authority is non-blank and does not start with a port. */
   private def hasSpeakableHost(value: String): Boolean =
     Vector("https://", "http://").find(value.startsWith).exists { scheme =>
       val authority = value.drop(scheme.length).takeWhile(char => !"/?#".contains(char))
-      val stripped  = authority.stripLeading()
+      val stripped  = authority.dropWhile(isUriWhitespace)
       stripped.nonEmpty && !stripped.startsWith(":")
     }
 
@@ -841,7 +848,7 @@ final class IdentifierProps extends PropertyBase:
                 hasSpeakableHost(value) &&
                 !value.endsWith("/") &&
                 !value.exists(_.isControl) &&
-                !value.exists(_.isWhitespace) &&
+                !value.exists(isUriWhitespace) &&
                 isTrimmed(value) &&
                 !BaseUri.carriesUserInfo(value) &&
                 !value.contains('?') &&

@@ -48,7 +48,23 @@ final class RedactionProps extends PropertyBase:
       )
 
   private val basePrefixes: Gen[String] =
-    Gen.oneOf("https://", "http://", "//", "  //")
+    Gen.oneOf(
+      "https://",
+      "http://",
+      "//",
+      "  //",
+      "\u0000//",
+      "\u001f//",
+      "\u007f//",
+      "\u0085//",
+      "\u009f//",
+      "\u00a0//",
+      "\u2003//",
+      "\u202f//",
+      "\u3000//",
+      "\ufeff//",
+      "\ufeff\u0000\u00a0 //",
+    )
 
   private val basePaths: Gen[String] =
     Gen.oneOf("", "/api/v1", "/api/v1/@me")

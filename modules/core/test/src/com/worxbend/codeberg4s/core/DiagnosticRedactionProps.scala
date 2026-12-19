@@ -67,7 +67,8 @@ final class DiagnosticRedactionProps extends PropertyBase:
       .flatMap(n => Gen.listOfN(n, tokenPart).map(_.mkString))
       .suchThat(s => s.trim.nonEmpty && !s.exists(_.isControl))
 
-  private val edgeSpaces: Gen[String] = Gen.choose(0, 3).map(" ".repeat)
+  private val edgeSpaces: Gen[String] =
+    Gen.choose(0, 3).flatMap(n => Gen.listOfN(n, Gen.oneOf(" ", "\u2003", "\u3000")).map(_.mkString))
 
   private val edgeWhitespacePassword: Gen[String] =
     for
@@ -126,7 +127,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
     (percentForms(password) ++ percentForms(wire)).distinct
 
   private def basicHeaderForms(username: String, password: String): Vector[String] =
-    val edges = Vector(password.stripLeading(), password.stripTrailing(), password.trim)
+    val edges = Vector(password.stripLeading(), password.stripTrailing(), password.trim, password.strip())
     (basicForms(username, password) ++ edges.flatMap(percentForms)).distinct
 
   private def assertNoLeak(rendered: String, forms: Vector[String], label: String): Prop =
@@ -179,13 +180,18 @@ final class DiagnosticRedactionProps extends PropertyBase:
         val redaction   = DiagnosticRedaction(auth)
         val textForms   = basicForms(trimmedUser, rawPassword)
         val hdrForms    = basicHeaderForms(trimmedUser, rawPassword)
-        val wire      = Base64.getEncoder.encodeToString(s"$trimmedUser:$rawPassword".getBytes(StandardCharsets.UTF_8))
-        val samples   = Vector(
+        val wire       = Base64.getEncoder.encodeToString(s"$trimmedUser:$rawPassword".getBytes(StandardCharsets.UTF_8))
+        val samples    = Vector(
           s"$pad$rawPassword$pad",
           s"$pad$wire$pad",
           s"${"x".repeat(math.max(0, maxChars - 1))}$rawPassword$pad",
         )
-        val hdrSample = s"  $pad${rawPassword.trim}$pad  "
+        val hdrSamples = Vector(
+          s"  $pad${rawPassword.trim}$pad  ",
+          s"  $pad${rawPassword.strip()}$pad  ",
+          s"  $pad${rawPassword.stripLeading()}$pad  ",
+          s"  $pad${rawPassword.stripTrailing()}$pad  ",
+        )
 
         val textProp = Prop.all(samples.map { sample =>
           val scrubbed = redaction.text(sample)
@@ -196,10 +202,13 @@ final class DiagnosticRedactionProps extends PropertyBase:
           assertNoLeak(excerpt, textForms, "basic.excerpt")
         }*)
 
-        val hdrProp = redaction.prefixHeader(hdrSample, maxChars).fold(Prop.passed) { value =>
-          assertNoLeak(value, hdrForms, "basic.prefixHeader") &&
-          Prop.propBoolean(value.length <= maxChars)
-        }
+        val hdrProp = Prop.all(hdrSamples.map { hdrSample =>
+          redaction.prefixHeader(hdrSample, maxChars).fold(Prop.passed) { value =>
+            assertNoLeak(value, hdrForms, "basic.prefixHeader") &&
+            Prop.propBoolean(value.length <= maxChars) &&
+            assertNoTrailingHighSurrogate(value, "basic.prefixHeader")
+          }
+        }*)
 
         textProp && hdrProp
     }

@@ -21,9 +21,12 @@ then read the section it points at.
 
 ## First, print the failure
 
-Before diagnosing anything, look at `describe`. It is bounded, secret-free, and
-it names the operation, the method, the redacted URI, the instance's request id
-and the elapsed time:
+Before diagnosing anything, look at `describe`. It is bounded, scrubs
+configured credentials and withholds payload-derived diagnostics on sensitive
+operations (ordinary server text remains untrusted — see
+[Errors](./03-errors.md) and `SECURITY.md`), and it names the operation, the
+method, the redacted URI, the instance's request id (withheld on sensitive
+operations) and the elapsed time:
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient
@@ -180,8 +183,10 @@ The three realistic explanations, in order of likelihood:
    error page, a captive portal. `snippet` will make that obvious immediately.
 
 Whichever it is, `describe` on the failure is what a bug report needs: it carries
-the operation, the redacted URI, the path and the snippet, and it cannot contain
-a credential.
+the operation, the redacted URI, the path and the snippet, with configured
+credentials scrubbed and sensitive-call payloads withheld (still inspect it for
+unrelated server text or private details before posting — see
+[Errors](./03-errors.md) and `SECURITY.md`).
 
 ## A hang
 
@@ -222,21 +227,27 @@ implementation: `onRequest` firing with no matching `onResponse` says the
 instance is not answering; nothing firing at all says the problem is on your
 side of the client.
 
-The client's own thread is named `codeberg4s-timer`, so a thread dump names this
-library rather than `pool-3-thread-1`. It is a single daemon thread, and there is
-exactly one per client.
+The client names its own daemon threads so a thread dump points at this library
+rather than `pool-3-thread-1`: `codeberg4s-timer` (one single daemon thread per
+client, owning read-timeout deadlines and retry backoff waits) and, when the
+client owns its default HTTP backend (`CodebergClient.apply`),
+`codeberg4s-http-io-*` daemon threads for blocking HTTP body I/O (retained until
+already-admitted physical exchanges settle).
 
 ## Using a closed client
 
 Using a closed client is a defect, and the library is careful not to launder it
 into something the retry engine would react to.
 
-Concretely, the scheduler behind the retry backoff is shut down, so anything that
-needs to wait between attempts fails with a `RejectedExecutionException` inside a
-failed `Future` — not with a `CodebergError`. Dressing that up as a `Transport`
-failure would invite a retry of a client that cannot retry. And if the client
-owned its HTTP backend, that is shut down too, so calls fail at the transport
-instead.
+Concretely, `close()` shuts down the shared timer (which backs both read-timeout
+deadlines and retry backoff waits), so any new call issued after `close()` fails
+immediately with a `RejectedExecutionException` inside a failed `Future` before
+backend admission — on both rails, regardless of `RetryPolicy` and whether the
+HTTP backend is owned or injected via `CodebergClient.usingBackend`. Dressing
+that up as a `CodebergError.Transport` failure would invite a retry of a client
+that cannot retry. If the client owned its HTTP backend, that backend is shut
+down too (via `HttpClient.shutdown()`), and any close acknowledgement or failure
+is reported through `client.released`.
 
 The third outcome is an in-flight call: any pending exchange deadline or call
 that was *already* sleeping between attempts when `close()` ran fails with a

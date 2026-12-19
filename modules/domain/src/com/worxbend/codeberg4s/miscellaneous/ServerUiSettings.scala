@@ -3,9 +3,9 @@ package com.worxbend.codeberg4s.miscellaneous
 /** What `GET /settings/ui` says about the instance's web interface.
   *
   * The fourth and last of the `/settings` family, beside [[ServerApiSettings]], [[ServerRepositorySettings]] and
-  * [[ServerAttachmentSettings]]. It is the one with no effect on what the API will accept: nothing here changes whether
-  * a request succeeds. What it is for is agreeing with the web UI — a client that offers a reaction the instance does
-  * not allow gets a `422` from the reaction endpoints, and reading [[allowedReactions]] first is how that is avoided.
+  * [[ServerAttachmentSettings]]. Most of it describes web-interface defaults (`customEmojis`, `defaultTheme`) rather
+  * than API limits, with one exception: a client that offers a reaction the instance does not allow gets a `403` from
+  * the reaction endpoints, and reading [[allowedReactions]] first is how that is avoided.
   *
   * '''Derived from `spec/swagger.v1.json`'s `GeneralUISettings` definition, not from a captured response.''' The three
   * other settings endpoints have golden fixtures; this one was not harvested.

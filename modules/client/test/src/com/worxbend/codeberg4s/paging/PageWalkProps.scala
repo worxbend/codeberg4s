@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.paging
 
 import com.worxbend.codeberg4s.client.QueuedExecutionContext
-import com.worxbend.codeberg4s.core.{CodebergResponse, Pages, ResponseBody}
+import com.worxbend.codeberg4s.core.{CodebergResponse, ListEnvelope, Pages, ResponseBody}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.{CodebergError, CodebergException, PropertyBase}
 
@@ -16,7 +16,9 @@ import scala.util.{Failure, Success, Try}
 
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Property-based laws for [[PageWalk]] across both rails and its composition with [[Pages.from]]. */
+/** Property-based laws for [[PageWalk]] across both rails and its composition with [[Pages.from]] and
+  * [[Pages.fromEnvelope]].
+  */
 final class PageWalkProps extends PropertyBase:
 
   private given ExecutionContext = ExecutionContext.parasitic
@@ -184,8 +186,53 @@ final class PageWalkProps extends PropertyBase:
           else Future.successful(Right(fixture.pageAt(p)))
         })
 
-        val expectedPrefix = fixture.pages.take(failAt + 1).map(_.number)
-        val expectedItems  = fixture.pages.flatMap(_.items)
+        val foldErrFutureVisited  = ListBuffer.empty[PageNumber]
+        val foldErrFutureStepped  = ListBuffer.empty[PageNumber]
+        val foldErrFuture         = settled(
+          PageWalk.fold(fixture.start, Vector.empty[Int]) { p =>
+            foldErrFutureVisited.append(p.page)
+            if p.page.value == failNumber then Future.failed(CodebergException(error))
+            else Future.successful(fixture.pageAt(p))
+          } { (acc, page) =>
+            foldErrFutureStepped.append(page.params.page)
+            acc ++ page.items
+          }
+        )
+        val foldErrAttemptVisited = ListBuffer.empty[PageNumber]
+        val foldErrAttemptStepped = ListBuffer.empty[PageNumber]
+        val foldErrAttempt        = settled(
+          PageWalk.attempt.fold(fixture.start, Vector.empty[Int]) { p =>
+            foldErrAttemptVisited.append(p.page)
+            if p.page.value == failNumber then Future.successful(Left(error))
+            else Future.successful(Right(fixture.pageAt(p)))
+          } { (acc, page) =>
+            foldErrAttemptStepped.append(page.params.page)
+            acc ++ page.items
+          }
+        )
+
+        val foreachErrFutureVisited  = ListBuffer.empty[PageNumber]
+        val foreachErrFutureSeen     = ListBuffer.empty[PageNumber]
+        val foreachErrFuture         = settled(
+          PageWalk.foreach(fixture.start) { p =>
+            foreachErrFutureVisited.append(p.page)
+            if p.page.value == failNumber then Future.failed(CodebergException(error))
+            else Future.successful(fixture.pageAt(p))
+          }(page => foreachErrFutureSeen.append(page.params.page))
+        )
+        val foreachErrAttemptVisited = ListBuffer.empty[PageNumber]
+        val foreachErrAttemptSeen    = ListBuffer.empty[PageNumber]
+        val foreachErrAttempt        = settled(
+          PageWalk.attempt.foreach(fixture.start) { p =>
+            foreachErrAttemptVisited.append(p.page)
+            if p.page.value == failNumber then Future.successful(Left(error))
+            else Future.successful(Right(fixture.pageAt(p)))
+          }(page => foreachErrAttemptSeen.append(page.params.page))
+        )
+
+        val expectedPrefix    = fixture.pages.take(failAt + 1).map(_.number)
+        val expectedCallbacks = fixture.pages.take(failAt).map(_.number)
+        val expectedItems     = fixture.pages.flatMap(_.items)
 
         Prop.propBoolean(okFuture.equals(Success(expectedItems))).label("ok future") &&
         Prop.propBoolean(okAttempt.equals(Success(Right(expectedItems)))).label("ok attempt") &&
@@ -193,15 +240,43 @@ final class PageWalkProps extends PropertyBase:
         Prop.propBoolean(errFuture.equals(Failure(CodebergException(error)))).label(s"err future: $errFuture") &&
         Prop.propBoolean(errAttempt.equals(Success(Left(error)))).label(s"err attempt: $errAttempt") &&
         Prop.propBoolean(errFutureVisited.toVector.equals(expectedPrefix)).label("err future prefix") &&
-        Prop.propBoolean(errAttemptVisited.toVector.equals(expectedPrefix)).label("err attempt prefix")
+        Prop.propBoolean(errAttemptVisited.toVector.equals(expectedPrefix)).label("err attempt prefix") &&
+        Prop
+          .propBoolean(foldErrFuture.equals(Failure(CodebergException(error))))
+          .label(s"fold err future: $foldErrFuture") &&
+        Prop.propBoolean(foldErrAttempt.equals(Success(Left(error)))).label(s"fold err attempt: $foldErrAttempt") &&
+        Prop.propBoolean(foldErrFutureVisited.toVector.equals(expectedPrefix)).label("fold err future prefix") &&
+        Prop.propBoolean(foldErrAttemptVisited.toVector.equals(expectedPrefix)).label("fold err attempt prefix") &&
+        Prop.propBoolean(foldErrFutureStepped.toVector.equals(expectedCallbacks)).label("fold err future callbacks") &&
+        Prop
+          .propBoolean(foldErrAttemptStepped.toVector.equals(expectedCallbacks))
+          .label("fold err attempt callbacks") &&
+        Prop
+          .propBoolean(foreachErrFuture.equals(Failure(CodebergException(error))))
+          .label(s"foreach err future: $foreachErrFuture") &&
+        Prop
+          .propBoolean(foreachErrAttempt.equals(Success(Left(error))))
+          .label(s"foreach err attempt: $foreachErrAttempt") &&
+        Prop.propBoolean(foreachErrFutureVisited.toVector.equals(expectedPrefix)).label("foreach err future prefix") &&
+        Prop
+          .propBoolean(foreachErrAttemptVisited.toVector.equals(expectedPrefix))
+          .label("foreach err attempt prefix") &&
+        Prop
+          .propBoolean(foreachErrFutureSeen.toVector.equals(expectedCallbacks))
+          .label("foreach err future callbacks") &&
+        Prop
+          .propBoolean(foreachErrAttemptSeen.toVector.equals(expectedCallbacks))
+          .label("foreach err attempt callbacks")
     }
 
-  property("Future and Attempt rails both fail with the exact defect and stop on sync/async fetch or step throws"):
+  property(
+    "Future and Attempt rails both fail with the exact defect and stop on sync/async fetch, step, or onPage throws"
+  ):
     val gen =
       for
         fixture    <- chainGen
         failAt     <- Gen.choose(0, fixture.pages.size - 1)
-        defectKind <- Gen.oneOf("sync-fetch", "async-fetch", "step")
+        defectKind <- Gen.oneOf("sync-fetch", "async-fetch", "step", "onPage")
       yield (fixture, failAt, defectKind)
 
     forAll(gen) {
@@ -209,8 +284,10 @@ final class PageWalkProps extends PropertyBase:
         val boom       = IllegalStateException(s"defect $defectKind at $failAt")
         val failNumber = fixture.pages(failAt).number.value
 
-        val futureVisited  = ListBuffer.empty[PageNumber]
-        val attemptVisited = ListBuffer.empty[PageNumber]
+        val futureVisited    = ListBuffer.empty[PageNumber]
+        val attemptVisited   = ListBuffer.empty[PageNumber]
+        val futureCallbacks  = ListBuffer.empty[PageNumber]
+        val attemptCallbacks = ListBuffer.empty[PageNumber]
 
         val futureOutcome =
           if defectKind.equals("step") then
@@ -219,8 +296,19 @@ final class PageWalkProps extends PropertyBase:
                 futureVisited.append(p.page)
                 Future.successful(fixture.pageAt(p))
               } { (acc, page) =>
+                futureCallbacks.append(page.params.page)
                 if page.params.page.value == failNumber then throw boom
                 else acc + page.items.size
+              }
+            )
+          else if defectKind.equals("onPage") then
+            settled(
+              PageWalk.foreach(fixture.start) { p =>
+                futureVisited.append(p.page)
+                Future.successful(fixture.pageAt(p))
+              } { page =>
+                futureCallbacks.append(page.params.page)
+                if page.params.page.value == failNumber then throw boom
               }
             )
           else
@@ -238,8 +326,19 @@ final class PageWalkProps extends PropertyBase:
                 attemptVisited.append(p.page)
                 Future.successful(Right(fixture.pageAt(p)))
               } { (acc, page) =>
+                attemptCallbacks.append(page.params.page)
                 if page.params.page.value == failNumber then throw boom
                 else acc + page.items.size
+              }
+            )
+          else if defectKind.equals("onPage") then
+            settled(
+              PageWalk.attempt.foreach(fixture.start) { p =>
+                attemptVisited.append(p.page)
+                Future.successful(Right(fixture.pageAt(p)))
+              } { page =>
+                attemptCallbacks.append(page.params.page)
+                if page.params.page.value == failNumber then throw boom
               }
             )
           else
@@ -250,18 +349,22 @@ final class PageWalkProps extends PropertyBase:
               else Future.successful(Right(fixture.pageAt(p)))
             })
 
-        val expectedPrefix = fixture.pages.take(failAt + 1).map(_.number)
-        val futureMatched  = futureOutcome match
+        val expectedPrefix    = fixture.pages.take(failAt + 1).map(_.number)
+        val expectedCallbacks =
+          if defectKind.equals("step") || defectKind.equals("onPage") then expectedPrefix else Vector.empty[PageNumber]
+        val futureMatched     = futureOutcome match
           case Failure(err) => err.eq(boom)
           case Success(_)   => false
-        val attemptMatched = attemptOutcome match
+        val attemptMatched    = attemptOutcome match
           case Failure(err) => err.eq(boom)
           case Success(_)   => false
 
         Prop.propBoolean(futureMatched).label(s"future defect mismatch: $futureOutcome") &&
         Prop.propBoolean(attemptMatched).label(s"attempt defect mismatch: $attemptOutcome") &&
         Prop.propBoolean(futureVisited.toVector.equals(expectedPrefix)).label("future defect prefix") &&
-        Prop.propBoolean(attemptVisited.toVector.equals(expectedPrefix)).label("attempt defect prefix")
+        Prop.propBoolean(attemptVisited.toVector.equals(expectedPrefix)).label("attempt defect prefix") &&
+        Prop.propBoolean(futureCallbacks.toVector.equals(expectedCallbacks)).label("future defect callbacks") &&
+        Prop.propBoolean(attemptCallbacks.toVector.equals(expectedCallbacks)).label("attempt defect callbacks")
     }
 
   property("PageWalk.all composed with Pages.from over X-Total-Count gathers every item even under server clamping"):
@@ -286,6 +389,94 @@ final class PageWalkProps extends PropertyBase:
         requested.size + 1
       ))).label("sequential pages") &&
       Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved")
+    }
+
+  private enum EnvelopeTotalMode:
+    case EnvelopeOnly
+    case HeaderOnly
+    case HeaderAndMatchingEnvelope
+    case HeaderOverridesEnvelope(envelopeTotal: Int)
+    case BothAbsent
+
+  private val envelopeTotalModeGen: Gen[EnvelopeTotalMode] =
+    Gen.oneOf(
+      Gen.const(EnvelopeTotalMode.EnvelopeOnly),
+      Gen.const(EnvelopeTotalMode.HeaderOnly),
+      Gen.const(EnvelopeTotalMode.HeaderAndMatchingEnvelope),
+      Gen.choose(0, 500).map(EnvelopeTotalMode.HeaderOverridesEnvelope.apply),
+      Gen.const(EnvelopeTotalMode.BothAbsent),
+    )
+
+  property(
+    "PageWalk.all and attempt.all composed with Pages.fromEnvelope honour X-Total-Count and envelope total_count"
+  ):
+    forAll(Gen.choose(0, 500), Gen.choose(1, 50), pageSizeGen, envelopeTotalModeGen) {
+      (total, served, requestedSize, mode) =>
+        val headers: Map[String, List[String]] = mode match
+          case EnvelopeTotalMode.EnvelopeOnly | EnvelopeTotalMode.BothAbsent => Map.empty
+          case EnvelopeTotalMode.HeaderOnly   | EnvelopeTotalMode.HeaderAndMatchingEnvelope |
+              EnvelopeTotalMode.HeaderOverridesEnvelope(_) =>
+            Map("X-Total-Count" -> List(total.toString))
+
+        val envelopeTotal: Option[Int] = mode match
+          case EnvelopeTotalMode.EnvelopeOnly | EnvelopeTotalMode.HeaderAndMatchingEnvelope => Some(total)
+          case EnvelopeTotalMode.HeaderOnly   | EnvelopeTotalMode.BothAbsent                => None
+          case EnvelopeTotalMode.HeaderOverridesEnvelope(alt) => Some(alt)
+
+        val expectedTotal: Option[Int] = mode match
+          case EnvelopeTotalMode.BothAbsent => None
+          case _                            => Some(total)
+
+        val start    = PageParams(PageNumber.First, requestedSize)
+        val response = CodebergResponse(200, headers, ResponseBody.utf8("{}"))
+
+        def buildPage(params: PageParams): Page[Int] =
+          val from  = (params.page.value - 1) * served
+          val until = math.min(from + served, total)
+          val items = if from >= total then Vector.empty[Int] else Vector.range(from, until)
+          Pages.fromEnvelope(response, params, ListEnvelope(items, envelopeTotal))
+
+        val futureVisited = ListBuffer.empty[PageParams]
+        val futureTotals  = ListBuffer.empty[Option[Int]]
+        val futureOutcome = settled(PageWalk.all(start) { params =>
+          futureVisited.append(params)
+          val page = buildPage(params)
+          futureTotals.append(page.totalCount)
+          Future.successful(page)
+        })
+
+        val attemptVisited = ListBuffer.empty[PageParams]
+        val attemptTotals  = ListBuffer.empty[Option[Int]]
+        val attemptOutcome = settled(PageWalk.attempt.all(start) { params =>
+          attemptVisited.append(params)
+          val page = buildPage(params)
+          attemptTotals.append(page.totalCount)
+          Future.successful(Right(page))
+        })
+
+        val expectedItems = mode match
+          case EnvelopeTotalMode.BothAbsent => Vector.range(0, math.min(served, total))
+          case _                            => Vector.range(0, total)
+        val needed        = if total == 0 then 1 else (total + served - 1) / served
+        val maxRequests   = mode match
+          case EnvelopeTotalMode.BothAbsent => 1
+          case _                            => needed + 1
+        val requested     = futureVisited.toVector
+
+        Prop
+          .propBoolean(futureOutcome.equals(Success(expectedItems)))
+          .label(s"future items mismatch for mode=$mode total=$total served=$served") &&
+        Prop
+          .propBoolean(attemptOutcome.equals(Success(Right(expectedItems))))
+          .label(s"attempt items mismatch for mode=$mode total=$total served=$served") &&
+        Prop.propBoolean(requested.equals(attemptVisited.toVector)).label("future/attempt visited parity") &&
+        Prop.propBoolean(requested.size <= maxRequests).label(s"${requested.size} requests for limit $maxRequests") &&
+        Prop
+          .propBoolean(requested.map(_.page.value).equals(Vector.range(1, requested.size + 1)))
+          .label("sequential pages") &&
+        Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved") &&
+        Prop.propBoolean(futureTotals.toVector.forall(_.equals(expectedTotal))).label("future totalCount metadata") &&
+        Prop.propBoolean(attemptTotals.toVector.forall(_.equals(expectedTotal))).label("attempt totalCount metadata")
     }
 
   property("deferred-async walks under QueuedExecutionContext fetch strictly sequentially and match sync walks"):

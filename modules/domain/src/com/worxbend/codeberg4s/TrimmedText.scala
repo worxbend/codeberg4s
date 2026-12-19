@@ -49,6 +49,11 @@ private[codeberg4s] object TrimmedText:
     if trimmed.exists(_.isControl) then Left(ValidationError(field, ControlMessage))
     else Right(trimmed)
 
+  /** Rejects an already-trimmed value that consists solely of Unicode whitespace (`String.isBlank`). */
+  def rejectUnicodeBlank(field: String, trimmed: String): Either[ValidationError, String] =
+    if trimmed.isBlank then Left(ValidationError(field, BlankMessage))
+    else Right(trimmed)
+
   /** Trims `value` and accepts it only if it is not blank and carries no control character, before or after the trim. */
   def from(field: String, value: String): Either[ValidationError, String] =
     nonBlank(field, value).flatMap(rejectControl(field, _))

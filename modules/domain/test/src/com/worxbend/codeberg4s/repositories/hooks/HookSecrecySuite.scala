@@ -143,14 +143,23 @@ final class HookSecrecySuite extends FunSuite:
     assertEquals(written.entries, Map.empty[String, String])
     assertEquals(read.entries, Map.empty[String, String])
 
-  test("Unicode-whitespace and ASCII-control padded keys and URLs are still refused"):
+  test("Unicode-whitespace, ASCII/C1-control, space-separator, and BOM padded keys and URLs are still refused"):
     val paddedKeys = Vector(
       "\u2003secret\u3000"               -> "hunter2",
       "\u0000secret"                     -> "hunter2",
+      "\u007fsecret\u007f"               -> "hunter2",
+      "\u0085secret\u0085"               -> "hunter2",
+      "\u00a0secret\u202f"               -> "hunter2",
+      "\ufeffsecret\ufeff"               -> "hunter2",
       "\u3000AUTHORIZATION_HEADER\u2003" -> "token abc123",
       "\u0000authorization_header"       -> "token abc123",
+      "\ufeff\u00a0authorization_header" -> "token abc123",
       "\u2003url\u3000"                  -> UserInfoUrl,
       "\u0000URL"                        -> UserInfoUrl,
+      "\u007fURL"                        -> UserInfoUrl,
+      "\u0085url"                        -> UserInfoUrl,
+      "\u00a0url\u202f"                  -> UserInfoUrl,
+      "\ufeffurl"                        -> UserInfoUrl,
     )
     paddedKeys.foreach: (key, value) =>
       val fromMap  = HookConfig.from(Map(key -> value))
@@ -164,6 +173,13 @@ final class HookSecrecySuite extends FunSuite:
       "\u2003ssh://git:token@hooks.example/hook",
       "\u0000https://bot:token@hooks.example/hook",
       "\u0000//bot:token@hooks.example/hook",
+      "\u007fhttps://bot:token@hooks.example/hook",
+      "\u0085https://bot:token@hooks.example/hook",
+      "\u00a0https://bot:token@hooks.example/hook",
+      "\u202f//bot:token@hooks.example/hook",
+      "\ufeffhttps://bot:token@hooks.example/hook",
+      "https://bot:p?token@hooks.example/hook",
+      "https://bot:p#token@hooks.example/hook",
     ).foreach: paddedUrl =>
       val ofConfig   = HookConfig.of(paddedUrl, HookContentType.Json)
       val fromConfig = HookConfig.from(Map("url" -> paddedUrl))

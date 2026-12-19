@@ -45,11 +45,12 @@ object Auth:
   /** Builds HTTP basic credentials, validating the username.
     *
     * Trims surrounding whitespace from the username, because it is routinely read from an environment variable or a
-    * file that carries a trailing newline. Rejects an empty or blank username, one containing `:` — the delimiter of
-    * the `user:password` pair inside the header, see [[Auth.Basic]] — and one containing a control character, which
-    * cannot be put in a header without splitting the request. A non-whitespace control is rejected on the raw username,
-    * before trimming, so a leading one is not deleted and the account that remains accepted. The password has already
-    * been validated by [[Password.from]] and is taken as it is.
+    * file that carries a trailing newline. Rejects an empty or blank username (including Unicode-only whitespace such
+    * as `U+2003` or `U+3000`), one containing `:` — the delimiter of the `user:password` pair inside the header, see
+    * [[Auth.Basic]] — and one containing a control character, which cannot be put in a header without splitting the
+    * request. Non-ASCII UTF-8 usernames (for example `"jörg"`) remain accepted per RFC 7617. A non-whitespace control
+    * is rejected on the raw username, before trimming, so a leading one is not deleted and the account that remains
+    * accepted. The password has already been validated by [[Password.from]] and is taken as it is.
     *
     * The returned [[ValidationError]] describes the failure on the `"username"` field and never echoes the rejected
     * input.
@@ -60,4 +61,8 @@ object Auth:
   def basic(username: String, password: Password): Either[ValidationError, Auth] =
     TrimmedText.nonBlank(UsernameField, username).flatMap: trimmed =>
       if trimmed.contains(':') then Left(ValidationError(UsernameField, "must not contain a colon"))
-      else TrimmedText.rejectControl(UsernameField, trimmed).map(Basic(_, password))
+      else
+        TrimmedText
+          .rejectControl(UsernameField, trimmed)
+          .flatMap(TrimmedText.rejectUnicodeBlank(UsernameField, _))
+          .map(Basic(_, password))

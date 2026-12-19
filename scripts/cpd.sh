@@ -149,33 +149,57 @@ done
 
 joined=$(IFS=,; echo "${present[*]}")
 
-echo "  PMD $PMD_V CPD — min-tokens=$MIN_TOKENS over ${#present[@]} production source dirs"
-
-set +e
-output=$("$PMD_DIR/bin/pmd" cpd \
-  --language scala \
-  --minimum-tokens "$MIN_TOKENS" \
-  --format "$FORMAT" \
-  --dir "$joined" 2>&1)
-status=$?
-set -e
+if [[ "$FORMAT" == "text" ]]; then
+  echo "  PMD $PMD_V CPD — min-tokens=$MIN_TOKENS over ${#present[@]} production source dirs"
+  set +e
+  output=$("$PMD_DIR/bin/pmd" cpd \
+    --language scala \
+    --minimum-tokens "$MIN_TOKENS" \
+    --format "$FORMAT" \
+    --dir "$joined" 2>&1)
+  status=$?
+  set -e
+else
+  echo "  PMD $PMD_V CPD — min-tokens=$MIN_TOKENS over ${#present[@]} production source dirs (format=$FORMAT)" >&2
+  set +e
+  output=$("$PMD_DIR/bin/pmd" cpd \
+    --language scala \
+    --minimum-tokens "$MIN_TOKENS" \
+    --format "$FORMAT" \
+    --dir "$joined")
+  status=$?
+  set -e
+fi
 
 # PMD exit codes: 0 clean, 4 duplications found, 5 recoverable errors, other = fatal.
 case "$status" in
   0)
-    echo "  no duplication of $MIN_TOKENS+ tokens"
+    if [[ "$FORMAT" == "text" ]]; then
+      echo "  no duplication of $MIN_TOKENS+ tokens"
+    else
+      [[ -z "$output" ]] || printf '%s\n' "$output"
+      echo "  no duplication of $MIN_TOKENS+ tokens (format=$FORMAT)" >&2
+    fi
     exit 0
     ;;
   4)
     printf '%s\n' "$output"
-    count=$(grep -c '^Found a ' <<<"$output" || true)
-    if $report_only; then
+    if [[ "$FORMAT" == "text" ]]; then
+      count=$(grep -c '^Found a ' <<<"$output" || true)
+      if $report_only; then
+        echo
+        echo "  $count duplication group(s) at $MIN_TOKENS+ tokens (report mode — not failing)"
+        exit 0
+      fi
       echo
-      echo "  $count duplication group(s) at $MIN_TOKENS+ tokens (report mode — not failing)"
+      echo "  cpd: $count duplication group(s) of $MIN_TOKENS+ tokens" >&2
+      exit 1
+    fi
+    if $report_only; then
+      echo "  duplication found at $MIN_TOKENS+ tokens (format=$FORMAT; report mode — not failing)" >&2
       exit 0
     fi
-    echo
-    echo "  cpd: $count duplication group(s) of $MIN_TOKENS+ tokens" >&2
+    echo "  cpd: duplication found at $MIN_TOKENS+ tokens (format=$FORMAT)" >&2
     exit 1
     ;;
   5)

@@ -100,6 +100,16 @@ final class WireDtoTotalityProps extends PropertyBase:
     "team_id",
     "started",
     "stopped",
+    "sha1",
+    "client_secret",
+    "remote_address",
+    "submodule_git_url",
+    "clone_url",
+    "ssh_url",
+    "original_url",
+    "wiki_ssh_url",
+    "wiki_clone_url",
+    "config",
   )
 
   private val hostileObject: Gen[String] =
@@ -274,6 +284,7 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkModel[OAuth2ApplicationDto](raw, "OAuth2ApplicationDto") &&
       checkWith[UserSettingsDto](raw, "UserSettingsDto")(_.toDomain) &&
       checkModel[AccessTokenDto](raw, "AccessTokenDto") &&
+      checkWith[AccessTokenDto](raw, "AccessTokenDto.toCreated")(_.toCreated) &&
       checkModel[BlockedUserDto](raw, "BlockedUserDto") &&
       checkModel[GpgKeyEmailDto](raw, "GpgKeyEmailDto") &&
       checkModel[GpgKeyDto](raw, "GpgKeyDto") &&

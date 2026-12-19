@@ -4,7 +4,7 @@ something CI or a reviewer will check anyway, so ticking it honestly is the
 fastest route through review. CONTRIBUTING.md explains each one.
 
 Leave a box unticked rather than ticking it hopefully. "I could not run
-verify.sh because I have no JDK 21" is a useful sentence; a tick that turns
+verify.sh because I have no JDK 25" is a useful sentence; a tick that turns
 out to be false costs a review round-trip.
 -->
 
@@ -66,12 +66,13 @@ instance. If you exercised modules/it, say which suite and against what.
       default arguments or universal equality. Scalafix enforces all of these;
       if you had to work around a rule, say why in the description.
 - [ ] Architecture boundaries hold — `domain` depends on nothing but the
-      standard library, `core` knows nothing of sttp, upickle or `Future`,
-      `codec` knows nothing of the transport, and no production code uses
-      `Await` or bare exceptions. `verify.sh` greps for these.
+      standard library, `core` knows nothing of sttp, jsoniter-scala or
+      `Future`, `codec` knows nothing of the transport or jsoniter-scala
+      macros, `transport` knows nothing of jsoniter-scala, and no production
+      code uses `Await` or bare exceptions. `verify.sh` greps for these.
 - [ ] Recoverable failures are `Either[CodebergError, A]` on the typed rail and
       a failed `Future` carrying `CodebergException` on the other. No new error
-      case was invented outside the five the ADT declares.
+      case was invented outside the six the ADT declares.
 - [ ] Nothing new can carry a credential into a message, a `toString`, an error
       or a log line.
 

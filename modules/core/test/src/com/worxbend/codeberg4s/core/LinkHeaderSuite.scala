@@ -171,3 +171,14 @@ final class LinkHeaderSuite extends FunSuite:
     assertEquals(LinkHeader.queryParameter("https://x/api?a=1&", "page"), None)
     assertEquals(LinkHeader.queryParameter("https://x/api?a=1&#frag", "page"), None)
     assertEquals(LinkHeader.queryParameter("https://x/api?&page=2", "page"), Some("2"))
+
+  test("ASCII-only parameter matching rejects Unicode case-folding lookalikes"):
+    assertEquals(LinkHeader.queryParameter("https://x/api?\u212aey=1", "key"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?l\u0131mit=5", "limit"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?l\u0130mit=5", "limit"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?\u017fize=9", "size"), None)
+    assertEquals(LinkHeader.queryParameter("https://x/api?KEY=1&LIMIT=5", "key"), Some("1"))
+    assertEquals(LinkHeader.queryParameter("https://x/api?KEY=1&LIMIT=5", "limit"), Some("5"))
+    assert(!HeaderParameters.keyEqualsIgnoreCase("\u212aey=1", 0, 3, "key"))
+    assert(!HeaderParameters.keyEqualsIgnoreCase("l\u0131mit=5", 0, 5, "limit"))
+    assert(HeaderParameters.keyEqualsIgnoreCase("  KeY  =1", 0, 7, "key"))

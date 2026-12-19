@@ -345,22 +345,40 @@ final class SecretProps extends PropertyBase:
       ),
     )
     val hookUrls         = Vector(
-      "https-userinfo"    -> s"https://bot:$secret@hooks.example/deliver",
-      "relative-userinfo" -> s"//bot:$secret@hooks.example/deliver",
-      "padded-https"      -> s"\u2003https://bot:$secret@hooks.example/deliver",
-      "ssh-userinfo"      -> s"ssh://git:$secret@hooks.example/deliver",
+      "https-userinfo"       -> s"https://bot:$secret@hooks.example/deliver",
+      "https-query-password" -> s"https://bot:p?$secret@hooks.example/deliver",
+      "https-hash-password"  -> s"https://bot:p#$secret@hooks.example/deliver",
+      "https-token-query"    -> s"https://p?$secret@hooks.example/deliver",
+      "relative-userinfo"    -> s"//bot:$secret@hooks.example/deliver",
+      "relative-hash-pass"   -> s"//bot:p#$secret@hooks.example/deliver",
+      "padded-https"         -> s"\u2003https://bot:$secret@hooks.example/deliver",
+      "del-padded-https"     -> s"\u007fhttps://bot:$secret@hooks.example/deliver",
+      "c1-padded-https"      -> s"\u0085https://bot:$secret@hooks.example/deliver",
+      "nbsp-padded-https"    -> s"\u00a0https://bot:$secret@hooks.example/deliver",
+      "nnbsp-padded-rel"     -> s"\u202f//bot:$secret@hooks.example/deliver",
+      "bom-padded-https"     -> s"\ufeffhttps://bot:$secret@hooks.example/deliver",
+      "ssh-userinfo"         -> s"ssh://git:$secret@hooks.example/deliver",
     )
     val remoteUrls       = Vector(
-      "https-userinfo"     -> s"https://bot:$secret@codeberg.org/owner/repo.git",
-      "relative-userinfo"  -> s"//bot:$secret@codeberg.org/owner/repo.git",
-      "git-https-token"    -> s"git+https://$secret@codeberg.org/owner/repo.git",
-      "padded-https"       -> s"\u2003https://bot:$secret@codeberg.org/owner/repo.git",
-      "ssh-password"       -> s"ssh://git:$secret@codeberg.org/owner/repo.git",
-      "ssh-query-password" -> s"ssh://git:p?$secret@codeberg.org/owner/repo.git",
-      "ssh-hash-password"  -> s"git+ssh://git:p#$secret@codeberg.org/owner/repo.git",
-      "scp-password"       -> s"git:$secret@codeberg.org:owner/repo.git",
-      "scp-hash-password"  -> s"git:p#$secret@codeberg.org:owner/repo.git",
-      "scp-email-password" -> s"alice@corp:$secret@codeberg.org:owner/repo.git",
+      "https-userinfo"       -> s"https://bot:$secret@codeberg.org/owner/repo.git",
+      "https-query-password" -> s"https://bot:p?$secret@codeberg.org/owner/repo.git",
+      "https-hash-password"  -> s"https://bot:p#$secret@codeberg.org/owner/repo.git",
+      "https-pathless-query" -> s"https://bot:p?$secret@codeberg.org",
+      "https-token-hash"     -> s"https://p#$secret@codeberg.org/owner/repo.git",
+      "relative-userinfo"    -> s"//bot:$secret@codeberg.org/owner/repo.git",
+      "git-https-token"      -> s"git+https://$secret@codeberg.org/owner/repo.git",
+      "padded-https"         -> s"\u2003https://bot:$secret@codeberg.org/owner/repo.git",
+      "del-padded-https"     -> s"\u007fhttps://bot:$secret@codeberg.org/owner/repo.git",
+      "c1-padded-ssh"        -> s"\u0085ssh://git:$secret@codeberg.org/owner/repo.git",
+      "nbsp-padded-https"    -> s"\u00a0https://bot:$secret@codeberg.org/owner/repo.git",
+      "nnbsp-padded-rel"     -> s"\u202f//bot:$secret@codeberg.org/owner/repo.git",
+      "bom-padded-https"     -> s"\ufeffhttps://bot:$secret@codeberg.org/owner/repo.git",
+      "ssh-password"         -> s"ssh://git:$secret@codeberg.org/owner/repo.git",
+      "ssh-query-password"   -> s"ssh://git:p?$secret@codeberg.org/owner/repo.git",
+      "ssh-hash-password"    -> s"git+ssh://git:p#$secret@codeberg.org/owner/repo.git",
+      "scp-password"         -> s"git:$secret@codeberg.org:owner/repo.git",
+      "scp-hash-password"    -> s"git:p#$secret@codeberg.org:owner/repo.git",
+      "scp-email-password"   -> s"alice@corp:$secret@codeberg.org:owner/repo.git",
     )
     val hookRenderings   = hookUrls.flatMap: (kind, url) =>
       val cfg = HookConfig.from(Map("url" -> url, "secret" -> secret, "authorization_header" -> secret))
@@ -545,11 +563,16 @@ final class SecretProps extends PropertyBase:
     }
 
   property("a basic username is accepted exactly when every username rule holds".tag(Property)):
-    val password = passwordOf("basic-username-property-secret")
-    forAll(PropertyBase.hostileText) { raw =>
+    val password          = passwordOf("basic-username-property-secret")
+    val usernameCandidate = Gen.frequency(
+      2 -> PropertyBase.hostileText,
+      2 -> headerHostileText,
+      1 -> Gen.oneOf("jörg", "  jörg\n", "user:pass", "\u2003", "\u3000", " \u2003\n"),
+    )
+    forAll(usernameCandidate) { raw =>
       val trimmed  = raw.trim
       val accepted = !TrimmedText.hasHardControl(raw) &&
-        trimmed.nonEmpty &&
+        !trimmed.isBlank &&
         !trimmed.contains(':') &&
         !trimmed.exists(_.isControl)
       val result   = Auth.basic(raw, password)
@@ -613,6 +636,7 @@ final class SecretProps extends PropertyBase:
     }
 
   property("trimmed credential tokens reject Unicode-only whitespace without echoing input".tag(Property)):
+    val password     = passwordOf("unicode-blank-password")
     val unicodeBlank =
       for
         before <- PropertyBase.padding
@@ -620,6 +644,7 @@ final class SecretProps extends PropertyBase:
         after  <- PropertyBase.padding
       yield s"$before$mid$after"
     Prop.forAllNoShrink(unicodeBlank) { raw =>
+      (Auth.basic(raw, password) ?= Left(ValidationError("username", "must not be blank"))) &&
       (RunnerRegistrationToken.from(raw) ?= Left(ValidationError("runnerRegistrationToken", "must not be blank"))) &&
       (ClientSecret.from(raw) ?= Left(ValidationError("clientSecret", "must not be blank"))) &&
       (TeamInviteToken.from(raw) ?= Left(ValidationError("teamInviteToken", "must not be blank")))

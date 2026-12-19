@@ -1,9 +1,11 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.SecretHash
 import com.worxbend.codeberg4s.syntax.discard
 
 import scala.annotation.tailrec
 import scala.collection.immutable.VectorBuilder
+import scala.util.hashing.MurmurHash3
 
 /** Builds the JSON scalars and arrays a request body is made of.
   *
@@ -111,6 +113,36 @@ private[codeberg4s] object WireValues:
     value match
       case Some(present) => builder.addOne(key -> encode(present)).discard
       case None          => ()
+
+  private val SomeProductPrefixHash: Int = "Some".hashCode
+
+  /** Hashes a case class `product`, routing the optional secret field at `secretFieldIndex` through
+    * [[com.worxbend.codeberg4s.SecretHash.of]] instead of raw `String.hashCode`, without boxing `Some(Int)`.
+    */
+  def hashProductWithSecret(product: Product, secretFieldIndex: Int, secret: Option[String]): Int =
+    val arity = product.productArity
+    val seed  = MurmurHash3.mix(MurmurHash3.productSeed, product.productPrefix.hashCode)
+
+    @tailrec
+    def loop(index: Int, acc: Int): Int =
+      if index >= arity then MurmurHash3.finalizeHash(acc, arity)
+      else
+        val elementHash =
+          if index < secretFieldIndex || index > secretFieldIndex then product.productElement(index).##
+          else
+            secret match
+              case Some(material) =>
+                MurmurHash3.finalizeHash(
+                  MurmurHash3.mix(
+                    MurmurHash3.mix(MurmurHash3.productSeed, SomeProductPrefixHash),
+                    SecretHash.of(material),
+                  ),
+                  1,
+                )
+              case None           => None.##
+        loop(index + 1, MurmurHash3.mix(acc, elementHash))
+
+    loop(0, seed)
 
   private def str(value: String): JsonValue =
     if value.isEmpty then JsonValue.EmptyStr else JsonValue.Str(value)
