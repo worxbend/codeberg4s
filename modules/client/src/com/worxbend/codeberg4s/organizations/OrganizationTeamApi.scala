@@ -243,7 +243,8 @@ final class OrganizationTeamApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * '''Answers `204`''', and says nothing about whether the account was already a member.
     *
     * '''Failures.''' The group contract above. Forgejo answers `404` for an account that is not a member of the
-    * '''organisation''' — a team may only contain people the organisation already holds.
+    * '''organisation''' — a team may only contain people the organisation already holds — and `409` when membership
+    * conflicts with the team's current state (e.g. a pending invitation or restriction).
     *
     * @param id
     *   the team's instance-wide identifier

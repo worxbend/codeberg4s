@@ -156,6 +156,7 @@ object OperationIdSuite:
     ),
     "com.worxbend.codeberg4s.organizations.OrganizationQuotaApi"  -> Set("orgs.quota"),
     "com.worxbend.codeberg4s.organizations.OrganizationTeamApi"   -> Set("orgs.teams"),
+    "com.worxbend.codeberg4s.organizations.TeamInvitationApi" -> Set("orgs.teams.invitations", "users.teamInvitations"),
     "com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi"     -> Set("orgs.actions"),
     "com.worxbend.codeberg4s.repositories.RepositoryApi"                      -> Set("repos"),
     "com.worxbend.codeberg4s.repositories.access.RepositoryAccessApi"         -> Set("repos"),

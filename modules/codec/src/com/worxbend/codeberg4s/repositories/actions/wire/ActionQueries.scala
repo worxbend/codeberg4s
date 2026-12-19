@@ -6,6 +6,7 @@ import com.worxbend.codeberg4s.repositories.actions.{
   ActionTaskQuery,
   ArtifactQuery,
   JobAttempt,
+  JobLogQuery,
   RunnerLabel,
   RunnerVisibility
 }
@@ -74,6 +75,16 @@ private[codeberg4s] object ActionQueries:
     * [[com.worxbend.codeberg4s.repositories.actions.JobAttempt]] for why that is not spelled `attempt=0`.
     */
   def jobLogs(attempt: Option[JobAttempt]): List[(String, String)] =
-    attempt match
-      case Some(value) => List("attempt" -> value.value.toString)
-      case None        => Nil
+    jobLogsQuery(JobLogQuery.forAttempt(attempt))
+
+  /** The `attempt`, `step`, `q`, `qi` and `format` parameters of
+    * `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`.
+    */
+  def jobLogsQuery(query: JobLogQuery): List[(String, String)] =
+    val builder        = List.newBuilder[(String, String)]
+    query.attempt.foreach(value        => builder.addOne("attempt" -> value.value.toString).discard)
+    query.step.foreach(value           => builder.addOne("step" -> value.value.toString).discard)
+    query.query.foreach(text           => builder.addOne("q" -> text).discard)
+    query.caseInsensitive.foreach(flag => builder.addOne("qi" -> flag.toString).discard)
+    query.format.foreach(fmt           => builder.addOne("format" -> fmt.wireValue).discard)
+    builder.result()

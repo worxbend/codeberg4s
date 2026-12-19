@@ -16,6 +16,7 @@ import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.RepositorySearchSort
 import com.worxbend.codeberg4s.repositories.SortDirection
 import com.worxbend.codeberg4s.repositories.actions.ActionStatus
+import com.worxbend.codeberg4s.repositories.actions.JobLogFormat
 import com.worxbend.codeberg4s.repositories.actions.RunnerStatus
 import com.worxbend.codeberg4s.repositories.admin.ActivityOperation
 import com.worxbend.codeberg4s.repositories.admin.FileBytes
@@ -186,6 +187,11 @@ object WireEnumSpecSuite:
     Row("RepositorySearchSort", RepositorySearchSort.values.map(_.wireValue).toSet, query("/repos/search", "sort")),
     Row("SortDirection", SortDirection.values.map(_.wireValue).toSet, query("/repos/search", "order")),
     Row("ActionStatus", ActionStatus.values.map(_.wireValue).toSet, query("/repos/{owner}/{repo}/actions/runs", "status")),
+    Row(
+      "JobLogFormat",
+      JobLogFormat.values.map(_.wireValue).toSet,
+      query("/repos/{owner}/{repo}/actions/jobs/{job_id}/logs", "format"),
+    ),
     Row(
       "CommitStatusSort",
       CommitStatusSort.values.map(_.wireValue).toSet,

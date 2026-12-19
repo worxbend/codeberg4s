@@ -63,6 +63,13 @@ private[codeberg4s] object GitDataQueries:
     appendNoteInclude(builder, include)
     builder.result()
 
+  /** The `verification` and `files` parameters of `GET /repos/{owner}/{repo}/compare/{basehead}`.
+    *
+    * Identical parameter set to [[noteInclude]]: `stat` is not declared on compare and is omitted.
+    */
+  def compareInclude(include: CommitInclude): List[(String, String)] =
+    noteInclude(include)
+
   private def appendNoteInclude(
       builder: Builder[(String, String), List[(String, String)]],
       include: CommitInclude,

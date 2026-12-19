@@ -6,6 +6,7 @@ import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.repositories.actions.wire.{
   ActionArtifactDto,
   ActionRunDto,
+  ActionRunJobDetailsDto,
   ActionTaskDto,
   DispatchedWorkflowRunDto,
   WorkflowRunsEnvelopeDto
@@ -70,6 +71,12 @@ private[actions] object RepositoryActionDecoders:
     */
   val dispatchedRun: Decode[Option[DispatchedWorkflowRun]] =
     WireDecode.optional(WireDecode.single(Json.decoder[DispatchedWorkflowRunDto])(_.toDomain))
+
+  /** One single-job object with `html_url` and `steps`, as `GET /repos/{owner}/{repo}/actions/jobs/{job_id}` returns
+    * it.
+    */
+  val jobDetails: Decode[ActionRunJobDetails] =
+    WireDecode.model(Json.decoder[ActionRunJobDetailsDto])
 
   /** A job's log, exactly as the instance sent it.
     *

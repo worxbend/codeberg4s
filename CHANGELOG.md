@@ -10,6 +10,37 @@ The format is based on [Keep a Changelog][kac], and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Re-pinned `spec/swagger.v1.json` to Forgejo `17.0.0-178-4e13368+gitea-1.22.0`
+  and implemented all 13 new in-scope operations (445 of 445 in-scope, 444
+  distinct) while preserving `0.1.1` MiMa binary compatibility:
+  - `IssueApi.lock` (`issues.lock`) and `IssueApi.unlock` (`issues.unlock`),
+    plus `LockIssue` and the `Option[Instant]` `IssueApi.setDeadline` overload
+    supporting deadline clearing (`{"due_date": null}`).
+  - `RepositoryActionApi.job` (`repos.actions.jobs.get`, returning
+    `ActionRunJobDetails` with `htmlUrl` and `ActionRunJobStep` list),
+    `RepositoryActionApi.rerunJob` (`repos.actions.jobs.rerun`),
+    `RepositoryActionApi.rerunRun` (`repos.actions.runs.rerun`), and the
+    `JobLogQuery` (`attempt`/`step`/`q`/`qi`/`format`) overload of
+    `RepositoryActionApi.jobLogs` (with `JobStepNumber` and `JobLogFormat`).
+  - `RepositoryGitApi.compare` `CommitInclude` overload (`verification` and
+    `files` query parameters).
+  - `UserActionApi.secrets` (`users.account.actions.secrets.list`).
+  - `OrganizationApi.invitations` (`TeamInvitationApi`) with all 7 team and
+    current-user invitation operations (`orgs.teams.invitations.{list,get,remove}`
+    and `users.teamInvitations.{list,get,accept,decline}`), `TeamInvite`,
+    `TeamInviteId`, redacting `TeamInviteToken`, and `AcceptTeamInvite`.
+  - `MigrationService.BitbucketDc` (`"bitbucketdc"`).
+
+### Changed
+
+- Upgraded build toolchain and dependencies: Mill `1.4.1`, Scala `3.9.0` LTS,
+  `scalafix-interfaces` `0.14.10`, `sttp` `4.1.6`, `sttp-model` `1.9.2`,
+  `jsoniter-scala-core` `2.45.0`, `munit` `1.3.7`, `munit-scalacheck` `1.3.1`,
+  `scalacheck` `1.20.0`, `scala-xml` `2.5.0`, `mdoc` `2.10.0`, PMD `7.30.0`,
+  `scala-cli` `1.20.0`, `coursier` `2.1.27`, and SHA-pinned GitHub Actions.
+
 ### Fixed
 
 - Repository-scope Actions secret and variable deletes are no longer retried

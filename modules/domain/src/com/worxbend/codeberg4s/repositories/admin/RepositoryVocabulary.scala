@@ -80,7 +80,7 @@ object TrustModel:
   * because a bare Git remote has nothing else to offer; every other case unlocks the issue, label, milestone, release
   * and pull-request flags on [[MigrateRepository]] by telling Forgejo which API to talk to.
   *
-  * `spec/swagger.v1.json` declares the ten cases below as an `enum`.
+  * `spec/swagger.v1.json` declares the eleven cases below as an `enum`.
   */
 enum MigrationService:
 
@@ -114,6 +114,9 @@ enum MigrationService:
   /** Pagure. */
   case Pagure
 
+  /** Bitbucket Data Center / Server. */
+  case BitbucketDc
+
 object MigrationService:
 
   private val parseWire: String => Option[MigrationService] =
@@ -128,13 +131,14 @@ object MigrationService:
     /** The spelling Forgejo expects in `service`. */
     def wireValue: String =
       service match
-        case Git       => "git"
-        case GitHub    => "github"
-        case Gitea     => "gitea"
-        case GitLab    => "gitlab"
-        case Gogs      => "gogs"
-        case OneDev    => "onedev"
-        case GitBucket => "gitbucket"
-        case Codebase  => "codebase"
-        case Forgejo   => "forgejo"
-        case Pagure    => "pagure"
+        case Git         => "git"
+        case GitHub      => "github"
+        case Gitea       => "gitea"
+        case GitLab      => "gitlab"
+        case Gogs        => "gogs"
+        case OneDev      => "onedev"
+        case GitBucket   => "gitbucket"
+        case Codebase    => "codebase"
+        case Forgejo     => "forgejo"
+        case Pagure      => "pagure"
+        case BitbucketDc => "bitbucketdc"

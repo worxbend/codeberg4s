@@ -37,6 +37,7 @@ import java.time.LocalDate
   *     [[teams]] is already the listing method on this class; there is no second concept behind the name.
   *   - [[quota]] — storage limits and what is using them.
   *   - [[actions]] — the organisation's Actions runners, secrets and variables.
+  *   - [[invitations]] — pending team invitations and the authenticated user's own team invitations.
   *
   * ==Most of this group needs a token, whatever the specification says==
   *
@@ -126,6 +127,9 @@ final class OrganizationApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
 
   /** Forgejo Actions scoped to the organisation: runners, secrets and variables. */
   val actions: OrganizationActionApi = OrganizationActionApi(pipeline)
+
+  /** Pending team invitations and the authenticated user's own team invitations — `client.organizations.invitations`. */
+  val invitations: TeamInvitationApi = TeamInvitationApi(pipeline)
 
   // --- the organisation itself ----------------------------------------------
 

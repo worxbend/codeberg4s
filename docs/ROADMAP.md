@@ -88,7 +88,8 @@ the first wave that needs them; later waves consume rather than redefine
       since 2026-09-29, when the seven operations the spec marks
       `deprecated: true` were dropped (`docs/API_INVENTORY.md` §4).
 
-That is **432 of 432 in-scope operations, 100 %** (`docs/API_INVENTORY.md` §0).
+That is **445 of 445 in-scope operations, 100 %** (`docs/API_INVENTORY.md` §0,
+including the 13 in-scope operations added in the Forgejo 17.0.0 spec sync).
 Gate G3-final is met. The 74 operations not implemented are the 67 `PLAN.md`
 §0 puts out of scope for v1 — `admin`, `activitypub` and `package` — and the 7
 the spec marks deprecated, which the library targets past rather than carries.

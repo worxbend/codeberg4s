@@ -9,6 +9,7 @@ import com.worxbend.codeberg4s.repositories.actions.{
   ActionRunJob,
   ActionRunner,
   ActionScopeRequests,
+  ActionSecret,
   ActionVariable,
   CreateVariable,
   RegisterRunner,
@@ -43,10 +44,8 @@ import scala.concurrent.Future
   * and is inherited by every repository it owns, which is why deleting one is a much larger act than deleting a
   * repository's own.
   *
-  * '''There is no secret listing.''' `spec/swagger.v1.json` declares `PUT` and `DELETE` on
-  * `/user/actions/secrets/{secretname}` and no `GET` of any kind — unlike the repository and organisation surfaces,
-  * which do list their secrets' names. A caller cannot enumerate an account's secrets through this API, and this class
-  * does not pretend otherwise by offering a method that would always fail.
+  * Secret names and timestamps are listed by [[secrets]] (`GET /user/actions/secrets`); secret values are write-only
+  * and never returned.
   *
   * ==Evidence==
   *
@@ -86,8 +85,10 @@ import scala.concurrent.Future
   *
   * ==Secrets==
   *
-  * A secret's value goes in and never comes out — and on this surface it cannot even be enumerated. [[setSecret]] takes
-  * a [[com.worxbend.codeberg4s.repositories.actions.SecretValue]], which masks itself in every rendering path.
+  * A secret's value goes in and never comes out. [[setSecret]] takes a
+  * [[com.worxbend.codeberg4s.repositories.actions.SecretValue]], which masks itself in every rendering path, and
+  * [[secrets]] returns only [[com.worxbend.codeberg4s.repositories.actions.ActionSecret]] metadata (name and creation
+  * timestamp).
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -172,6 +173,15 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
       ActionDecoders.jobs)
 
   // --- secrets --------------------------------------------------------------
+
+  /** Lists the account's Actions secrets (names and timestamps only, never values) — `GET /user/actions/secrets`.
+    *
+    * '''Paging.''' Ends where the response's `Link` header says it ends; a page past the end is `200` with `[]`.
+    *
+    * '''Failures.''' The group contract above.
+    */
+  def secrets(params: PageParams): Future[Page[ActionSecret]] =
+    pipeline.callPage(UserActionApi.secretsRequest(params), params)(using ActionDecoders.secrets)
 
   /** Creates or replaces one of the account's secrets — `PUT /user/actions/secrets/{secretname}`.
     *
@@ -299,6 +309,9 @@ object UserActionApi:
   /** The stable operation id of [[UserActionApi.searchRunnerJobs]]. */
   val SearchRunnerJobsOperation: String = "users.account.actions.runners.jobs.search"
 
+  /** The stable operation id of [[UserActionApi.secrets]]. */
+  val ListSecretsOperation: String = "users.account.actions.secrets.list"
+
   /** The stable operation id of [[UserActionApi.setSecret]]. */
   val SetSecretOperation: String = "users.account.actions.secrets.set"
 
@@ -351,6 +364,10 @@ object UserActionApi:
     def searchRunnerJobs(labels: Vector[RunnerLabel]): Future[Either[CodebergError, Vector[ActionRunJob]]] =
       exec.attempt(rail.searchRunnerJobs(labels))
 
+    /** [[UserActionApi.secrets]] with its failure as a value. */
+    def secrets(params: PageParams): Future[Either[CodebergError, Page[ActionSecret]]] =
+      exec.attempt(rail.secrets(params))
+
     /** [[UserActionApi.setSecret]] with its failure as a value. */
     def setSecret(secret: SecretName, value: SecretValue): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.setSecret(secret, value))
@@ -397,6 +414,9 @@ object UserActionApi:
 
   private def searchRunnerJobsRequest(labels: Vector[RunnerLabel]): CodebergRequest =
     ActionScopeRequests.runnerJobs(SearchRunnerJobsOperation, actionsPath, labels)
+
+  private def secretsRequest(params: PageParams): CodebergRequest =
+    ActionScopeRequests.secrets(ListSecretsOperation, actionsPath, params)
 
   private def setSecretRequest(secret: SecretName, value: SecretValue): CodebergRequest =
     ActionScopeRequests.setSecret(SetSecretOperation, actionsPath, secret, value)

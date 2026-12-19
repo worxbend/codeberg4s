@@ -83,9 +83,12 @@ unset unit_modules covered_modules production_src module
 # change that adds one group fails, and a change that removes ten is told to
 # bank the win by lowering this number.
 #
-# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-12 against
-# modules/{domain,core,codec,transport,client}/src with PMD 7.26.0 at 40
-# tokens — 118 groups, after Loop 4 (L4-08) extracted shared HookOptionDto
+# MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-19 against
+# modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
+# tokens — 116 groups, after the Forgejo 17 API sync dropped redundant
+# `CodebergRequest.{read,remove,write}` imports in `IssueApi` and kept
+# `TeamInvitationApi` using qualified `CodebergRequest.*` calls. Previously on
+# 2026-12-12 with PMD 7.26.0 it read 118 groups, after Loop 4 (L4-08) extracted shared HookOptionDto
 # field appending and Comment/TimelineComment, PayloadCommit/RepoCommit, and
 # Issue/PullRequest projection helpers and migrated remaining codec request
 # builders to VectorBuilder + WireValues. Previously on 2026-12-12 it read
@@ -155,7 +158,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=118
+readonly CPD_BASELINE_GROUPS=116
 
 with_slow=false
 nightly=false

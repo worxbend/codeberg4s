@@ -354,7 +354,18 @@ final class RepositoryGitApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     *   the `base...head` to compare
     */
   def compare(owner: Owner, name: RepoName, range: CompareRange): Future[CommitComparison] =
-    pipeline.call(RepositoryGitApi.compareRequest(owner, name, range), RetryEligibility.IdempotentOnly)(using
+    compare(owner, name, range, CommitInclude.Default)
+
+  /** Compares two branches, tags or commits with optional `verification` and `files` query parameters —
+    * `GET /repos/{owner}/{repo}/compare/{basehead}`.
+    *
+    * `include.stat` is not declared on this endpoint and is omitted; only `verification` and `files` are sent when
+    * explicitly specified.
+    *
+    * '''Failures.''' Same as the three-argument [[compare]].
+    */
+  def compare(owner: Owner, name: RepoName, range: CompareRange, include: CommitInclude): Future[CommitComparison] =
+    pipeline.call(RepositoryGitApi.compareRequest(owner, name, range, include), RetryEligibility.IdempotentOnly)(using
       GitDataDecoders.comparison)
 
   /** Applies a patch to the repository — `POST /repos/{owner}/{repo}/diffpatch`.
@@ -517,6 +528,15 @@ object RepositoryGitApi:
     def compare(owner: Owner, name: RepoName, range: CompareRange): Future[Either[CodebergError, CommitComparison]] =
       exec.attempt(rail.compare(owner, name, range))
 
+    /** [[RepositoryGitApi.compare]] (with [[CommitInclude]]) with its failure as a value. */
+    def compare(
+        owner: Owner,
+        name: RepoName,
+        range: CompareRange,
+        include: CommitInclude,
+    ): Future[Either[CodebergError, CommitComparison]] =
+      exec.attempt(rail.compare(owner, name, range, include))
+
     /** [[RepositoryGitApi.applyDiffPatch]] with its failure as a value. */
     def applyDiffPatch(
         owner: Owner,
@@ -574,8 +594,17 @@ object RepositoryGitApi:
   private def annotatedTagRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
     read(GetAnnotatedTagOperation, gitPath(owner, name, "tags") :+ sha.value, Nil)
 
-  private def compareRequest(owner: Owner, name: RepoName, range: CompareRange): CodebergRequest =
-    read(CompareOperation, RepositoryRequests.repositoryPath(owner, name) :+ "compare" :++ range.segments, Nil)
+  private def compareRequest(
+      owner: Owner,
+      name: RepoName,
+      range: CompareRange,
+      include: CommitInclude,
+  ): CodebergRequest =
+    read(
+      CompareOperation,
+      RepositoryRequests.repositoryPath(owner, name) :+ "compare" :++ range.segments,
+      GitDataQueries.compareInclude(include),
+    )
 
   private def diffPatchRequest(owner: Owner, name: RepoName, command: ApplyDiffPatch): CodebergRequest =
     write(

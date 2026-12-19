@@ -14,9 +14,10 @@ package com.worxbend.codeberg4s.repositories.gitdata
   *
   * ==Where each member applies==
   *
-  * `GET /git/commits/{sha}` declares all three. `GET /git/notes/{sha}` declares only `verification` and `files` — it
-  * has no `stat` parameter — so a request built for the notes endpoint drops [[stat]] rather than sending a parameter
-  * the route does not know.
+  * `GET /git/commits/{sha}` declares all three. `GET /git/notes/{sha}` and
+  * `GET /repos/{owner}/{repo}/compare/{basehead}` declare only `verification` and `files` — neither has a `stat`
+  * parameter — so a request built for those endpoints drops [[stat]] rather than sending a parameter the route does not
+  * know.
   *
   * @param stat
   *   whether to include the commit's line counts

@@ -217,6 +217,18 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
   def cancelRun(owner: Owner, name: RepoName, id: RunId): Future[Unit] =
     pipeline.callUnit(RepositoryActionApi.cancelRunRequest(owner, name, id), RetryEligibility.Never)
 
+  /** Reruns a completed workflow run — `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun`.
+    *
+    * '''Never retried''', because it is a `POST` with no idempotency key and Forgejo rejects rerunning an in-progress
+    * run with `400`.
+    *
+    * '''Answers `204`.''' The run must already have finished (`success`, `failure`, `cancelled`, or `skipped`).
+    *
+    * '''Failures.''' The group contract above, including `400` if the run has not completed.
+    */
+  def rerunRun(owner: Owner, name: RepoName, id: RunId): Future[Unit] =
+    pipeline.callUnit(RepositoryActionApi.rerunRunRequest(owner, name, id), RetryEligibility.Never)
+
   /** Lists the artifacts one run produced — `GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts`.
     *
     * The same model and the same filter as [[artifacts]], scoped to one run. A bare array here, not the envelope
@@ -260,6 +272,30 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   // --- jobs -----------------------------------------------------------------
 
+  /** Reads one workflow job, including its `html_url` and ordered `steps` —
+    * `GET /repos/{owner}/{repo}/actions/jobs/{job_id}`.
+    *
+    * Each [[ActionRunJobStep.number]] is the index accepted by the `?step=` filter of [[jobLogs]]. A job that has never
+    * been picked up by a runner returns an empty `steps` vector.
+    *
+    * '''Failures.''' The group contract above.
+    */
+  def job(owner: Owner, name: RepoName, id: JobId): Future[ActionRunJobDetails] =
+    pipeline.call(RepositoryActionApi.jobRequest(owner, name, id), RetryEligibility.IdempotentOnly)(using
+      RepositoryActionDecoders.jobDetails)
+
+  /** Reruns a completed workflow job and its dependent jobs — `POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun`.
+    *
+    * '''Never retried''', because it is a `POST` with no idempotency key and Forgejo rejects rerunning an in-progress
+    * job with `400`.
+    *
+    * '''Answers `204`.'''
+    *
+    * '''Failures.''' The group contract above, including `400` if the job has not completed.
+    */
+  def rerunJob(owner: Owner, name: RepoName, id: JobId): Future[Unit] =
+    pipeline.callUnit(RepositoryActionApi.rerunJobRequest(owner, name, id), RetryEligibility.Never)
+
   /** Reads one job's log — `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`.
     *
     * '''Text, not JSON.''' The endpoint produces `text/plain`, so the body is handed back verbatim: no trimming, no
@@ -274,7 +310,8 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * '''One job, not the whole run.''' For a whole run's logs as one ZIP, use [[downloadRunLogs]]. This method reads
     * one job's log as text under [[com.worxbend.codeberg4s.CodebergConfig.maxResponseBodyBytes]], so a larger log fails
     * as an oversized response, while [[downloadRunLogs]] reads under
-    * [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]].
+    * [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]]. For step filtering, substring matching, or NDJSON
+    * output, use the [[JobLogQuery]] overload.
     *
     * '''Failures.''' The group contract above.
     *
@@ -283,7 +320,18 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   not spelled as a zero
     */
   def jobLogs(owner: Owner, name: RepoName, id: JobId, attempt: Option[JobAttempt]): Future[String] =
-    pipeline.call(RepositoryActionApi.jobLogsRequest(owner, name, id, attempt), RetryEligibility.IdempotentOnly)(using
+    jobLogs(owner, name, id, JobLogQuery.forAttempt(attempt))
+
+  /** Reads one job's log with optional `attempt`, `step`, `q`, `qi`, and `format` (`text` or `ndjson`) filters —
+    * `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`.
+    *
+    * When `format=ndjson`, the response body is newline-delimited JSON (`application/x-ndjson`) returned verbatim as a
+    * `String`.
+    *
+    * '''Failures.''' The group contract above.
+    */
+  def jobLogs(owner: Owner, name: RepoName, id: JobId, query: JobLogQuery): Future[String] =
+    pipeline.call(RepositoryActionApi.jobLogsRequest(owner, name, id, query), RetryEligibility.IdempotentOnly)(using
       RepositoryActionDecoders.jobLog)
 
   // --- runners --------------------------------------------------------------
@@ -364,6 +412,15 @@ object RepositoryActionApi:
   /** The stable operation id of [[RepositoryActionApi.cancelRun]]. */
   val CancelRunOperation: String = "repos.actions.runs.cancel"
 
+  /** The stable operation id of [[RepositoryActionApi.rerunRun]]. */
+  val RerunRunOperation: String = "repos.actions.runs.rerun"
+
+  /** The stable operation id of [[RepositoryActionApi.job]]. */
+  val GetJobOperation: String = "repos.actions.jobs.get"
+
+  /** The stable operation id of [[RepositoryActionApi.rerunJob]]. */
+  val RerunJobOperation: String = "repos.actions.jobs.rerun"
+
   /** The stable operation id of [[RepositoryActionApi.runArtifacts]]. */
   val ListRunArtifactsOperation: String = "repos.actions.runs.artifacts.list"
 
@@ -437,6 +494,10 @@ object RepositoryActionApi:
     def cancelRun(owner: Owner, name: RepoName, id: RunId): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.cancelRun(owner, name, id))
 
+    /** [[RepositoryActionApi.rerunRun]] with its failure as a value. */
+    def rerunRun(owner: Owner, name: RepoName, id: RunId): Future[Either[CodebergError, Unit]] =
+      exec.attempt(rail.rerunRun(owner, name, id))
+
     /** [[RepositoryActionApi.runArtifacts]] with its failure as a value. */
     def runArtifacts(
         owner: Owner,
@@ -451,6 +512,14 @@ object RepositoryActionApi:
     def runJobs(owner: Owner, name: RepoName, id: RunId): Future[Either[CodebergError, Vector[ActionRunJob]]] =
       exec.attempt(rail.runJobs(owner, name, id))
 
+    /** [[RepositoryActionApi.job]] with its failure as a value. */
+    def job(owner: Owner, name: RepoName, id: JobId): Future[Either[CodebergError, ActionRunJobDetails]] =
+      exec.attempt(rail.job(owner, name, id))
+
+    /** [[RepositoryActionApi.rerunJob]] with its failure as a value. */
+    def rerunJob(owner: Owner, name: RepoName, id: JobId): Future[Either[CodebergError, Unit]] =
+      exec.attempt(rail.rerunJob(owner, name, id))
+
     /** [[RepositoryActionApi.jobLogs]] with its failure as a value. */
     def jobLogs(
         owner: Owner,
@@ -459,6 +528,15 @@ object RepositoryActionApi:
         attempt: Option[JobAttempt],
     ): Future[Either[CodebergError, String]] =
       exec.attempt(rail.jobLogs(owner, name, id, attempt))
+
+    /** [[RepositoryActionApi.jobLogs]] (query overload) with its failure as a value. */
+    def jobLogs(
+        owner: Owner,
+        name: RepoName,
+        id: JobId,
+        query: JobLogQuery,
+    ): Future[Either[CodebergError, String]] =
+      exec.attempt(rail.jobLogs(owner, name, id, query))
 
     /** [[RepositoryActionApi.tasks]] with its failure as a value. */
     def tasks(
@@ -519,6 +597,15 @@ object RepositoryActionApi:
   private def cancelRunRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
     bodiless(CancelRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "cancel")
 
+  private def rerunRunRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
+    bodiless(RerunRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "rerun")
+
+  private def jobRequest(owner: Owner, name: RepoName, id: JobId): CodebergRequest =
+    read(GetJobOperation, jobPath(owner, name, id), Nil)
+
+  private def rerunJobRequest(owner: Owner, name: RepoName, id: JobId): CodebergRequest =
+    bodiless(RerunJobOperation, HttpMethod.Post, jobPath(owner, name, id) :+ "rerun")
+
   private def runArtifactsRequest(
       owner: Owner,
       name: RepoName,
@@ -539,12 +626,12 @@ object RepositoryActionApi:
       owner: Owner,
       name: RepoName,
       id: JobId,
-      attempt: Option[JobAttempt],
+      query: JobLogQuery,
   ): CodebergRequest =
     read(
       JobLogsOperation,
-      actionsPath(owner, name) ++ List("jobs", id.value.toString, "logs"),
-      ActionQueries.jobLogs(attempt),
+      jobPath(owner, name, id) :+ "logs",
+      ActionQueries.jobLogsQuery(query),
     )
 
   private def tasksRequest(
@@ -583,3 +670,6 @@ object RepositoryActionApi:
 
   private def runPath(owner: Owner, name: RepoName, id: RunId): List[String] =
     runsPath(owner, name) :+ id.value.toString
+
+  private def jobPath(owner: Owner, name: RepoName, id: JobId): List[String] =
+    actionsPath(owner, name) ++ List("jobs", id.value.toString)

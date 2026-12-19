@@ -1,13 +1,13 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.{
   CreateIssueCommentOptionDto,
   CreateIssueOptionDto,
   EditDeadlineOptionDto,
   EditIssueOptionDto,
+  IssueLockOptionDto,
   IssueQueries
 }
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -326,13 +326,10 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     * account, and time of day ignored". The instant is still sent whole, because truncating it here would decide the
     * caller's time zone for them.
     *
-    * '''There is no way to clear a deadline through this endpoint''', despite the spec's summary claiming a null
-    * deadline deletes it: `EditDeadlineOption.due_date` is `required`, so a null is a rejected request. Clearing is
-    * [[edit]] with [[EditIssue.withoutDueDate]], which sends the separate `unset_due_date` flag Forgejo needs.
+    * To clear a deadline through this endpoint on Forgejo 17+, use the `Option[Instant]` overload with `None` (sending
+    * `{"due_date": null}`), or [[edit]] with [[EditIssue.withoutDueDate]].
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one. The end state would be identical —
-    * the call sets an absolute date on a named issue — but the rule is the method, not the endpoint, and a caller who
-    * knows their call is safe to repeat can re-issue it.
+    * '''Never retried''', because it is a `POST` and this library never repeats one.
     *
     * '''Answers `201`''' with the deadline the instance now holds; see [[IssueDeadline]].
     *
@@ -341,8 +338,44 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     * can.
     */
   def setDeadline(owner: Owner, name: RepoName, number: IssueNumber, dueDate: Instant): Future[IssueDeadline] =
+    setDeadline(owner, name, number, Some(dueDate))
+
+  /** Sets or clears an issue's deadline — `POST /repos/{owner}/{repo}/issues/{index}/deadline`.
+    *
+    * Passing `Some(instant)` sets the deadline; passing `None` sends `{"due_date": null}` to remove it (supported since
+    * Forgejo 17 dropped `required: [due_date]` on `EditDeadlineOption`).
+    *
+    * '''Never retried''', because it is a `POST`.
+    *
+    * '''Failures.''' The group contract above.
+    */
+  def setDeadline(owner: Owner, name: RepoName, number: IssueNumber, dueDate: Option[Instant]): Future[IssueDeadline] =
     pipeline.call(IssueApi.setDeadlineRequest(owner, name, number, dueDate), RetryEligibility.Never)(using
       IssueDecoders.deadline)
+
+  /** Locks an issue — `PUT /repos/{owner}/{repo}/issues/{index}/lock`.
+    *
+    * '''Never retried.''' Forgejo answers `409` when the issue is already locked, so a retry after a lost `204` would
+    * turn a completed lock into a `409` failure.
+    *
+    * '''Answers `204`.''' Nothing comes back.
+    *
+    * '''Failures.''' The group contract above, plus `409` when the issue is already locked.
+    */
+  def lock(owner: Owner, name: RepoName, number: IssueNumber, command: LockIssue): Future[Unit] =
+    pipeline.callUnit(IssueApi.lockRequest(owner, name, number, command), RetryEligibility.Never)
+
+  /** Unlocks an issue — `DELETE /repos/{owner}/{repo}/issues/{index}/lock`.
+    *
+    * '''Never retried.''' Forgejo answers `409` when the issue is not locked, so a retry after a lost `204` would turn
+    * a completed unlock into a `409` failure.
+    *
+    * '''Answers `204`.''' Nothing comes back.
+    *
+    * '''Failures.''' The group contract above, plus `409` when the issue is not locked.
+    */
+  def unlock(owner: Owner, name: RepoName, number: IssueNumber): Future[Unit] =
+    pipeline.callUnit(IssueApi.unlockRequest(owner, name, number), RetryEligibility.Never)
 
   /** Lists everything that has happened to an issue — `GET /repos/{owner}/{repo}/issues/{index}/timeline`.
     *
@@ -411,6 +444,12 @@ object IssueApi:
 
   /** The stable operation id of [[IssueApi.setDeadline]]. */
   val SetDeadlineOperation: String = "issues.deadline.set"
+
+  /** The stable operation id of [[IssueApi.lock]]. */
+  val LockOperation: String = "issues.lock"
+
+  /** The stable operation id of [[IssueApi.unlock]]. */
+  val UnlockOperation: String = "issues.unlock"
 
   /** The stable operation id of [[IssueApi.timeline]]. */
   val TimelineOperation: String = "issues.timeline.list"
@@ -504,6 +543,28 @@ object IssueApi:
     ): Future[Either[CodebergError, IssueDeadline]] =
       exec.attempt(rail.setDeadline(owner, name, number, dueDate))
 
+    /** [[IssueApi.setDeadline]] (optional instant) with its failure as a value. */
+    def setDeadline(
+        owner: Owner,
+        name: RepoName,
+        number: IssueNumber,
+        dueDate: Option[Instant],
+    ): Future[Either[CodebergError, IssueDeadline]] =
+      exec.attempt(rail.setDeadline(owner, name, number, dueDate))
+
+    /** [[IssueApi.lock]] with its failure as a value. */
+    def lock(
+        owner: Owner,
+        name: RepoName,
+        number: IssueNumber,
+        command: LockIssue,
+    ): Future[Either[CodebergError, Unit]] =
+      exec.attempt(rail.lock(owner, name, number, command))
+
+    /** [[IssueApi.unlock]] with its failure as a value. */
+    def unlock(owner: Owner, name: RepoName, number: IssueNumber): Future[Either[CodebergError, Unit]] =
+      exec.attempt(rail.unlock(owner, name, number))
+
     /** [[IssueApi.timeline]] with its failure as a value. */
     def timeline(
         owner: Owner,
@@ -515,27 +576,43 @@ object IssueApi:
       exec.attempt(rail.timeline(owner, name, number, query, params))
 
   private def searchRequest(query: IssueSearchQuery, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       SearchOperation,
       RepositoryRequests.reposPath ++ List("issues", "search"),
       IssueQueries.search(query) ++ PagingQuery.window(params),
     )
 
   private def deleteRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    remove(DeleteOperation, IssueRequests.issuePath(owner, name, number))
+    CodebergRequest.remove(DeleteOperation, IssueRequests.issuePath(owner, name, number))
 
   private def setDeadlineRequest(
       owner: Owner,
       name: RepoName,
       number: IssueNumber,
-      dueDate: Instant,
+      dueDate: Option[Instant],
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       SetDeadlineOperation,
       HttpMethod.Post,
       IssueRequests.issuePath(owner, name, number) :+ "deadline",
-      EditDeadlineOptionDto.render(dueDate),
+      EditDeadlineOptionDto.renderOptional(dueDate),
     )
+
+  private def lockRequest(
+      owner: Owner,
+      name: RepoName,
+      number: IssueNumber,
+      command: LockIssue,
+  ): CodebergRequest =
+    CodebergRequest.write(
+      LockOperation,
+      HttpMethod.Put,
+      IssueRequests.issuePath(owner, name, number) :+ "lock",
+      IssueLockOptionDto.render(command),
+    )
+
+  private def unlockRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
+    CodebergRequest.remove(UnlockOperation, IssueRequests.issuePath(owner, name, number) :+ "lock")
 
   private def timelineRequest(
       owner: Owner,
@@ -544,20 +621,29 @@ object IssueApi:
       query: CommentQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       TimelineOperation,
       IssueRequests.issuePath(owner, name, number) :+ "timeline",
       IssueQueries.comments(query) ++ PagingQuery.window(params),
     )
 
   private def listRequest(owner: Owner, name: RepoName, query: IssueQuery, params: PageParams): CodebergRequest =
-    read(ListOperation, IssueRequests.issuesPath(owner, name), IssueQueries.issues(query) ++ PagingQuery.window(params))
+    CodebergRequest.read(
+      ListOperation,
+      IssueRequests.issuesPath(owner, name),
+      IssueQueries.issues(query) ++ PagingQuery.window(params),
+    )
 
   private def getRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    read(GetOperation, IssueRequests.issuePath(owner, name, number), Nil)
+    CodebergRequest.read(GetOperation, IssueRequests.issuePath(owner, name, number), Nil)
 
   private def createRequest(owner: Owner, name: RepoName, command: CreateIssue): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, IssueRequests.issuesPath(owner, name), CreateIssueOptionDto.render(command))
+    CodebergRequest.write(
+      CreateOperation,
+      HttpMethod.Post,
+      IssueRequests.issuesPath(owner, name),
+      CreateIssueOptionDto.render(command),
+    )
 
   private def editRequest(
       owner: Owner,
@@ -565,7 +651,7 @@ object IssueApi:
       number: IssueNumber,
       command: EditIssue,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       IssueRequests.issuePath(owner, name, number),
@@ -578,7 +664,11 @@ object IssueApi:
       number: IssueNumber,
       query: CommentQuery,
   ): CodebergRequest =
-    read(ListCommentsOperation, IssueRequests.issuePath(owner, name, number) :+ "comments", IssueQueries.comments(query))
+    CodebergRequest.read(
+      ListCommentsOperation,
+      IssueRequests.issuePath(owner, name, number) :+ "comments",
+      IssueQueries.comments(query),
+    )
 
   private def createCommentRequest(
       owner: Owner,
@@ -586,7 +676,7 @@ object IssueApi:
       number: IssueNumber,
       command: CreateComment,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateCommentOperation,
       HttpMethod.Post,
       IssueRequests.issuePath(owner, name, number) :+ "comments",
@@ -594,7 +684,7 @@ object IssueApi:
     )
 
   private def listLabelsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListLabelsOperation, IssueRequests.labelsPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListLabelsOperation, IssueRequests.labelsPath(owner, name), PagingQuery.window(params))
 
   private def createLabelRequest(owner: Owner, name: RepoName, command: CreateLabel): CodebergRequest =
     LabelScopeRequests.create(CreateLabelOperation, IssueRequests.labelsPath(owner, name), command)
@@ -605,11 +695,11 @@ object IssueApi:
       state: StateFilter,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListMilestonesOperation,
       IssueRequests.milestonesPath(owner, name),
       IssueQueries.milestones(state) ++ PagingQuery.window(params),
     )
 
   private def getMilestoneRequest(owner: Owner, name: RepoName, id: MilestoneId): CodebergRequest =
-    read(GetMilestoneOperation, IssueRequests.milestonesPath(owner, name) :+ id.value.toString, Nil)
+    CodebergRequest.read(GetMilestoneOperation, IssueRequests.milestonesPath(owner, name) :+ id.value.toString, Nil)

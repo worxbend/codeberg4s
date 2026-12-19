@@ -5,13 +5,13 @@ Generated from the **pinned** spec, never a live fetch.
 | | |
 | --- | --- |
 | Spec file | `spec/swagger.v1.json` |
-| Spec sha256 | `253d09802be4a97244170c8c68afce22d1ce2e2a7ff6fc3ede2cd0ec4b9eafa0` |
-| Spec `info.version` | `16.0.0-dev-753-6bcc6da0+gitea-1.22.0` |
+| Spec sha256 | `f2b4c4b8572f20fa77615b7a74c8aae5b074a59d6855d47f993b2375256bb9fe` |
+| Spec `info.version` | `17.0.0-178-4e13368+gitea-1.22.0` |
 | Swagger version | `2.0` |
 | `basePath` | `/api/v1` |
-| Paths | 326 |
-| Operations | 506 |
-| Definitions | 246 |
+| Paths | 337 |
+| Operations | 519 |
+| Definitions | 250 |
 
 Provenance: [`SPEC_PROVENANCE.md`](SPEC_PROVENANCE.md). Verified spec/reality
 divergences: [`HAZARDS.md`](HAZARDS.md).
@@ -31,23 +31,23 @@ tick per request builder those classes actually construct.
 
 | | |
 | --- | --- |
-| In-scope v1 rows in §3 | **432** (tag-weighted; 431 distinct — `createCurrentUserRepo` is listed under both `repository` and `user`) |
-| Implemented | **432** |
+| In-scope v1 rows in §3 | **445** (tag-weighted; 444 distinct — `createCurrentUserRepo` is listed under both `repository` and `user`) |
+| Implemented | **445** |
 | Coverage of the in-scope surface | **100 %** |
-| Coverage of the whole spec (506 operations) | 85.4 % |
+| Coverage of the whole spec (519 operations) | 85.7 % |
 
 | Tag | Implemented | In scope | Done |
 | --- | ---: | ---: | ---: |
 | `notification` | 7 | 7 | **100 %** |
 | `settings` | 4 | 4 | **100 %** |
 | `miscellaneous` | 14 | 14 | **100 %** |
-| `issue` | 65 | 65 | **100 %** |
-| `organization` | 67 | 67 | **100 %** |
-| `user` | 79 | 79 | **100 %** |
-| `repository` | 196 | 196 | **100 %** |
-| **total** | **432** | **432** | **100 %** |
+| `issue` | 67 | 67 | **100 %** |
+| `organization` | 74 | 74 | **100 %** |
+| `user` | 80 | 80 | **100 %** |
+| `repository` | 199 | 199 | **100 %** |
+| **total** | **445** | **445** | **100 %** |
 
-The remaining 74 operations of the 506 the spec declares are deliberately not
+The remaining 74 operations of the 519 the spec declares are deliberately not
 implemented and are listed in §4: the 67 that `PLAN.md` §0 puts out of scope for
 v1 — `admin` (51), `activitypub` (11) and `package` (6) — and the 7 the spec
 itself marks `deprecated: true`, dropped on 2026-09-29 because this library
@@ -65,23 +65,23 @@ library does not stream.
 
 | Tag | Operations | GET | POST | PATCH | PUT | DELETE | Scope |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `repository` | 198 | 105 | 42 | 10 | 10 | 31 | **in-scope v1** |
-| `user` | 80 | 47 | 12 | 3 | 6 | 12 | **in-scope v1** |
-| `organization` | 69 | 36 | 10 | 4 | 7 | 12 | **in-scope v1** |
-| `issue` | 67 | 23 | 16 | 8 | 2 | 18 | **in-scope v1** |
+| `repository` | 201 | 106 | 44 | 10 | 10 | 31 | **in-scope v1** |
+| `user` | 81 | 48 | 12 | 3 | 6 | 12 | **in-scope v1** |
+| `organization` | 76 | 40 | 12 | 4 | 7 | 13 | **in-scope v1** |
+| `issue` | 69 | 23 | 16 | 8 | 3 | 19 | **in-scope v1** |
 | `admin` | 51 | 22 | 13 | 3 | 2 | 11 | out-of-scope |
 | `miscellaneous` | 14 | 11 | 3 | 0 | 0 | 0 | **in-scope v1** |
 | `activitypub` | 11 | 6 | 5 | 0 | 0 | 0 | out-of-scope |
 | `notification` | 7 | 4 | 0 | 1 | 2 | 0 | **in-scope v1** |
 | `package` | 6 | 3 | 2 | 0 | 0 | 1 | deferred |
 | `settings` | 4 | 4 | 0 | 0 | 0 | 0 | **in-scope v1** |
-| **total (tag-weighted)** | **507** | | | | | | |
+| **total (tag-weighted)** | **520** | | | | | | |
 
-Tag counts sum to 507 against 506 distinct operations because
+Tag counts sum to 520 against 519 distinct operations because
 `POST /user/repos` (`createCurrentUserRepo`) is tagged both `repository` and
 `user`; it is listed under both tables below and must only be implemented once.
 
-In-scope v1 surface: **432 tag-weighted operations** (431 distinct) — the 439
+In-scope v1 surface: **445 tag-weighted operations** (444 distinct) — the 452
 the in-scope tags contain, less the 7 the spec marks `deprecated: true` (§4).
 
 ---
@@ -138,9 +138,9 @@ when implementing it.
 pagination contract (verified live, HAZARDS.md §5). `—` on an array-returning
 GET is an unbounded collection — flagged in the Notes column.
 
-### 3.1 `user` — 79 operations (80 in the spec; 1 deprecated, listed in §4)
+### 3.1 `user` — 80 operations (81 in the spec; 1 deprecated, listed in §4)
 
-GET 47 · POST 12 · PATCH 3 · PUT 6 · DELETE 12
+GET 48 · POST 12 · PATCH 3 · PUT 6 · DELETE 12
 
 | ✔ | Method | Path | operationId | Auth | Paged | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -150,6 +150,7 @@ GET 47 · POST 12 · PATCH 3 · PUT 6 · DELETE 12
 | [x] | GET | `/user/actions/runners/jobs` | `userSearchRunJobs` | token | — | array response, no paging params |
 | [x] | DELETE | `/user/actions/runners/{runner_id}` | `deleteUserRunner` | token | — |  |
 | [x] | GET | `/user/actions/runners/{runner_id}` | `getUserRunner` | token | — |  |
+| [x] | GET | `/user/actions/secrets` | `userListActionsSecrets` | token | page+limit |  |
 | [x] | DELETE | `/user/actions/secrets/{secretname}` | `deleteUserSecret` | token | — |  |
 | [x] | PUT | `/user/actions/secrets/{secretname}` | `updateUserSecret` | token | — |  |
 | [x] | GET | `/user/actions/variables` | `getUserVariablesList` | token | page+limit |  |
@@ -224,9 +225,9 @@ GET 47 · POST 12 · PATCH 3 · PUT 6 · DELETE 12
 | [x] | POST | `/users/{username}/tokens` | `userCreateToken` | token | — |  |
 | [x] | DELETE | `/users/{username}/tokens/{token}` | `userDeleteAccessToken` | token | — |  |
 
-### 3.2 `repository` — 196 operations (198 in the spec; 2 deprecated, listed in §4)
+### 3.2 `repository` — 199 operations (201 in the spec; 2 deprecated, listed in §4)
 
-GET 105 · POST 42 · PATCH 10 · PUT 10 · DELETE 31
+GET 106 · POST 44 · PATCH 10 · PUT 10 · DELETE 31
 
 | ✔ | Method | Path | operationId | Auth | Paged | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -239,7 +240,9 @@ GET 105 · POST 42 · PATCH 10 · PUT 10 · DELETE 31
 | [x] | DELETE | `/repos/{owner}/{repo}/actions/artifacts/{artifact_id}` | `DeleteActionArtifact` | token | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/artifacts/{artifact_id}` | `GetActionArtifact` | optional | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip` | `DownloadActionArtifact` | optional | — |  |
+| [x] | GET | `/repos/{owner}/{repo}/actions/jobs/{job_id}` | `repoGetActionJob` | optional | — | single job with steps |
 | [x] | GET | `/repos/{owner}/{repo}/actions/jobs/{job_id}/logs` | `repoGetActionJobLogs` | optional | — |  |
+| [x] | POST | `/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun` | `repoRerunActionJob` | token | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/runners` | `getRepoRunners` | optional | page+limit |  |
 | [x] | POST | `/repos/{owner}/{repo}/actions/runners` | `registerRepoRunner` | token | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/runners/jobs` | `repoSearchRunJobs` | optional | — | array response, no paging params |
@@ -252,6 +255,7 @@ GET 105 · POST 42 · PATCH 10 · PUT 10 · DELETE 31
 | [x] | POST | `/repos/{owner}/{repo}/actions/runs/{run_id}/cancel` | `CancelActionRun` | token | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/runs/{run_id}/jobs` | `ListActionRunJobs` | optional | — | array response, no paging params |
 | [x] | GET | `/repos/{owner}/{repo}/actions/runs/{run_id}/logs` | `repoGetActionRunLogs` | optional | — |  |
+| [x] | POST | `/repos/{owner}/{repo}/actions/runs/{run_id}/rerun` | `RerunActionRun` | token | — |  |
 | [x] | GET | `/repos/{owner}/{repo}/actions/secrets` | `repoListActionsSecrets` | optional | page+limit |  |
 | [x] | DELETE | `/repos/{owner}/{repo}/actions/secrets/{secretname}` | `deleteRepoSecret` | token | — |  |
 | [x] | PUT | `/repos/{owner}/{repo}/actions/secrets/{secretname}` | `updateRepoSecret` | token | — |  |
@@ -427,9 +431,9 @@ GET 105 · POST 42 · PATCH 10 · PUT 10 · DELETE 31
 | [x] | GET | `/topics/search` | `topicSearch` | optional | page+limit |  |
 | [x] | POST | `/user/repos` | `createCurrentUserRepo` | token | — | dual-tagged `repository`+`user`; implement once |
 
-### 3.3 `issue` — 65 operations (67 in the spec; 2 deprecated, listed in §4)
+### 3.3 `issue` — 67 operations (69 in the spec; 2 deprecated, listed in §4)
 
-GET 23 · POST 16 · PATCH 8 · PUT 2 · DELETE 18
+GET 23 · POST 16 · PATCH 8 · PUT 3 · DELETE 19
 
 | ✔ | Method | Path | operationId | Auth | Paged | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -470,6 +474,8 @@ GET 23 · POST 16 · PATCH 8 · PUT 2 · DELETE 18
 | [x] | POST | `/repos/{owner}/{repo}/issues/{index}/labels` | `issueAddLabel` | token | — | array response, no paging params |
 | [x] | PUT | `/repos/{owner}/{repo}/issues/{index}/labels` | `issueReplaceLabels` | token | — | array response, no paging params |
 | [x] | DELETE | `/repos/{owner}/{repo}/issues/{index}/labels/{identifier}` | `issueRemoveLabel` | token | — |  |
+| [x] | DELETE | `/repos/{owner}/{repo}/issues/{index}/lock` | `unlockIssue` | token | — |  |
+| [x] | PUT | `/repos/{owner}/{repo}/issues/{index}/lock` | `lockIssue` | token | — |  |
 | [x] | DELETE | `/repos/{owner}/{repo}/issues/{index}/pin` | `unpinIssue` | token | — |  |
 | [x] | POST | `/repos/{owner}/{repo}/issues/{index}/pin` | `pinIssue` | token | — |  |
 | [x] | PATCH | `/repos/{owner}/{repo}/issues/{index}/pin/{position}` | `moveIssuePin` | token | — |  |
@@ -499,9 +505,9 @@ GET 23 · POST 16 · PATCH 8 · PUT 2 · DELETE 18
 | [x] | GET | `/repos/{owner}/{repo}/milestones/{id}` | `issueGetMilestone` | optional | — |  |
 | [x] | PATCH | `/repos/{owner}/{repo}/milestones/{id}` | `issueEditMilestone` | token | — |  |
 
-### 3.4 `organization` — 67 operations (69 in the spec; 2 deprecated, listed in §4)
+### 3.4 `organization` — 74 operations (76 in the spec; 2 deprecated, listed in §4)
 
-GET 36 · POST 10 · PATCH 4 · PUT 7 · DELETE 12
+GET 40 · POST 12 · PATCH 4 · PUT 7 · DELETE 13
 
 | ✔ | Method | Path | operationId | Auth | Paged | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -569,7 +575,14 @@ GET 36 · POST 10 · PATCH 4 · PUT 7 · DELETE 12
 | [x] | DELETE | `/teams/{id}/repos/{org}/{repo}` | `orgRemoveTeamRepository` | token | — |  |
 | [x] | GET | `/teams/{id}/repos/{org}/{repo}` | `orgListTeamRepo` | optional | — |  |
 | [x] | PUT | `/teams/{id}/repos/{org}/{repo}` | `orgAddTeamRepository` | token | — |  |
+| [x] | GET | `/teams/{teamid}/invitations` | `orgListTeamInvitations` | token | page+limit |  |
+| [x] | DELETE | `/teams/{teamid}/invitations/{inviteid}` | `orgRemoveTeamInvitation` | token | — |  |
+| [x] | GET | `/teams/{teamid}/invitations/{inviteid}` | `orgGetTeamInvitation` | token | — |  |
 | [x] | GET | `/user/orgs` | `orgListCurrentUserOrgs` | token | page+limit |  |
+| [x] | GET | `/user/team_invitations` | `orgListCurrentUserTeamInvitations` | token | page+limit |  |
+| [x] | GET | `/user/team_invitations/{inviteid}` | `orgGetMyTeamInvitation` | token | — |  |
+| [x] | POST | `/user/team_invitations/{inviteid}/accept` | `orgAcceptMyTeamInvitation` | token | — |  |
+| [x] | POST | `/user/team_invitations/{inviteid}/decline` | `orgDeclineMyTeamInvitation` | token | — |  |
 | [x] | GET | `/users/{username}/orgs` | `orgListUserOrgs` | optional | page+limit |  |
 | [x] | GET | `/users/{username}/orgs/{org}/permissions` | `orgGetUserPermissions` | optional | — |  |
 

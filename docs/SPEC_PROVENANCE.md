@@ -17,33 +17,33 @@ of truth** for every model, endpoint, and codec in this repository.
 | Fallback mirror (not used) | `https://code.forgejo.org/swagger.v1.json` |
 | Command | `curl -sL https://codeberg.org/swagger.v1.json -o spec/swagger.v1.json` |
 | HTTP status | `200` |
-| Fetch date (`date -I`, local) | `2026-09-29` |
-| Fetch instant (UTC, server `Date` header) | `2026-09-29T19:14:42Z` |
-| Serving node (`x-server-name`) | `s_forgejo_secondary_alpspitz` |
+| Fetch date (`date -I`, local) | `2026-12-19` |
+| Fetch instant (UTC, server `Date` header) | `2026-12-19T17:44:11Z` |
+| Serving node (`x-server-name`) | `s_forgejo_secondary_achtermann` |
 
 ## 2. Integrity
 
 | Field | Value |
 | --- | --- |
 | Path | `spec/swagger.v1.json` |
-| Bytes | `853956` |
-| sha256 | `253d09802be4a97244170c8c68afce22d1ce2e2a7ff6fc3ede2cd0ec4b9eafa0` |
+| Bytes | `878958` |
+| sha256 | `f2b4c4b8572f20fa77615b7a74c8aae5b074a59d6855d47f993b2375256bb9fe` |
 | Validity | `python3 -m json.tool spec/swagger.v1.json` — parses clean |
 
 Verify at any time:
 
 ```bash
 sha256sum spec/swagger.v1.json
-# 253d09802be4a97244170c8c68afce22d1ce2e2a7ff6fc3ede2cd0ec4b9eafa0  spec/swagger.v1.json
+# f2b4c4b8572f20fa77615b7a74c8aae5b074a59d6855d47f993b2375256bb9fe  spec/swagger.v1.json
 ```
 
 ## 3. Version correspondence
 
 | Field | Value |
 | --- | --- |
-| Spec `info.version` | `16.0.0-dev-753-6bcc6da0+gitea-1.22.0` |
+| Spec `info.version` | `17.0.0-178-4e13368+gitea-1.22.0` |
 | Spec `info.title` | `Forgejo API` |
-| Live `GET https://codeberg.org/api/v1/version` | `{"version":"16.0.0-dev-753-6bcc6da0+gitea-1.22.0"}` |
+| Live `GET https://codeberg.org/api/v1/version` | `{"version":"17.0.0-178-4e13368+gitea-1.22.0"}` |
 | Match? | **Yes** — the pinned spec is exactly the document the live instance serves |
 | Swagger version | `2.0` |
 | `basePath` | `/api/v1` |
@@ -54,8 +54,8 @@ sha256sum spec/swagger.v1.json
 
 The version string decomposes as:
 
-- `16.0.0-dev` — Forgejo 16.0.0 development line.
-- `-753-6bcc6da0` — 753 commits past the tag, at commit `6bcc6da0`.
+- `17.0.0` — Forgejo 17.0.0 line.
+- `-178-4e13368` — 178 commits past the tag, at commit `4e13368`.
 - `+gitea-1.22.0` — the Gitea API compatibility level Forgejo advertises.
 
 Codeberg tracks a Forgejo development branch, so this string moves between
@@ -67,10 +67,10 @@ breaking the build.
 
 | Metric | Count |
 | --- | ---: |
-| `paths` | 326 |
-| Operations (`get`/`post`/`put`/`patch`/`delete`) | 506 |
-| `definitions` | 246 |
-| `responses` (reusable) | 174 |
+| `paths` | 337 |
+| Operations (`get`/`post`/`put`/`patch`/`delete`) | 519 |
+| `definitions` | 250 |
+| `responses` (reusable) | 177 |
 | `securityDefinitions` | 5 |
 | Global `parameters` | 0 |
 
@@ -104,6 +104,7 @@ cosmetic bump from one that moved the API surface.
 | --- | --- | --- | --- |
 | 2026-08-01 | `16.0.0-dev-668-1bdb1938+gitea-1.22.0` | `90c40aa5…fddaf9d5` | Initial pin. |
 | 2026-09-29 | `16.0.0-dev-753-6bcc6da0+gitea-1.22.0` | `253d0980…9eafa0` | Structural diff against the previous pin: **0 operations added, removed or changed**; 0 definitions added or removed; one definition changed — `IssueMeta` gained `required: [index, owner, repo]`, which [`IssueRef`](../modules/domain/src/com/worxbend/codeberg4s/issues/IssueRef.scala) already treated as mandatory. Everything else that differs is `info.version`. The live probes in [`HAZARDS.md`](HAZARDS.md) were made against the 2026-08-01 pin and carry over unchanged, because no response definition moved. |
+| 2026-12-19 | `17.0.0-178-4e13368+gitea-1.22.0` | `f2b4c4b8…6bb9fe` | Structural diff: **+13 in-scope operations** (issue lock/unlock, Actions single-job + job/run rerun, user Actions secret list, and 7 team-invitation endpoints), **0 removed**, **4 changed** (`repoGetActionJobLogs` gained `step`/`q`/`qi`/`format`, `repoCompareDiff` gained `verification`/`files`, `DispatchWorkflow` gained `400`, `orgAddTeamMember` gained `409`), **+4 definitions** (`AcceptTeamInviteOptions`, `ActionRunJobStep`, `IssueLockOption`, `TeamInvite`), and `MigrateRepoOptions.service` gained `bitbucketdc`, `ActionRunJob` gained `html_url`/`steps`, and `EditDeadlineOption` dropped `required: [due_date]`. All 13 new operations and all additive changes are implemented in the client while preserving `0.1.1` MiMa binary compatibility. |
 
 The 2026-09-29 diff was produced by loading both documents and comparing every
 `paths[*][method]` object, every `definitions[*]` object and every other

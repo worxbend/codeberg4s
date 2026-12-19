@@ -115,6 +115,7 @@ object AttemptParitySuite:
     Pair(classOf[organizations.OrganizationMemberApi], classOf[organizations.OrganizationMemberApi.Attempt]),
     Pair(classOf[organizations.OrganizationQuotaApi], classOf[organizations.OrganizationQuotaApi.Attempt]),
     Pair(classOf[organizations.OrganizationTeamApi], classOf[organizations.OrganizationTeamApi.Attempt]),
+    Pair(classOf[organizations.TeamInvitationApi], classOf[organizations.TeamInvitationApi.Attempt]),
     Pair(
       classOf[organizations.actions.OrganizationActionApi],
       classOf[organizations.actions.OrganizationActionApi.Attempt],
