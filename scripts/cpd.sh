@@ -43,8 +43,8 @@ readonly MIN_TOKENS="${CPD_MIN_TOKENS:-40}"
 # other than the default has no checksum here, so it must arrive with its own
 # PMD_SHA256 or the download is refused (see the install section). Both lines
 # are read by renovate.json, which proposes the pair in one pull request.
-readonly PMD_DEFAULT_VERSION="7.26.0"
-readonly PMD_DEFAULT_SHA256="9f55cb7ff0e9f9a66dd2f005eaa370e84c8a4cd971b134aa14a930c4a283ebc9"
+readonly PMD_DEFAULT_VERSION="7.30.0"
+readonly PMD_DEFAULT_SHA256="14fbf34dbcb51e895e27c33898cd6d7e9d028b1cc22ae23a5e8b100f7538446e"
 readonly PMD_V="${PMD_VERSION:-$PMD_DEFAULT_VERSION}"
 if [[ "$PMD_V" == "$PMD_DEFAULT_VERSION" ]]; then
   readonly PMD_SHA256="${PMD_SHA256:-$PMD_DEFAULT_SHA256}"

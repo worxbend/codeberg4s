@@ -56,7 +56,7 @@ runs:
         echo "MILL_JVM_OPTS=-Xmx3g" >> "$GITHUB_ENV"
 
     - name: Set up JDK ${{ inputs.java-version }} (Temurin)
-      uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
@@ -81,8 +81,8 @@ runs:
     - name: Install scala-cli
       shell: bash
       env:
-        SCALA_CLI_VERSION: "1.15.0"
-        SCALA_CLI_SHA256: "37b33939ff82a8730263b6c72d81e23db4987b4b399c8a403c8ece76604a30f6"
+        SCALA_CLI_VERSION: "1.20.0"
+        SCALA_CLI_SHA256: "851f337e64168fcb884d747ec44d45ced66b4426ce2b0a1b95c920118e197d29"
       run: |
         set -euo pipefail
         dir="$RUNNER_TEMP/scala-cli"
@@ -103,8 +103,8 @@ runs:
     - name: Install the Coursier CLI
       shell: bash
       env:
-        COURSIER_CLI_VERSION: "2.1.24"
-        COURSIER_CLI_SHA256: "d2c0572a17fb6146ea65349b59dd216b38beff60ae22bce6e549867c6ed2eda6"
+        COURSIER_CLI_VERSION: "2.1.27"
+        COURSIER_CLI_SHA256: "9bf62b300a043260f39bc738ddb90dd02a1d2cc998931251614e1749d3231e07"
       run: |
         set -euo pipefail
         dir="$RUNNER_TEMP/coursier"
