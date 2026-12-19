@@ -190,20 +190,48 @@ final class RemoteCredentialSuite extends FunSuite:
     Vector("bot:", "CHILDSECRET", "CHILDTOKEN@", "PARENTSECRET", "PARENTTOKEN").foreach: marker =>
       assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
 
-  test("Repository.toString leaves credential-free SSH remotes in cloneUrl and originalUrl readable"):
-    val repoModel =
-      sampleRepository(
-        id          = 3L,
-        cloneUrl    = Some("ssh://git@codeberg.org/a/b.git"),
-        sshUrl      = Some("git@codeberg.org:a/b.git"),
-        originalUrl = Some("git@github.com:a/b.git"),
-        parent      = None,
-      )
-    val rendered  = repoModel.toString
+  test("Repository.toString leaves credential-free SSH remotes in cloneUrl, sshUrl, and originalUrl readable"):
+    Vector(
+      "ssh://git@codeberg.org/a/b.git",
+      "git+ssh://git@codeberg.org/a/b.git",
+      "ssh+git://git@codeberg.org/a/b.git",
+      "git@codeberg.org:a/b.git",
+    ).foreach: safeSsh =>
+      val repoModel =
+        sampleRepository(
+          id          = 3L,
+          cloneUrl    = Some("ssh://git@codeberg.org/a/b.git"),
+          sshUrl      = Some(safeSsh),
+          originalUrl = Some("git@github.com:a/b.git"),
+          parent      = None,
+        )
+      val rendered  = repoModel.toString
 
-    assert(rendered.contains("ssh://git@codeberg.org/a/b.git"), rendered)
-    assert(rendered.contains("git@codeberg.org:a/b.git"), rendered)
-    assert(rendered.contains("git@github.com:a/b.git"), rendered)
+      assert(rendered.contains("ssh://git@codeberg.org/a/b.git"), rendered)
+      assert(rendered.contains(safeSsh), rendered)
+      assert(rendered.contains("git@github.com:a/b.git"), rendered)
+
+  test("Repository.toString redacts credential-bearing sshUrl while keeping the field intact"):
+    Vector(
+      "ssh://git:SSHSECRET@codeberg.org/a/b.git"     -> Vector("git:", "SSHSECRET"),
+      "git+ssh://git:SSHSECRET@codeberg.org/a/b.git" -> Vector("git:", "SSHSECRET"),
+      "git:SSHSECRET@codeberg.org:a/b.git"           -> Vector("git:", "SSHSECRET"),
+      "git+https://SSHTOKEN@codeberg.org/a/b.git"    -> Vector("SSHTOKEN@"),
+    ).foreach: (sshRemote, leakedMarkers) =>
+      val repoModel =
+        sampleRepository(
+          id          = 4L,
+          cloneUrl    = Some("https://codeberg.org/a/b.git"),
+          sshUrl      = Some(sshRemote),
+          originalUrl = None,
+          parent      = None,
+        )
+      val rendered  = repoModel.toString
+
+      assertEquals(repoModel.sshUrl, Some(sshRemote))
+      assert(rendered.contains(s"Some(${RemoteCredential.Redacted})"), rendered)
+      leakedMarkers.foreach: marker =>
+        assert(!rendered.contains(marker), s"credential marker '$marker' leaked in '$rendered'")
 
   private def credential(value: String): RemoteCredential =
     RemoteCredential.from(value) match

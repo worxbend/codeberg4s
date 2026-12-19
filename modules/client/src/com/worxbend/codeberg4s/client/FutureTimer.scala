@@ -3,10 +3,11 @@ package com.worxbend.codeberg4s.client
 import com.worxbend.codeberg4s.core.CancelableTimer
 import com.worxbend.codeberg4s.syntax.discard
 
+import scala.annotation.tailrec
 import scala.collection.mutable
 import scala.concurrent.duration.{Duration, FiniteDuration}
 import scala.concurrent.{Future, Promise}
-import scala.util.control.NoStackTrace
+import scala.util.control.{NoStackTrace, NonFatal}
 import scala.util.{Failure, Success, Try}
 
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
@@ -78,46 +79,17 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
           CancelableTimer.NoOpCancel,
         )
       else
-        val cancelled            = AtomicBoolean(false)
-        val completed            = AtomicBoolean(false)
-        val taskRef              = AtomicReference[Option[ScheduledFuture[?]]](None)
-        val completing: Runnable = () =>
-          completed.set(true)
-          taskRef.set(None)
-          finish(promise, Success(()))
-        val cancel: () => Unit   = () =>
-          if cancelled.compareAndSet(false, true) then
-            taskRef.getAndSet(None).foreach(_.cancel(false).discard)
-            finish(promise, Failure(FutureTimer.SleepCancelledException("codeberg4s timer sleep cancelled")))
-        val handled              = AtomicBoolean(false)
+        val sleep = FutureTimer.ArmedSleep(this, promise)
         try
-          Try(scheduler.schedule(completing, duration.toNanos, TimeUnit.NANOSECONDS)) match
-            case Success(task)   =>
-              handled.set(true)
-              attachScheduledTask(task, taskRef, cancelled, completed)
-            case Failure(reason) =>
-              handled.set(true)
-              finish(promise, Failure(reason))
-        finally if !handled.get() then pending.synchronized(pending.remove(promise)).discard
-        CancelableTimer.Armed(promise.future, cancel)
-
-  /** Publishes `task` into `taskRef` and reconciles any close, cancellation, or completion that raced admission.
-    *
-    * Close or cancel may have run before a held admission returned its handle, or between `taskRef.set(Some(task))` and
-    * the guard below; `getAndSet(None)` claims the handle once so at most one caller cancels it, and a synchronous
-    * completion clears `taskRef` so a completed task is not retained.
-    */
-  private def attachScheduledTask(
-      task: ScheduledFuture[?],
-      taskRef: AtomicReference[Option[ScheduledFuture[?]]],
-      cancelled: AtomicBoolean,
-      completed: AtomicBoolean,
-  ): Unit =
-    taskRef.set(Some(task))
-    if closed.get() || cancelled.get() then
-      taskRef.getAndSet(None).foreach(_.cancel(false).discard)
-    else if completed.get() then
-      taskRef.set(None)
+          val task = scheduler.schedule(sleep, duration.toNanos, TimeUnit.NANOSECONDS)
+          sleep.attach(task)
+        catch
+          case NonFatal(reason) =>
+            sleep.failAdmission(reason)
+        finally
+          if sleep.get() eq FutureTimer.SlotState.Unassigned then
+            pending.synchronized(pending.remove(promise)).discard
+        CancelableTimer.Armed(promise.future, sleep)
 
   /** Releases the scheduler thread and fails every sleep whose outstanding ownership close wins. Idempotent, and safe
     * to call from any thread.
@@ -164,6 +136,66 @@ object FutureTimer:
     val thread = Thread(runnable, ThreadName)
     thread.setDaemon(true)
     thread
+
+  private val CompletedUnit: Try[Unit] = Success(())
+
+  private sealed trait SlotState
+
+  private object SlotState:
+    case object Unassigned                               extends SlotState
+    final case class Scheduled(task: ScheduledFuture[?]) extends SlotState
+    case object Done                                     extends SlotState
+    case object Cancelled                                extends SlotState
+
+  /** Single-object state machine for one armed sleep: holds the scheduled handle, completes the promise when the task
+    * fires, and cancels the task when invoked as `() => Unit`.
+    */
+  private final class ArmedSleep(timer: FutureTimer, val promise: Promise[Unit])
+      extends AtomicReference[SlotState](SlotState.Unassigned)
+        with Runnable
+        with (() => Unit):
+
+    override def run(): Unit =
+      markDone()
+      timer.finish(promise, CompletedUnit)
+
+    override def apply(): Unit =
+      if claimCancel() then
+        timer.finish(promise, Failure(SleepCancelledException("codeberg4s timer sleep cancelled")))
+
+    def attach(task: ScheduledFuture[?]): Unit =
+      val armed = SlotState.Scheduled(task)
+      if compareAndSet(SlotState.Unassigned, armed) then
+        if timer.closed.get() && compareAndSet(armed, SlotState.Cancelled) then
+          task.cancel(false).discard
+      else
+        get() match
+          case SlotState.Cancelled => task.cancel(false).discard
+          case _                   => ()
+
+    def failAdmission(reason: Throwable): Unit =
+      markDone()
+      timer.finish(promise, Failure(reason))
+
+    @tailrec
+    private def markDone(): Unit =
+      get() match
+        case state @ (SlotState.Unassigned | _: SlotState.Scheduled) =>
+          if !compareAndSet(state, SlotState.Done) then markDone()
+        case SlotState.Done | SlotState.Cancelled => ()
+
+    @tailrec
+    private def claimCancel(): Boolean =
+      get() match
+        case SlotState.Unassigned              =>
+          if compareAndSet(SlotState.Unassigned, SlotState.Cancelled) then true
+          else claimCancel()
+        case state @ SlotState.Scheduled(task) =>
+          if compareAndSet(state, SlotState.Cancelled) then
+            task.cancel(false).discard
+            true
+          else claimCancel()
+        case SlotState.Done | SlotState.Cancelled => false
 
   private final class SleepCancelledException(message: String)
       extends CancellationException(message)

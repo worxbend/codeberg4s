@@ -13,11 +13,12 @@ package com.worxbend.codeberg4s.repositories.hooks
   * distinction matters most for [[events]] — `Some(Vector.empty)` asks Forgejo to unsubscribe the hook from everything,
   * while `None` leaves its subscriptions untouched, and the two must not be spelled the same way.
   *
-  * ==This is an assignment of whatever it names==
+  * ==Partial update, not retried==
   *
-  * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Setting a
-  * value twice is setting it once, which is what makes the call idempotent and therefore safe to retry — see
-  * `RepositoryHookApi.edit`, which states the argument and its one cost.
+  * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Because a
+  * `PATCH` only updates the fields it mentions, repeating a lost success could overwrite a concurrent change made in
+  * between. `RepositoryHookApi.edit` (and the user/organisation equivalents) therefore use `RetryEligibility.Never`,
+  * whereas only `DELETE` by [[HookId]] is retried. See `RepositoryHookApi.edit` for the full argument.
   *
   * @param config
   *   the configuration entries to store. Credentials cannot travel here; see [[HookConfig]]

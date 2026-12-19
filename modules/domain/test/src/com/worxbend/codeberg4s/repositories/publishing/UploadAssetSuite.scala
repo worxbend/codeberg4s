@@ -79,6 +79,15 @@ final class UploadAssetSuite extends FunSuite:
 
     assertEquals((blank.field, blank.message), ("mediaType", "must not be blank"))
 
+  test("a media type carrying non-Latin-1 characters is rejected without echoing input"):
+    val rejected = refusedMedia("text/plain; charset=☃-MARKER")
+
+    assertEquals((rejected.field, rejected.message), ("mediaType", "must contain only Latin-1 characters"))
+    assert(!rejected.message.contains("MARKER"))
+
+  test("a UTF-8 multipart file name remains accepted"):
+    assertEquals(accepted("リリース-☃.tar.gz").fileName, "リリース-☃.tar.gz")
+
   test("padding controls around the media type are still trimmed"):
     assertEquals(accepted("notes.txt").as(" text/plain\n").map(_.mediaType), Right("text/plain"))
 

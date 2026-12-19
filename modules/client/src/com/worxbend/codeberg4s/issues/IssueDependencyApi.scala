@@ -79,9 +79,9 @@ final class IssueDependencyApi private[codeberg4s] (pipeline: ApiPipeline[Future
     * given in the body by the issue in path". The body may name an issue in a '''different''' repository, which is why
     * it is an [[IssueRef]] carrying an owner and a repository of its own and not a bare [[IssueNumber]].
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one. Forgejo stores at most one edge
-    * between two issues, so a repeat would most likely be rejected rather than duplicate the link — but that is the
-    * instance's behaviour to change, not a promise this library makes on its behalf.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`. Forgejo stores at
+    * most one edge between two issues, so a repeat would most likely be rejected rather than duplicate the link — but
+    * that is the instance's behaviour to change, not a promise this library makes on its behalf.
     *
     * '''Answers `201`''' with the issue that is now blocked, that is the one named in the body.
     *

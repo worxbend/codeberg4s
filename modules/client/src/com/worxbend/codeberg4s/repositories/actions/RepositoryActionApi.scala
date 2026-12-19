@@ -122,8 +122,9 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
 
   /** Reads one artifact's metadata — `GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}`.
     *
-    * '''This does not download anything.''' See the class note on what is missing and why
-    * [[ActionArtifact.archiveDownloadUrl]] is the supported route.
+    * '''This does not download the archive.''' Use [[downloadArtifact]] to fetch the ZIP bytes through this client, or
+    * stream [[ActionArtifact.archiveDownloadUrl]] with your own HTTP client; see the class note on the two archive
+    * endpoints.
     *
     * '''Failures.''' The group contract above.
     */

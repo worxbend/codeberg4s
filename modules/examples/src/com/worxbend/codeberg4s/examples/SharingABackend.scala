@@ -20,7 +20,11 @@ import scala.concurrent.{Await, ExecutionContext, Future}
   *
   * ==Environment==
   *
-  * None. It talks anonymously to codeberg.org through a backend this program creates.
+  * None required. It talks anonymously to codeberg.org through a backend this program creates.
+  *
+  *   - `CODEBERG_BASE_URI` (optional) — the API root of a second instance (for example `https://forge.example/api/v1`).
+  *     When set to a valid base URI, the program constructs a second client on the same shared backend and queries its
+  *     version too; an invalid value is reported and ignored.
   *
   * ==The two constructors differ only in ownership==
   *

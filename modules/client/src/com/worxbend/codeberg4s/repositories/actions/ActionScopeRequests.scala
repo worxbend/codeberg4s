@@ -2,14 +2,16 @@ package com.worxbend.codeberg4s.repositories.actions
 
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest
-import com.worxbend.codeberg4s.paging.PageParams
+import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, RetryEligibility}
+import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.actions.wire.{
   ActionQueries,
   RegisterRunnerOptionDto,
   SecretOptionDto,
   VariableOptionDto
 }
+
+import scala.concurrent.Future
 
 /** The runner, secret and variable requests that '''every''' Actions surface sends, built once and shared.
   *
@@ -23,6 +25,99 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
   * published API.
   */
 private[codeberg4s] object ActionScopeRequests:
+
+  def runners(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      visibility: RunnerVisibility,
+      params: PageParams,
+  ): Future[Page[ActionRunner]] =
+    pipeline.callPage(runners(op, actions, visibility, params), params)(using ActionDecoders.runners)
+
+  def runner(pipeline: ApiPipeline[Future], op: String, actions: List[String], id: RunnerId): Future[ActionRunner] =
+    pipeline.call(runner(op, actions, id), RetryEligibility.IdempotentOnly)(using ActionDecoders.runner)
+
+  def registerRunner(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      command: RegisterRunner,
+  ): Future[RegisteredRunner] =
+    pipeline.call(registerRunner(op, actions, command), RetryEligibility.Never)(using ActionDecoders.registeredRunner)
+
+  def deleteRunner(pipeline: ApiPipeline[Future], op: String, actions: List[String], id: RunnerId): Future[Unit] =
+    pipeline.callUnit(deleteRunner(op, actions, id), RetryEligibility.AlwaysRetry)
+
+  def runnerJobs(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      labels: Vector[RunnerLabel],
+  ): Future[Vector[ActionRunJob]] =
+    pipeline.call(runnerJobs(op, actions, labels), RetryEligibility.IdempotentOnly)(using ActionDecoders.jobs)
+
+  def secrets(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      params: PageParams,
+  ): Future[Page[ActionSecret]] =
+    pipeline.callPage(secrets(op, actions, params), params)(using ActionDecoders.secrets)
+
+  def setSecret(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      secret: SecretName,
+      value: SecretValue,
+  ): Future[Unit] =
+    pipeline.callUnitSensitive(setSecret(op, actions, secret, value), RetryEligibility.AlwaysRetry)
+
+  def deleteSecret(pipeline: ApiPipeline[Future], op: String, actions: List[String], secret: SecretName): Future[Unit] =
+    pipeline.callUnit(deleteSecret(op, actions, secret), ActionRetries.deleteByName)
+
+  def variables(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      params: PageParams,
+  ): Future[Page[ActionVariable]] =
+    pipeline.callPage(variables(op, actions, params), params)(using ActionDecoders.variables)
+
+  def variable(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      name: VariableName,
+  ): Future[ActionVariable] =
+    pipeline.call(variable(op, actions, name), RetryEligibility.IdempotentOnly)(using ActionDecoders.variable)
+
+  def createVariable(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      name: VariableName,
+      command: CreateVariable,
+  ): Future[Unit] =
+    pipeline.callUnit(createVariable(op, actions, name, command), RetryEligibility.Never)
+
+  def updateVariable(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      name: VariableName,
+      command: UpdateVariable,
+  ): Future[Unit] =
+    pipeline.callUnit(updateVariable(op, actions, name, command), ActionRetries.updateVariable(command))
+
+  def deleteVariable(
+      pipeline: ApiPipeline[Future],
+      op: String,
+      actions: List[String],
+      name: VariableName,
+  ): Future[Unit] =
+    pipeline.callUnit(deleteVariable(op, actions, name), ActionRetries.deleteByName)
 
   def runners(op: String, actions: List[String], visibility: RunnerVisibility, params: PageParams): CodebergRequest =
     CodebergRequest.read(op, runnersPath(actions), ActionQueries.runners(visibility) ++ PagingQuery.window(params))

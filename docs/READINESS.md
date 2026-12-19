@@ -6,7 +6,7 @@ The library itself is done: 445 of 445 in-scope operations, `./verify.sh
 everything *else* a consumer needs, assessed honestly against the state of the
 repo rather than against intentions.
 
-Every claim below was checked against the repository on 2026-08-09. Where
+Every claim below was checked against the repository on 2026-12-19. Where
 something could not be checked from inside a clone — whether a workflow has
 actually run on the forge, whether a page is actually served — it says so
 rather than guessing.
@@ -22,7 +22,7 @@ rather than guessing.
 | Gap | Why it matters |
 | --- | --- |
 | **The site has never been observed deployed.** `.github/workflows/site.yml` builds with `scripts/site.sh` and publishes `out/site/html`, and the guides' snippets are compiled against the real sources on every pull request. But the workflow depends on a repository setting (Settings → Pages → Source must be "GitHub Actions") that cannot be verified from a clone. Until someone confirms the page is served, treat hosted documentation as unproven rather than done. |
-| **Duplication is tracked debt, not a clean result.** `./verify.sh --with-slow` passes, but it passes against a *recorded baseline* of 100 groups in `verify.sh` (lowered from earlier 363/159/151/118/116 baselines after `groupedImports = Merge`, promoting `ArrayElements` and `PagingQuery`, collapsing duplicated domain models, extracting shared codec DTO helpers, and qualifying `CodebergRequest.*` builders across `modules/client/src`). The gate fails on any increase, which is the useful property; it does not mean the code is free of duplication. `docs/LEDGER.md` names the promoted helpers and remaining ownership rules. |
+| **Duplication is tracked debt, not a clean result.** `./verify.sh --with-slow` passes, but it passes against a *recorded baseline* of 97 groups in `verify.sh` (lowered from earlier 363/159/151/118/116/100/99 baselines after `groupedImports = Merge`, promoting `ArrayElements` and `PagingQuery`, collapsing duplicated domain models, extracting shared codec DTO helpers, qualifying `CodebergRequest.*` builders across `modules/client/src`, unifying `ApiPipeline` response settlement, and centralizing scoped Actions, Webhook, and Quota request builders). The gate fails on any increase, which is the useful property; it does not mean the code is free of duplication. `docs/LEDGER.md` names the promoted helpers and remaining ownership rules. |
 
 ## Resolved since this document was first written
 
@@ -35,7 +35,7 @@ Checked, not assumed:
 - **Binary-compatibility policy** — MIMA is wired on the shared publish trait via `mill-mima` 0.2.2 and armed with `Publish.binaryCompatibleWith = Seq("0.1.1")` in `build.mill`. `RELEASING.md` carries the measured filter needed for the static forwarders on response models.
 - **Worked examples that compile** — `modules/examples` is inside the gate, so an example that stops compiling fails the build. `verify.sh` step 3 exists specifically to stop a source tree drifting outside the build.
 - **Task-oriented documentation** — ten guides under `site/src/guides/`, with mdoc compiling their snippets.
-- **`--with-slow` is green** — `verify.sh` tracks the `100` CPD baseline (`ArrayElements`, `PagingQuery`, and `PathSegment` promoted; duplicate domain models collapsed; shared codec helpers extracted; `CodebergRequest.*` builders qualified) and enforces the CRAP ≤ 30 gate.
+- **`--with-slow` is green** — `verify.sh` tracks the `97` CPD baseline (`ArrayElements`, `PagingQuery`, and `PathSegment` promoted; duplicate domain models collapsed; shared codec helpers extracted; `CodebergRequest.*` builders qualified; `ApiPipeline` response settlement unified; scoped Actions, Webhook, and Quota request builders centralized) and enforces the CRAP ≤ 30 gate.
 - **Property coverage across all three `PLAN.md` §6.3 areas** — 20 ScalaCheck suites under `./verify.sh --properties` covering `domain` (9), `core` (6), `codec` (4), and `client` (1, `PageWalkProps`).
 
 ## Nice to have — post-0.1.1

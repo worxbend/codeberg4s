@@ -26,6 +26,14 @@ final class ApiTokenSuite extends FunSuite:
   test("a leading hard control is rejected rather than trimmed off the token"):
     assertEquals(field(ApiToken.from("\u0001" + Secret)), Some("apiToken"))
 
+  test("rejects a Unicode-blank value as blank"):
+    assertEquals(ApiToken.from("\u2003"), Left(ValidationError("apiToken", "must not be blank")))
+
+  test("rejects non-Latin-1 characters without echoing the rejected token"):
+    val rejected = ApiToken.from(s"$Secret☃")
+    assertEquals(rejected, Left(ValidationError("apiToken", "must contain only Latin-1 characters")))
+    assert(!rejected.swap.toOption.exists(_.message.contains(Secret)))
+
   test("the rejection message never echoes the rejected input"):
     ApiToken.from(s"$Secret\r\nX-Injected: 1") match
       case Left(error) => assert(!error.message.contains(Secret), error.message)

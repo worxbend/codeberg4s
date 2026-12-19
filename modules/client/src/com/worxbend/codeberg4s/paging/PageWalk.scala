@@ -4,7 +4,7 @@ import com.worxbend.codeberg4s.{CodebergError, CodebergException}
 
 import scala.collection.immutable.VectorBuilder
 import scala.concurrent.{ExecutionContext, Future}
-import scala.util.{Failure, Success}
+import scala.util.{Failure, Success, Try}
 
 /** Walks a paged endpoint without every listing having to grow its own `listAll`.
   *
@@ -139,7 +139,8 @@ object PageWalk:
       */
     def all[A](first: PageParams)(fetch: PageParams => Future[Either[CodebergError, Page[A]]])(using
         ExecutionContext): Future[Either[CodebergError, Vector[A]]] =
-      fold(first, VectorBuilder[A]())(fetch)((builder, page) => builder ++= page.items).map(_.map(_.result()))
+      fold(first, VectorBuilder[A]())(fetch)((builder, page) => builder ++= page.items)
+        .map(_.map(_.result()))(using ExecutionContext.parasitic)
 
     /** Folds over every page from `first` onward, stopping at the first page that came back a `Left`.
       *
@@ -192,12 +193,15 @@ object PageWalk:
   /** Reads a convenience-rail operation as an `.attempt`-rail one, so both rails share the single loop. */
   private def lift[A](
       fetch: PageParams => Future[Page[A]]
-  )(using ExecutionContext): PageParams => Future[Either[CodebergError, Page[A]]] =
-    params => fetch(params).map(Right(_))
+  ): PageParams => Future[Either[CodebergError, Page[A]]] =
+    params => fetch(params).map(Right(_))(using ExecutionContext.parasitic)
 
   /** Puts an `.attempt`-rail result back on the convenience rail, a `Left` becoming a failed `Future`. */
-  private def raise[B](walk: Future[Either[CodebergError, B]])(using ExecutionContext): Future[B] =
-    walk.transform:
+  private def raise[B](walk: Future[Either[CodebergError, B]]): Future[B] =
+    walk.transform(unwrapResult)(using ExecutionContext.parasitic)
+
+  private def unwrapResult[B](outcome: Try[Either[CodebergError, B]]): Try[B] =
+    outcome match
       case Success(Right(value)) => Success(value)
       case Success(Left(error))  => Failure(CodebergException(error))
       case Failure(cause)        => Failure(cause)

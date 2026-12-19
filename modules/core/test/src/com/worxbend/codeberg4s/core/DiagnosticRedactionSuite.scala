@@ -5,7 +5,7 @@ import com.worxbend.codeberg4s.{CodebergError, TransportCause, ValidationError}
 
 import munit.FunSuite
 
-import java.nio.charset.StandardCharsets
+import java.nio.charset.{Charset, StandardCharsets}
 import java.util.Base64
 
 final class DiagnosticRedactionSuite extends FunSuite:
@@ -187,7 +187,7 @@ final class DiagnosticRedactionSuite extends FunSuite:
   test("excerpt never leaks a truncated credential prefix on surrogate-shortened window boundaries"):
     val secret    = "secret12😀"
     val encoded   = Redaction.percentEncode(secret)
-    val redaction = token(secret)
+    val redaction = basic("u", secret)
 
     Vector(25, CodebergError.MaxSnippetLength).foreach: maxChars =>
       val windowChars = maxChars + encoded.length
@@ -204,3 +204,35 @@ final class DiagnosticRedactionSuite extends FunSuite:
       val boundaryExcerpt = redaction.excerpt(boundaryBody, maxChars)
       assertEquals(boundaryExcerpt, "x".repeat(maxChars - 1) + "*")
       assert(!boundaryExcerpt.contains("secret"), s"boundary secret leaked at maxChars=$maxChars: $boundaryExcerpt")
+
+  test("excerpt scrubs secrets in ISO-2022-JP bodies with leading ESC ( B padding straddling the byte cutoff"):
+    val iso2022Jp = Charset.forName("ISO-2022-JP")
+    val escAscii  = Array[Byte](0x1B, 0x28, 0x42)
+    val secret    = "secret-token-1234"
+    val redaction = token(secret)
+
+    def paddedBody(escRepeats: Int, payload: String): ResponseBody =
+      val padding = Array.tabulate(escRepeats * escAscii.length)(i => escAscii(i % escAscii.length))
+      ResponseBody.of(padding ++ payload.getBytes(iso2022Jp), iso2022Jp)
+
+    // Repeat ESC ( B so the secret straddles both 4x and 8x naive byte cutoffs and far beyond them.
+    val maxChars = 10
+    Vector(36, 73, 400).foreach: repeats =>
+      val body    = paddedBody(repeats, s"ab$secret-tail")
+      val excerpt = redaction.excerpt(body, maxChars)
+      assertEquals(excerpt, s"ab${Redaction.Mask}")
+      assert(!excerpt.contains("secret"), s"credential prefix leaked at repeats=$repeats: $excerpt")
+
+      val widerExcerpt = redaction.excerpt(body, 25)
+      assertEquals(widerExcerpt, s"ab${Redaction.Mask}-tail")
+      assert(!widerExcerpt.contains("secret"), s"credential prefix leaked at wider repeats=$repeats: $widerExcerpt")
+
+    // Secret straddling maxChars after leading ESC ( B padding and Kanji switch sequences.
+    val mixedBody    = paddedBody(200, s"日本語ab$secret-and-a-long-tail")
+    val mixedExcerpt = redaction.excerpt(mixedBody, 8)
+    assertEquals(mixedExcerpt, s"日本語ab${Redaction.Mask}")
+    assert(!mixedExcerpt.contains("secret"), s"credential prefix leaked in mixed ISO-2022-JP: $mixedExcerpt")
+
+    // Int.MaxValue bound on a stateful charset must not overflow or over-allocate.
+    val unbounded = redaction.excerpt(paddedBody(50, s"hello $secret"), Int.MaxValue)
+    assertEquals(unbounded, s"hello ${Redaction.Mask}")

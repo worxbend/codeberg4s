@@ -1,16 +1,9 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, Exec}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.hooks.{
-  CreateHook,
-  EditHook,
-  HookId,
-  Webhook,
-  WebhookDecoders,
-  WebhookScopeRequests
-}
+import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookScopeRequests}
 
 import scala.concurrent.Future
 
@@ -62,10 +55,15 @@ import scala.concurrent.Future
   *     both, so a caller checking only for `422` will miss half of them.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
-  *     reported as `$` and the reason is a fixed placeholder, because every read here goes through a
-  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]] decoder; the status, operation, timing and withheld byte count
-  *     remain.
+  *     reported as `$`, the reason is a fixed placeholder, and the excerpt is
+  *     [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]], because every decoder here is
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
+  *
+  * For the four operations backed by [[com.worxbend.codeberg4s.core.Decode.sensitive]] ([[list]], [[get]], [[create]],
+  * [[edit]]), [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]].
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is
   * an already-validated type.
@@ -108,7 +106,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the page to fetch and how many hooks it may hold
     */
   def list(org: OrgName, params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(OrganizationHookApi.listRequest(org, params), params)(using WebhookDecoders.webhooks)
+    WebhookScopeRequests.list(pipeline, OrganizationHookApi.ListOperation, OrganizationHookApi.hooksPath(org), params)
 
   /** Reads one webhook — `GET /orgs/{org}/hooks/{id}`.
     *
@@ -121,8 +119,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the hook's instance-wide identifier
     */
   def get(org: OrgName, id: HookId): Future[Webhook] =
-    pipeline.call(OrganizationHookApi.getRequest(org, id), RetryEligibility.IdempotentOnly)(using
-      WebhookDecoders.webhook)
+    WebhookScopeRequests.get(pipeline, OrganizationHookApi.GetOperation, OrganizationHookApi.hooksPath(org), id)
 
   /** Creates a webhook on the organisation — `POST /orgs/{org}/hooks`.
     *
@@ -144,7 +141,12 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the hook to create; its secret, if any, travels once and never comes back
     */
   def create(org: OrgName, command: CreateHook): Future[Webhook] =
-    pipeline.call(OrganizationHookApi.createRequest(org, command), RetryEligibility.Never)(using WebhookDecoders.webhook)
+    WebhookScopeRequests.create(
+      pipeline,
+      OrganizationHookApi.CreateOperation,
+      OrganizationHookApi.hooksPath(org),
+      command,
+    )
 
   /** Edits a webhook — `PATCH /orgs/{org}/hooks/{id}`.
     *
@@ -169,8 +171,13 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   what to change; an empty command is a well-formed request that changes nothing
     */
   def edit(org: OrgName, id: HookId, command: EditHook): Future[Webhook] =
-    pipeline.call(OrganizationHookApi.editRequest(org, id, command), RetryEligibility.Never)(using
-      WebhookDecoders.webhook)
+    WebhookScopeRequests.edit(
+      pipeline,
+      OrganizationHookApi.EditOperation,
+      OrganizationHookApi.hooksPath(org),
+      id,
+      command,
+    )
 
   /** Deletes a webhook — `DELETE /orgs/{org}/hooks/{id}`.
     *
@@ -189,7 +196,7 @@ final class OrganizationHookApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     *   the hook's instance-wide identifier
     */
   def delete(org: OrgName, id: HookId): Future[Unit] =
-    pipeline.callUnit(OrganizationHookApi.deleteRequest(org, id), RetryEligibility.AlwaysRetry)
+    WebhookScopeRequests.delete(pipeline, OrganizationHookApi.DeleteOperation, OrganizationHookApi.hooksPath(org), id)
 
 /** The requests [[OrganizationHookApi]] issues, its operation ids, and its typed rail. */
 object OrganizationHookApi:
@@ -240,21 +247,6 @@ object OrganizationHookApi:
     /** [[OrganizationHookApi.delete]] with its failure as a value. */
     def delete(org: OrgName, id: HookId): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.delete(org, id))
-
-  private def listRequest(org: OrgName, params: PageParams): CodebergRequest =
-    WebhookScopeRequests.list(ListOperation, hooksPath(org), params)
-
-  private def getRequest(org: OrgName, id: HookId): CodebergRequest =
-    WebhookScopeRequests.get(GetOperation, hooksPath(org), id)
-
-  private def createRequest(org: OrgName, command: CreateHook): CodebergRequest =
-    WebhookScopeRequests.create(CreateOperation, hooksPath(org), command)
-
-  private def editRequest(org: OrgName, id: HookId, command: EditHook): CodebergRequest =
-    WebhookScopeRequests.edit(EditOperation, hooksPath(org), id, command)
-
-  private def deleteRequest(org: OrgName, id: HookId): CodebergRequest =
-    WebhookScopeRequests.delete(DeleteOperation, hooksPath(org), id)
 
   private def hooksPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ HooksSegment

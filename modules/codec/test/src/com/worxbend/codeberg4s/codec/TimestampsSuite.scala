@@ -214,3 +214,42 @@ final class TimestampsSuite extends FunSuite:
       "2400-02-29T23:59:59.000999Z",
     ).map(Instant.parse).foreach: instant =>
       assertEquals(Timestamps.parse(Timestamps.render(instant)), Some(instant.truncatedTo(ChronoUnit.SECONDS)))
+
+  test("nanosecond boundaries around Instant.EPOCH and GoZero behave identically on fast and fallback paths"):
+    val beforeEpoch  = Instant.parse("1969-12-31T23:59:59.999999999Z")
+    val afterEpoch   = Instant.parse("1970-01-01T00:00:00.000000001Z")
+    val beforeGoZero = Instant.parse("0000-12-31T23:59:59.999999999Z")
+    val afterGoZero  = Instant.parse("0001-01-01T00:00:00.000000001Z")
+
+    // Instant.EPOCH boundaries (fast path and lowercase-t/z fallback path)
+    assertEquals(Timestamps.parse("1969-12-31T23:59:59.999999999Z"), None)
+    assertEquals(Timestamps.parse("1969-12-31t23:59:59.999999999z"), None)
+    assertEquals(Timestamps.parseGit("1969-12-31T23:59:59.999999999Z"), Some(beforeEpoch))
+    assertEquals(Timestamps.parseGit("1969-12-31t23:59:59.999999999z"), Some(beforeEpoch))
+
+    assertEquals(Timestamps.parse("1970-01-01T00:00:00.000000000Z"), None)
+    assertEquals(Timestamps.parse("1970-01-01t00:00:00z"), None)
+    assertEquals(Timestamps.parse("1970-01-01T00:00Z"), None)
+    assertEquals(Timestamps.parseGit("1970-01-01T00:00:00.000000000Z"), Some(Instant.EPOCH))
+    assertEquals(Timestamps.parseGit("1970-01-01t00:00:00z"), Some(Instant.EPOCH))
+
+    assertEquals(Timestamps.parse("1970-01-01T00:00:00.000000001Z"), Some(afterEpoch))
+    assertEquals(Timestamps.parse("1970-01-01T01:00:00.000000001+01:00"), Some(afterEpoch))
+    assertEquals(Timestamps.parse("1970-01-01t00:00:00.000000001z"), Some(afterEpoch))
+    assertEquals(Timestamps.parseGit("1970-01-01T00:00:00.000000001Z"), Some(afterEpoch))
+
+    // GoZero boundaries (fast path and lowercase-t/z fallback path)
+    assertEquals(Timestamps.parse("0000-12-31T23:59:59.999999999Z"), None)
+    assertEquals(Timestamps.parseGit("0000-12-31T23:59:59.999999999Z"), Some(beforeGoZero))
+    assertEquals(Timestamps.parseGit("0000-12-31t23:59:59.999999999z"), Some(beforeGoZero))
+
+    assertEquals(Timestamps.parse("0001-01-01T00:00:00.000000000Z"), None)
+    assertEquals(Timestamps.parseGit("0001-01-01T00:00:00.000000000Z"), None)
+    assertEquals(Timestamps.parseGit("0001-01-01T01:00:00+01:00"), None)
+    assertEquals(Timestamps.parseGit("0001-01-01t00:00:00z"), None)
+    assertEquals(Timestamps.parseGit("0001-01-01T00:00Z"), None)
+
+    assertEquals(Timestamps.parse("0001-01-01T00:00:00.000000001Z"), None)
+    assertEquals(Timestamps.parseGit("0001-01-01T00:00:00.000000001Z"), Some(afterGoZero))
+    assertEquals(Timestamps.parseGit("0001-01-01T01:00:00.000000001+01:00"), Some(afterGoZero))
+    assertEquals(Timestamps.parseGit("0001-01-01t00:00:00.000000001z"), Some(afterGoZero))

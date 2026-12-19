@@ -59,9 +59,11 @@ The version string decomposes as:
 - `+gitea-1.22.0` — the Gitea API compatibility level Forgejo advertises.
 
 Codeberg tracks a Forgejo development branch, so this string moves between
-deploys. The nightly spec-drift detector (PLAN.md §7 Phase 4) compares the live
-document against this pinned copy and opens an issue on divergence rather than
-breaking the build.
+deploys. The nightly spec-drift detector (`.github/workflows/nightly.yml`,
+PLAN.md §7 Phase 4) compares the live document against this pinned copy and
+emits a workflow warning and truncated diff in the job summary on divergence
+(uploading the live copy as a workflow artifact) rather than breaking the build
+or opening an issue.
 
 ## 4. Spec shape
 

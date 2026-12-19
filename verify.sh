@@ -85,7 +85,14 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-19 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
-# tokens — 100 groups, after standardizing qualified `CodebergRequest.*`
+# tokens — 97 groups, after centralizing scoped Actions, Webhook, and Quota
+# pipeline execution in `ActionScopeRequests`, `WebhookScopeRequests`, and
+# `QuotaScopeRequests` and removing companion-private `*Request` forwarders
+# across the 8 scoped API classes. Previously on 2026-12-19 with PMD 7.30.0 it
+# read 99 groups, after merging the duplicated response-settlement dispatch
+# in `ApiPipeline` (`settleObservedResponse`/`settleSilent` -> `settleResponse`).
+# Previously on 2026-12-19 with PMD 7.30.0 it read 100 groups, after
+# standardizing qualified `CodebergRequest.*`
 # builders across the remaining 47 `modules/client/src` files (removing their
 # redundant `CodebergRequest.{...}` member imports). Previously on 2026-12-19
 # with PMD 7.30.0 it read 116 groups, after the Forgejo 17 API sync dropped
@@ -161,7 +168,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=100
+readonly CPD_BASELINE_GROUPS=97
 
 with_slow=false
 nightly=false

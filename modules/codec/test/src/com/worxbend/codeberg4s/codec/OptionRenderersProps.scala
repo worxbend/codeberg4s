@@ -4,25 +4,27 @@ import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.issues.*
 import com.worxbend.codeberg4s.issues.wire.*
+import com.worxbend.codeberg4s.miscellaneous.wire.{MarkdownOptionDto, MarkupOptionDto}
+import com.worxbend.codeberg4s.miscellaneous.{MarkdownRenderRequest, MarkupRenderRequest}
 import com.worxbend.codeberg4s.organizations.*
 import com.worxbend.codeberg4s.organizations.wire.*
 import com.worxbend.codeberg4s.pulls.*
 import com.worxbend.codeberg4s.pulls.wire.*
-import com.worxbend.codeberg4s.repositories.BranchName
-import com.worxbend.codeberg4s.repositories.TagName
 import com.worxbend.codeberg4s.repositories.access.*
 import com.worxbend.codeberg4s.repositories.access.wire.*
 import com.worxbend.codeberg4s.repositories.actions.*
 import com.worxbend.codeberg4s.repositories.actions.wire.*
 import com.worxbend.codeberg4s.repositories.admin.*
 import com.worxbend.codeberg4s.repositories.admin.wire.*
-import com.worxbend.codeberg4s.repositories.gitdata.ApplyDiffPatch
 import com.worxbend.codeberg4s.repositories.gitdata.wire.DiffPatchOptionsDto
 import com.worxbend.codeberg4s.repositories.gitdata.wire.NoteOptionsDto
+import com.worxbend.codeberg4s.repositories.gitdata.{ApplyDiffPatch, GitAuthor}
 import com.worxbend.codeberg4s.repositories.hooks.*
 import com.worxbend.codeberg4s.repositories.hooks.wire.*
 import com.worxbend.codeberg4s.repositories.publishing.*
 import com.worxbend.codeberg4s.repositories.publishing.wire.*
+import com.worxbend.codeberg4s.repositories.{BranchName, CommitSha, ContentPath, TagName}
+import com.worxbend.codeberg4s.users.Username
 import com.worxbend.codeberg4s.users.account.wire.*
 import com.worxbend.codeberg4s.users.account.{CreateRepository as UserCreateRepository, *}
 import com.worxbend.codeberg4s.users.social.*
@@ -63,6 +65,12 @@ final class OptionRenderersProps extends PropertyBase:
   private val sampleColor: LabelColor       = LabelColor.from("ee0701").getOrElse(sys.error("valid color"))
   private val sampleHead: PullRequestHead   = PullRequestHead.branch(sampleBranch)
   private val sampleVar: VariableName       = VariableName.from("MY_VAR").getOrElse(sys.error("valid variable"))
+  private val sampleUser: Username          = Username.from("alice").getOrElse(sys.error("valid user"))
+  private val sampleLabelId: LabelId        = LabelId.from(7L).getOrElse(sys.error("valid label id"))
+  private val sampleTeamId: TeamId          = TeamId.from(42L).getOrElse(sys.error("valid team id"))
+  private val sampleSha: CommitSha          =
+    CommitSha.from("0123456789abcdef0123456789abcdef01234567").getOrElse(sys.error("valid sha"))
+  private val samplePath: ContentPath       = ContentPath.from("docs/guide.md").getOrElse(sys.error("valid path"))
   private val sampleInstant: Instant        = Instant.parse("2026-12-31T12:00:00Z")
 
   private val nonBlankBody: Gen[String] = PropertyBase.escapingText.map(text => s"x${text}x")
@@ -85,6 +93,23 @@ final class OptionRenderersProps extends PropertyBase:
               case other => Prop.falsified.label(s"field '$key' expected '$value', got $other in $rendered")
             acc && fieldCheck
 
+  private def assertNestedStringFields(rendered: String, nestedKey: String, expected: (String, String)*): Prop =
+    parseObject(rendered) match
+      case Left(problem) => Prop.falsified.label(problem)
+      case Right(fields) =>
+        fields.get(nestedKey) match
+          case Some(JsonValue.Obj(entries)) =>
+            val nested = entries.toMap
+            expected.foldLeft(Prop.passed):
+              case (acc, (key, value)) =>
+                val fieldCheck = nested.get(key) match
+                  case Some(JsonValue.Str(actual)) if actual.equals(value) => Prop.passed
+                  case other                                               =>
+                    Prop.falsified.label(s"nested '$nestedKey.$key' expected '$value', got $other in $rendered")
+                acc && fieldCheck
+          case other                        =>
+            Prop.falsified.label(s"field '$nestedKey' expected JSON object, got $other in $rendered")
+
   property("issue option renderers produce valid JSON and preserve escaped text".tag(Property)):
     forAll(safeTitle, nonBlankBody, PropertyBase.escapingText) { (titleText, bodyText, freeText) =>
       val createIssue = CreateIssue
@@ -102,6 +127,9 @@ final class OptionRenderersProps extends PropertyBase:
       val editMs      = EditMilestone.Empty.renamedTo(freeText).describedAs(freeText)
       val editAttach  = EditAttachment.Empty.renamedTo(freeText).pointingAt(freeText)
       val lockIssue   = LockIssue.withReason(freeText)
+      val labelUpdate =
+        LabelUpdate.of(Vector(LabelRef.ById(sampleLabelId), LabelRef.ByName(sampleLabel))).recordedAt(sampleInstant)
+      val labelRemove = LabelRemoval.Empty.recordedAt(sampleInstant)
 
       assertStringFields(
         CreateIssueOptionDto.render(createIssue),
@@ -133,6 +161,19 @@ final class OptionRenderersProps extends PropertyBase:
       assertStringFields(IssueLockOptionDto.render(lockIssue), "reason" -> freeText) &&
       assertStringFields(IssueLockOptionDto.render(LockIssue.Empty)) &&
       assertStringFields(
+        IssueLabelsOptionDto.renderUpdate(labelUpdate),
+        "updated_at" -> Timestamps.render(sampleInstant),
+      ) &&
+      Prop.propBoolean(
+        parseObject(IssueLabelsOptionDto.renderUpdate(labelUpdate))
+          .exists(_.get("labels").equals(Some(JsonValue.Arr(JsonValue.Int64(7L), JsonValue.Str(sampleLabel.value)))))
+      ) &&
+      assertStringFields(
+        IssueLabelsOptionDto.renderRemoval(labelRemove),
+        "updated_at" -> Timestamps.render(sampleInstant),
+      ) &&
+      Prop.propBoolean(parseObject(IssueLabelsOptionDto.renderRemoval(LabelRemoval.Empty)).equals(Right(Map.empty))) &&
+      assertStringFields(
         EditDeadlineOptionDto.renderOptional(Some(sampleInstant)),
         "due_date" -> Timestamps.render(sampleInstant),
       ) &&
@@ -143,20 +184,21 @@ final class OptionRenderersProps extends PropertyBase:
 
   property("pull request option renderers produce valid JSON and preserve escaped text".tag(Property)):
     forAll(safeTitle, nonBlankBody, PropertyBase.escapingText) { (titleText, bodyText, freeText) =>
-      val createPr = CreatePullRequest
+      val createPr  = CreatePullRequest
         .of(titleText, sampleHead, sampleBranch)
         .getOrElse(sys.error(s"valid PR: $titleText"))
         .withBody(freeText)
-      val editPr   = EditPullRequest.Empty.withTitle(freeText).withBody(freeText)
-      val mergePr  = MergePullRequest
+      val editPr    = EditPullRequest.Empty.withTitle(freeText).withBody(freeText)
+      val mergePr   = MergePullRequest
         .using(MergeStyle.Merge)
         .getOrElse(sys.error("valid style"))
         .withTitle(freeText)
         .withMessage(freeText)
-      val createRv = CreateReview.Empty.withBody(freeText)
-      val dismiss  = DismissReview.Empty.withMessage(freeText)
-      val submit   = SubmitReview.saying(ReviewState.Comment).withBody(freeText)
-      val comment  = NewReviewComment.onFile("src/Main.scala", bodyText).getOrElse(sys.error("valid comment"))
+      val createRv  = CreateReview.Empty.withBody(freeText)
+      val dismiss   = DismissReview.Empty.withMessage(freeText)
+      val submit    = SubmitReview.saying(ReviewState.Comment).withBody(freeText)
+      val comment   = NewReviewComment.onFile("src/Main.scala", bodyText).getOrElse(sys.error("valid comment"))
+      val reviewReq = ReviewRequest(Vector(sampleUser), Vector(freeText))
 
       assertStringFields(CreatePullRequestOptionDto.render(createPr), "title" -> createPr.title, "body" -> freeText) &&
       assertStringFields(EditPullRequestOptionDto.render(editPr), "title" -> freeText, "body" -> freeText) &&
@@ -168,7 +210,18 @@ final class OptionRenderersProps extends PropertyBase:
       assertStringFields(CreatePullReviewOptionsDto.render(createRv), "body" -> freeText) &&
       assertStringFields(DismissPullReviewOptionsDto.render(dismiss), "message" -> freeText) &&
       assertStringFields(SubmitPullReviewOptionsDto.render(submit), "body" -> freeText) &&
-      assertStringFields(NewReviewCommentDto.render(comment), "body" -> comment.body, "path" -> "src/Main.scala")
+      assertStringFields(NewReviewCommentDto.render(comment), "body" -> comment.body, "path" -> "src/Main.scala") &&
+      Prop.propBoolean(
+        parseObject(PullReviewRequestOptionsDto.render(reviewReq)).equals(
+          Right(
+            Map(
+              "reviewers"      -> JsonValue.Arr(JsonValue.Str(sampleUser.value)),
+              "team_reviewers" -> JsonValue.Arr(JsonValue.Str(freeText)),
+            )
+          )
+        )
+      ) &&
+      Prop.propBoolean(parseObject(PullReviewRequestOptionsDto.render(ReviewRequest.Empty)).equals(Right(Map.empty)))
     }
 
   property("repository option renderers produce valid JSON and preserve escaped text".tag(Property)):
@@ -193,9 +246,14 @@ final class OptionRenderersProps extends PropertyBase:
       val createTag  = CreateTag.of(sampleTag).annotated(freeText).at(freeText)
       val createVar  = CreateVariable.of(freeText)
       val updateVar  = UpdateVariable.of(freeText).movedTo(sampleVar)
-      val diffPatch  = ApplyDiffPatch.of(freeText).withMessage(freeText)
+      val diffPatch  = ApplyDiffPatch
+        .of(freeText)
+        .withMessage(freeText)
+        .authoredBy(GitAuthor(freeText, freeText))
+        .committedBy(GitAuthor(freeText, freeText))
       val pushMirror =
         CreatePushMirror.to("https://codeberg.org/worxbend/codeberg4s.git").every(freeText).onlyBranches(freeText)
+      val diffJson   = DiffPatchOptionsDto.render(diffPatch)
 
       assertStringFields(
         RepositoryOptionDto.renderCreate(createRepo),
@@ -224,7 +282,9 @@ final class OptionRenderersProps extends PropertyBase:
       assertStringFields(VariableOptionDto.renderCreate(createVar), "value" -> freeText) &&
       assertStringFields(VariableOptionDto.renderUpdate(updateVar), "value" -> freeText, "name" -> sampleVar.value) &&
       assertStringFields(NoteOptionsDto.render(freeText), "message" -> freeText) &&
-      assertStringFields(DiffPatchOptionsDto.render(diffPatch), "content" -> freeText, "message" -> freeText) &&
+      assertStringFields(diffJson, "content" -> freeText, "message" -> freeText) &&
+      assertNestedStringFields(diffJson, "author", "name" -> freeText, "email" -> freeText) &&
+      assertNestedStringFields(diffJson, "committer", "name" -> freeText, "email" -> freeText) &&
       assertStringFields(PushMirrorOptionDto.render(pushMirror), "interval" -> freeText, "branch_filter" -> freeText)
     }
 
@@ -341,11 +401,31 @@ final class OptionRenderersProps extends PropertyBase:
         .authenticatedAs(freeText, cred)
         .every(freeText)
         .withLfsFrom(freeText)
-      val createFile = CreateFile.of(FileBytes.ofText(freeText)).committing(CommitOptions.Default.describedAs(freeText))
-      val secretVal  = SecretValue.from(requiredText).getOrElse(sys.error("non-empty secret"))
-      val regRunner  = RegisterRunner.named(titleText).getOrElse(sys.error("valid runner")).describedAs(freeText)
-      val dispatch   = DispatchWorkflow.on(titleText).getOrElse(sys.error("valid ref")).withInput("k", freeText)
-      val deployKey  = CreateDeployKey.of(titleText, titleText).getOrElse(sys.error("valid deploy key"))
+      val commitOpts = CommitOptions.Default
+        .describedAs(freeText)
+        .authoredBy(CommitIdentity(Some(freeText), Some(freeText)))
+        .committedBy(CommitIdentity(Some(freeText), Some(freeText)))
+      val createFile = CreateFile.of(FileBytes.ofText(freeText)).committing(commitOpts)
+      val updateFile = UpdateFile.of(FileBytes.ofText(freeText), sampleSha).movedFrom(samplePath).committing(commitOpts)
+      val deleteFile = DeleteFile.of(sampleSha).committing(commitOpts)
+      val changeFiles  = ChangeFiles
+        .of(FileOperation.Create(samplePath, FileBytes.ofText(freeText)))
+        .and(FileOperation.Update(samplePath, FileBytes.ofText(freeText), sampleSha, Some(samplePath)))
+        .and(FileOperation.Delete(samplePath, sampleSha))
+        .committing(commitOpts)
+      val createBranch = CreateBranch.named(sampleBranch).startingAt(freeText)
+      val renameBranch = RenameBranch(sampleBranch)
+      val transferRepo = TransferRepository.to(sampleOwner).grantedTo(sampleTeamId)
+      val markdownOpt  = MarkdownOptionDto.fromDomain(MarkdownRenderRequest.of(freeText))
+      val markupOpt    = MarkupOptionDto.fromDomain(MarkupRenderRequest.ofFile(freeText, freeText).onBranch(freeText))
+      val createJson   = FileOptionsDto.renderCreate(createFile)
+      val updateJson   = FileOptionsDto.renderUpdate(updateFile)
+      val deleteJson   = FileOptionsDto.renderDelete(deleteFile)
+      val changeJson   = FileOptionsDto.renderChange(changeFiles)
+      val secretVal    = SecretValue.from(requiredText).getOrElse(sys.error("non-empty secret"))
+      val regRunner    = RegisterRunner.named(titleText).getOrElse(sys.error("valid runner")).describedAs(freeText)
+      val dispatch     = DispatchWorkflow.on(titleText).getOrElse(sys.error("valid ref")).withInput("k", freeText)
+      val deployKey    = CreateDeployKey.of(titleText, titleText).getOrElse(sys.error("valid deploy key"))
 
       assertStringFields(WikiPageOptionsDto.renderCreate(createWiki), "message" -> freeText) &&
       assertStringFields(WikiPageOptionsDto.renderEdit(editWiki), "message" -> freeText) &&
@@ -369,7 +449,38 @@ final class OptionRenderersProps extends PropertyBase:
         "mirror_interval" -> freeText,
         "lfs_endpoint"    -> freeText,
       ) &&
-      assertStringFields(FileOptionsDto.renderCreate(createFile), "message" -> freeText) &&
+      assertStringFields(createJson, "message" -> freeText) &&
+      assertNestedStringFields(createJson, "author", "name" -> freeText, "email" -> freeText) &&
+      assertNestedStringFields(createJson, "committer", "name" -> freeText, "email" -> freeText) &&
+      assertStringFields(
+        updateJson,
+        "sha"       -> sampleSha.value,
+        "from_path" -> samplePath.value,
+        "message"   -> freeText,
+      ) &&
+      assertNestedStringFields(updateJson, "author", "name" -> freeText, "email" -> freeText) &&
+      assertStringFields(deleteJson, "sha" -> sampleSha.value, "message" -> freeText) &&
+      assertNestedStringFields(deleteJson, "committer", "name" -> freeText, "email" -> freeText) &&
+      assertStringFields(changeJson, "message" -> freeText) &&
+      assertStringFields(
+        BranchOptionDto.renderCreate(createBranch),
+        "new_branch_name" -> sampleBranch.value,
+        "old_ref_name"    -> freeText,
+      ) &&
+      assertStringFields(BranchOptionDto.renderRename(renameBranch), "name" -> sampleBranch.value) &&
+      assertStringFields(TransferRepoOptionDto.render(transferRepo), "new_owner" -> sampleOwner.value) &&
+      Prop.propBoolean(
+        parseObject(TransferRepoOptionDto.render(transferRepo))
+          .exists(_.get("team_ids").equals(Some(JsonValue.Arr(JsonValue.Int64(42L)))))
+      ) &&
+      assertStringFields(markdownOpt.toJson, "Text" -> freeText, "Mode" -> "markdown") &&
+      assertStringFields(
+        markupOpt.toJson,
+        "Text"       -> freeText,
+        "Mode"       -> "file",
+        "FilePath"   -> freeText,
+        "BranchPath" -> freeText,
+      ) &&
       assertStringFields(SecretOptionDto.render(secretVal), "data" -> requiredText) &&
       assertStringFields(
         RegisterRunnerOptionDto.render(regRunner),

@@ -14,13 +14,66 @@ private[codeberg4s] object NestedMembers:
 
   private val RightUnit: Either[DecodeFailure, Unit] = Right(())
 
+  /** Checks two object-array fields in order without varargs allocation. */
+  def objectArrays(fields: JsonFields, at: JsonPath, first: String, second: String): Either[DecodeFailure, Unit] =
+    kindArray2(fields, at, first, second, "an object", isObject)
+
+  /** Checks three object-array fields in order without varargs allocation. */
+  def objectArrays(
+      fields: JsonFields,
+      at: JsonPath,
+      first: String,
+      second: String,
+      third: String,
+  ): Either[DecodeFailure, Unit] =
+    kindArray3(fields, at, first, second, third, "an object", isObject)
+
   /** Checks object-array fields in declaration order and stops at the first malformed member. */
   def objectArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
     kindArrays(fields, at, names, "an object", isObject)
 
+  /** Checks two string-array fields in order without varargs allocation. */
+  def stringArrays(fields: JsonFields, at: JsonPath, first: String, second: String): Either[DecodeFailure, Unit] =
+    kindArray2(fields, at, first, second, "a string", isString)
+
+  /** Checks three string-array fields in order without varargs allocation. */
+  def stringArrays(
+      fields: JsonFields,
+      at: JsonPath,
+      first: String,
+      second: String,
+      third: String,
+  ): Either[DecodeFailure, Unit] =
+    kindArray3(fields, at, first, second, third, "a string", isString)
+
   /** Checks string-array fields in declaration order and stops at the first malformed member. */
   def stringArrays(fields: JsonFields, at: JsonPath, names: String*): Either[DecodeFailure, Unit] =
     kindArrays(fields, at, names, "a string", isString)
+
+  private def kindArray2(
+      fields: JsonFields,
+      at: JsonPath,
+      first: String,
+      second: String,
+      expected: String,
+      accepts: JsonValue => Boolean,
+  ): Either[DecodeFailure, Unit] =
+    kindArray(fields, at, first, expected, accepts) match
+      case Right(_) => kindArray(fields, at, second, expected, accepts)
+      case left     => left
+
+  private def kindArray3(
+      fields: JsonFields,
+      at: JsonPath,
+      first: String,
+      second: String,
+      third: String,
+      expected: String,
+      accepts: JsonValue => Boolean,
+  ): Either[DecodeFailure, Unit] =
+    kindArray2(fields, at, first, second, expected, accepts) match
+      case Right(_) => kindArray(fields, at, third, expected, accepts)
+      case left     => left
 
   private def kindArrays(
       fields: JsonFields,
@@ -42,7 +95,7 @@ private[codeberg4s] object NestedMembers:
     case _                => false
 
   private val isObjectOrNull: JsonValue => Boolean =
-    case JsonValue.Null | JsonValue.Obj(_) => true
+    case JsonValue.Null | _: JsonValue.Obj => true
     case _ => false
 
   private val isString: JsonValue => Boolean =

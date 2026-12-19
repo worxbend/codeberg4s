@@ -27,7 +27,7 @@ aspirational, and it distinguishes four things:
 | Linter / semantic rules             | Scalafix, `mill modules.__.fix`, rules in `.scalafix.conf`                       | Wired  |
 | Coverage                            | scoverage via `mill-contrib-scoverage`; thresholds in `scripts/coverage-gate.sc`, called by `verify.sh` | Wired (report + gate script) |
 | Mutation tool (`mutate4*`)          | **Stryker4s 1.1.1** command runner over `domain` + `core` + `codec`, wrapped by `scripts/mutate.sh` | **Runner proven, result not** |
-| DRY tool (`dry4*`)                  | **PMD 7.30.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`100` in `verify.sh`); raw `--gate` mode red above 0 |
+| DRY tool (`dry4*`)                  | **PMD 7.30.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`97` in `verify.sh`); raw `--gate` mode red above 0 |
 | CRAP tool (`crap4*`)                | `scripts/crap.sc` — CRAP = `comp² × (1 − cov)³ + comp`, from the scoverage XML  | Wired; **complexity is a documented proxy, not a CFG analysis** |
 | Integration / environmentally unsuitable boundary | `modules/it`, Testcontainers-Forgejo plus an opt-in live smoke suite, excluded from the default run | Wired  |
 | Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 20 suites across `domain`, `core`, `codec` and `client` |
@@ -53,13 +53,15 @@ it reports are genuine. It is a real gate, not a stub.
 Because tracked duplication remains above zero, `scripts/cpd.sh` in raw gate
 mode exits 1 today. `./verify.sh --with-slow` runs `scripts/cpd.sh --report` and
 compares against `CPD_BASELINE_GROUPS` in `verify.sh`, which was lowered to
-**100 groups at the 40-token threshold** on 2026-12-19 (down from 116 earlier on
-2026-12-19, 118 on 2026-12-12, and 151 on 2026-09-30 after switching to
-`groupedImports = Merge`, promoting `ArrayElements`, `PagingQuery`, and
-`PathSegment` in `docs/LEDGER.md`, collapsing duplicated domain models,
-extracting shared codec request/projection helpers, and standardizing qualified
-`CodebergRequest.*` builders across `modules/client/src`, down from an earlier
-378-group measurement under exploded imports). The gate fails
+**97 groups at the 40-token threshold** on 2026-12-19 (down from 99, 100, and
+116 earlier on 2026-12-19, 118 on 2026-12-12, and 151 on 2026-09-30 after
+switching to `groupedImports = Merge`, promoting `ArrayElements`,
+`PagingQuery`, and `PathSegment` in `docs/LEDGER.md`, collapsing duplicated
+domain models, extracting shared codec request/projection helpers,
+standardizing qualified `CodebergRequest.*` builders across
+`modules/client/src`, unifying `ApiPipeline` response settlement, and
+centralizing scoped Actions, Webhook, and Quota request builders, down from an
+earlier 378-group measurement under exploded imports). The gate fails
 only when the count rises above that recorded baseline. The recorded number is
 debt written down, not debt forgiven, and nobody should lower `CPD_MIN_TOKENS`
 instead — that is a threshold change and needs an ADR per `PLAN.md` §8.
@@ -148,7 +150,7 @@ wrap); and manifests are tool-managed — never hand-edited.
 - **Inspect `--help` or the docs before relying on an unfamiliar command.**
 - **Run `./verify.sh` before every handoff.** The ordered gate is §6.6 of
   `PLAN.md`; the script is the executable copy of it. Acceptance is dormant,
-  while CPD (against baseline `100`) and CRAP (limit `30`) run under
+  while CPD (against baseline `97`) and CRAP (limit `30`) run under
   `./verify.sh --with-slow`; a green `./verify.sh` certifies formatting, lint, a
   zero-warning compile, the unit suite, the architecture boundaries, and the
   coverage gate.

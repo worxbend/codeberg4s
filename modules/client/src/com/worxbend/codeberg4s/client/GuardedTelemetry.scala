@@ -57,8 +57,9 @@ private[codeberg4s] final class GuardedTelemetry(sink: Telemetry[Future])(using 
     try
       val effect = callback
       effect.value match
-        case Some(Success(())) => Future.unit
-        case _                 => effect.transform(GuardedTelemetry.swallowed)
+        case Some(Success(()))    => Future.unit
+        case Some(Failure(error)) => if FailureCauses.mustPropagate(error) then effect else Future.unit
+        case None                 => effect.transform(GuardedTelemetry.swallowed)
     catch
       case NonFatal(error) =>
         if FailureCauses.mustPropagate(error) then Future.failed(error) else Future.unit

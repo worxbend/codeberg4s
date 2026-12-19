@@ -45,6 +45,13 @@ final class SecretProps extends PropertyBase:
   private val secrets: Gen[String] =
     Gen.listOfN(24, Gen.oneOf(('a' to 'z') ++ ('A' to 'Z') ++ ('0' to '9'))).map(_.mkString)
 
+  private val headerHostileText: Gen[String] =
+    Gen.frequency(
+      3 -> PropertyBase.hostileText,
+      1 -> Gen.oneOf("\u2003", "\u3000", " \u2003\n", "token☃secret", "tok日en", "token-é"),
+      1 -> Gen.nonEmptyListOf(Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '☃', 'é')).map(_.mkString),
+    )
+
   private def tokenOf(secret: String): ApiToken =
     ApiToken.from(secret) match
       case Right(token) => token
@@ -266,16 +273,22 @@ final class SecretProps extends PropertyBase:
       (teamInviteTokenOf(secret).reveal ?= secret)
     }
 
-  property("a token is accepted exactly when trimming leaves something free of control characters".tag(Property)):
-    forAll(PropertyBase.hostileText) { raw =>
+  property("a token is accepted exactly when trimming leaves non-blank Latin-1 text free of control characters".tag(
+    Property
+  )):
+    forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
       // A hard control is rejected on the raw value, so one that the trim would delete still counts.
-      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
+      val accepted =
+        !TrimmedText.hasHardControl(raw) &&
+        !trimmed.isBlank &&
+        !trimmed.exists(_.isControl) &&
+        !trimmed.exists(_ > 0xFF)
       (ApiToken.from(raw).isRight ?= accepted).label(s"from '$raw'")
     }
 
   property("an accepted token reveals exactly the trimmed input".tag(Property)):
-    forAll(PropertyBase.hostileText) { raw =>
+    forAll(headerHostileText) { raw =>
       ApiToken.from(raw) match
         case Left(_)      => Prop.passed
         case Right(token) => (token.reveal ?= raw.trim).label(s"from '$raw'")
@@ -321,10 +334,14 @@ final class SecretProps extends PropertyBase:
       hs.fold(_ => Prop.passed, _.reveal ?= raw)
     }
 
-  property("runner registration token accepts trimmed non-blank input without hard controls".tag(Property)):
+  property(
+    "runner registration token is accepted exactly when trimming leaves something free of control characters".tag(
+      Property
+    )
+  ):
     forAll(PropertyBase.hostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty
+      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
       val parsed   = RunnerRegistrationToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)

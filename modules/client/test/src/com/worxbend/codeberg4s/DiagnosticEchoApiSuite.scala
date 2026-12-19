@@ -13,9 +13,9 @@ import com.worxbend.codeberg4s.users.account.{OAuth2ApplicationDefinition, OAuth
 import com.worxbend.codeberg4s.users.social.CreateAccessToken
 
 import sttp.capabilities.Effect
-import sttp.client4.testing.RecordingBackend
+import sttp.client4.testing.{BackendStub, RecordingBackend, ResponseStub}
 import sttp.client4.{Backend, GenericRequest, Response}
-import sttp.model.Header
+import sttp.model.{Header, StatusCode}
 import sttp.monad.MonadError
 
 import munit.FunSuite
@@ -23,7 +23,7 @@ import munit.FunSuite
 import scala.concurrent.Future
 import scala.jdk.CollectionConverters.*
 
-import java.nio.charset.StandardCharsets
+import java.nio.charset.{Charset, StandardCharsets}
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -368,17 +368,28 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
           case other                                          => fail(s"expected decoder telemetry, got $other")
 
   (sensitiveReaders ++ sensitiveWrites).foreach: call =>
-    test(s"${call.name} non-2xx withholds an unconfigured body secret on both rails before telemetry"):
+    test(s"${call.name} non-2xx withholds an unconfigured body secret and request id on both rails before telemetry"):
       val observed = Observed()
-      withClient(responding(403, echoBody(issued)), basicAuth, observed): client =>
+      withClient(
+        responding(403, echoBody(issued), List(Header("X-Request-Id", s"req-$issued"))),
+        basicAuth,
+        observed,
+      ): client =>
         val outcome = both(client, call): error =>
           assertApi403(error)
           cleanError(error, Vector(issued))
+          error match
+            case CodebergError.Api(ctx, _, body, _) =>
+              assert(ctx.requestId.isEmpty, "sensitive non-2xx must withhold X-Request-Id")
+              assertEquals(body, ApiErrorBody.Empty, "sensitive non-2xx must withhold server error fields")
+            case _                                  => ()
         outcome.map: _ =>
           assertEvents(observed, Some(403))
           cleanEvents(observed, Vector(issued))
+          observed.events.foreach: (_, ctx, _) =>
+            assert(ctx.requestId.isEmpty, "sensitive non-2xx telemetry must withhold X-Request-Id")
 
-  sensitiveWrites.foreach: call =>
+  (sensitiveReaders ++ sensitiveWrites).foreach: call =>
     test(s"${call.name} transport diagnostics withhold an unconfigured body secret on both rails"):
       val observed = Observed()
       withClient(EchoBackend(responding(200, "{}"), s"request body contained $issued", false), basicAuth, observed):
@@ -606,6 +617,84 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
         clean(raised.toString, Vector(issued))
         cleanEvents(observed, Vector(issued))
         assertEquals(observed.events.map(_._1), Vector("request", "response 200", "request", "response 200"))
+
+  private val sensitiveReadSuccessBodies: Map[String, String] = Map(
+    "token listing"          -> """[{"id":42,"name":"ci","token_last_eight":"12345678"}]""",
+    "OAuth get"              -> """{"id":7,"name":"ci","client_id":"cid"}""",
+    "OAuth list"             -> """[{"id":7,"name":"ci","client_id":"cid"}]""",
+    "repository hook get"    ->
+      """{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}""",
+    "repository hook list"   ->
+      """[{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}]""",
+    "organization hook get"  ->
+      """{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}""",
+    "organization hook list" ->
+      """[{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}]""",
+    "user hook get"          ->
+      """{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}""",
+    "user hook list"         ->
+      """[{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}]""",
+    "team invitation list"   -> s"""[{"id":88,"org_id":3,"team_id":15,"email":"dev@example.org","token":"$issued"}]""",
+    "team invitation get"    -> s"""{"id":88,"org_id":3,"team_id":15,"email":"dev@example.org","token":"$issued"}""",
+    "user team invitation list" ->
+      s"""[{"id":88,"org_id":3,"team_id":15,"email":"dev@example.org","token":"$issued"}]""",
+    "user team invitation get"  -> s"""{"id":88,"org_id":3,"team_id":15,"email":"dev@example.org","token":"$issued"}""",
+    "push mirror list"          ->
+      """[{"remote_name":"upstream-mirror","remote_address":"https://remote.example/repo.git","interval":"8h","sync_on_commit":true}]""",
+    "push mirror get"           ->
+      """{"remote_name":"upstream-mirror","remote_address":"https://remote.example/repo.git","interval":"8h","sync_on_commit":true}""",
+  )
+
+  sensitiveReaders.foreach: call =>
+    test(s"${call.name} 200 success withholds X-Request-Id from onResponse telemetry on both rails"):
+      val body     = sensitiveReadSuccessBodies.getOrElse(call.name, fail(s"missing 200 fixture for ${call.name}"))
+      val observed = Observed()
+      withClient(responding(200, body, List(Header("X-Request-Id", s"req-$issued"))), basicAuth, observed): client =>
+        for
+          _     <- call.raised(client)
+          typed <- call.typed(client)
+        yield
+          assertEquals(typed, Right(()))
+          assertEquals(observed.events.map(_._1), Vector("request", "response 200", "request", "response 200"))
+          observed.events.foreach: (_, ctx, _) =>
+            assert(ctx.requestId.isEmpty, s"${call.name} 200 telemetry must withhold X-Request-Id")
+          cleanEvents(observed, Vector(issued))
+
+  test("ISO-2022-JP stateful-charset decoding failure redacts configured token across boundary on both rails"):
+    val iso2022jp   = Charset.forName("ISO-2022-JP")
+    val shiftPrefix = Array.tabulate[Byte](400 * 3): idx =>
+      idx % 3 match
+        case 0 => 0x1B.toByte
+        case 1 => '('.toByte
+        case _ => 'B'.toByte
+    val safePrefix  = "雪" + "x".repeat(CodebergError.MaxSnippetLength - 6)
+    val payloadText = safePrefix + token + " trailing data"
+    val bodyBytes   = shiftPrefix ++ payloadText.getBytes(iso2022jp)
+    val backend     = BackendStub.asynchronousFuture.whenAnyRequest.thenRespond(
+      ResponseStub.adjust(
+        bodyBytes,
+        StatusCode(200),
+        List(Header("Content-Type", "application/json; charset=ISO-2022-JP")),
+      )
+    )
+    val observed    = Observed()
+    withClient(backend, Auth.Token(orFail(ApiToken.from(token))), observed): client =>
+      val outcome = both(client, ordinary): error =>
+        cleanError(error, Vector(token))
+        error match
+          case CodebergError.DecodingFailed(_, snippet, _, _) =>
+            assert(snippet.startsWith(safePrefix), s"expected safe ISO-2022-JP prefix to survive, got: $snippet")
+            assert(!snippet.contains(token.take(5)), "stateful-charset truncation leaked a credential prefix")
+            assert(snippet.length <= CodebergError.MaxSnippetLength, "excerpt exceeded MaxSnippetLength")
+          case other                                          =>
+            fail(s"expected DecodingFailed, got $other")
+      outcome.map: _ =>
+        assertEvents(observed, Some(200))
+        observed.events.flatMap(_._3).foreach:
+          case CodebergError.DecodingFailed(_, snippet, _, _) =>
+            assert(!snippet.contains(token.take(5)), "telemetry leaked a stateful-charset credential prefix")
+          case other                                          =>
+            fail(s"expected decoder telemetry, got $other")
 
   private final class EchoBackend(delegate: Backend[Future], echo: String, synchronous: Boolean)
       extends Backend[Future]:

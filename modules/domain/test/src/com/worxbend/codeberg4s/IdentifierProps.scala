@@ -49,6 +49,7 @@ import com.worxbend.codeberg4s.repositories.actions.WorkflowFileName
 import com.worxbend.codeberg4s.repositories.admin.ActivityId
 import com.worxbend.codeberg4s.repositories.admin.MirrorName
 import com.worxbend.codeberg4s.repositories.admin.TopicId
+import com.worxbend.codeberg4s.repositories.gitdata.CompareRange
 import com.worxbend.codeberg4s.repositories.gitdata.RefName
 import com.worxbend.codeberg4s.repositories.hooks.GitHookName
 import com.worxbend.codeberg4s.repositories.hooks.HookId
@@ -63,6 +64,7 @@ import com.worxbend.codeberg4s.users.social.AccessTokenId
 import com.worxbend.codeberg4s.users.social.AccessTokenName
 import com.worxbend.codeberg4s.users.social.BlockId
 import com.worxbend.codeberg4s.users.social.GpgKeyId
+import com.worxbend.codeberg4s.users.social.GpgKeyToken
 import com.worxbend.codeberg4s.users.social.OpenPgpKeyId
 import com.worxbend.codeberg4s.users.social.RemoteFollowTarget
 import com.worxbend.codeberg4s.users.social.SshKeyId
@@ -72,6 +74,10 @@ import org.scalacheck.Prop
 import org.scalacheck.Prop.AnyOperators
 import org.scalacheck.Prop.forAll
 
+import scala.annotation.tailrec
+import scala.util.Try
+
+import java.util.Base64
 import java.util.Locale
 
 /** One opaque string type, reduced to what a property needs to talk about it.
@@ -174,6 +180,112 @@ final class IdentifierProps extends PropertyBase:
   private val segmentedText: Gen[String] =
     Gen.choose(1, 4).flatMap(count => Gen.listOfN(count, PropertyBase.plainSegment)).map(_.mkString("/"))
 
+  private val hostSegment: Gen[String] =
+    Gen.nonEmptyListOf(PropertyBase.segmentCharacter).map(_.mkString)
+
+  private val compareRangeText: Gen[String] =
+    for
+      base <- segmentedText
+      head <- segmentedText
+    yield s"$base${CompareRange.Separator}$head"
+
+  private val compareRangeCandidate: Gen[String] =
+    Gen.frequency(
+      2 ->
+        (for
+          base <- PropertyBase.hostileText
+          head <- PropertyBase.hostileText
+        yield s"$base${CompareRange.Separator}$head"),
+      1 -> PropertyBase.hostileText,
+    )
+
+  private val headerHostileText: Gen[String] =
+    Gen.frequency(
+      3 -> PropertyBase.hostileText,
+      1 -> Gen.oneOf("\u2003", "\u3000", " \u2003\n", "codeberg4s/☃", "text/plain; charset=日", "codeberg4s/é"),
+      1 -> Gen.nonEmptyListOf(Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '☃', 'é')).map(_.mkString),
+    )
+
+  private val base64Char: Gen[Char] =
+    Gen.oneOf(
+      (('A' to 'Z') ++ ('a' to 'z') ++ ('0' to '9') ++
+        Vector('+', '/', '=', '-', '_', ' ', '\r', '\n', '\t', '!', '\u0000', '\u001b')).toVector
+    )
+
+  private val base64Bytes: Gen[Array[Byte]] =
+    Gen.choose(1, 24).flatMap(length => Gen.listOfN(length, Gen.choose(Byte.MinValue, Byte.MaxValue))).map(_.toArray)
+
+  private val base64Candidate: Gen[String] =
+    val validPadded: Gen[String] =
+      for
+        bytes  <- base64Bytes
+        before <- PropertyBase.padding
+        after  <- PropertyBase.padding
+      yield s"$before${Base64.getEncoder.encodeToString(bytes)}$after"
+    val corrupted: Gen[String]   =
+      for
+        bytes  <- base64Bytes
+        extra  <- Gen.oneOf("=", "==", "\n", "\r\n", " ", "!", "\u0000", "A")
+        insert <- Gen.oneOf(0, 1, 2)
+      yield
+        val encoded = Base64.getEncoder.encodeToString(bytes)
+        insert match
+          case 0 => s"$extra$encoded"
+          case 1 => s"${encoded.take(encoded.length / 2)}$extra${encoded.drop(encoded.length / 2)}"
+          case _ => s"$encoded$extra"
+    val edgeCases: Gen[String]   = Gen.oneOf(
+      "",
+      "   ",
+      "YQ==",
+      "YR==",
+      "aGk=",
+      "aGl=",
+      "YQ",
+      "aGk",
+      "=AAA",
+      "A===",
+      "====",
+      "AA=A",
+      "AA==AAAA",
+      "AAA=AAAA",
+      "QUFB\r\nQUFB",
+      "\u0000YWJj",
+      "YWJj\u001b",
+    )
+    Gen.frequency(
+      3 -> validPadded,
+      2 -> corrupted,
+      2 -> Gen.listOf(base64Char).map(_.mkString),
+      1 -> edgeCases,
+      1 -> PropertyBase.hostileText,
+    )
+
+  private def hasValidCompareSplit(value: String): Boolean =
+    val sep                                = CompareRange.Separator
+    def isValidHalf(half: String): Boolean =
+      half.nonEmpty &&
+      isTrimmed(half) &&
+      !half.exists(_.isControl) &&
+      !half.startsWith("/") &&
+      !half.endsWith("/") &&
+      half.split('/').forall(part => part.nonEmpty && !part.equals(".") && !part.equals(".."))
+    @tailrec def loop(from: Int): Boolean  =
+      val at = value.indexOf(sep, from)
+      if at < 0 then false
+      else if isValidHalf(value.substring(0, at)) && isValidHalf(value.substring(at + sep.length)) then true
+      else loop(at + 1)
+    loop(0)
+
+  private def isCanonicalPaddedBase64(trimmed: String): Boolean =
+    val aligned = (trimmed.length & 3) match
+      case 0 => true
+      case _ => false
+    trimmed.nonEmpty &&
+    aligned &&
+    Try(Base64.getDecoder.decode(trimmed))
+      .map(decoded => Base64.getEncoder.encodeToString(decoded).equals(trimmed))
+      .getOrElse(false)
+
   private val emailText: Gen[String] =
     val part = Gen.nonEmptyListOf(PropertyBase.segmentCharacter).map(_.mkString)
     for
@@ -193,11 +305,12 @@ final class IdentifierProps extends PropertyBase:
       tail   <- Gen.oneOf("", "/api/v1", "/", "?q=1", "#f", "@h")
     yield scheme + body + tail
 
-  /** An `http` or `https` value whose authority is non-empty and does not start with a port. */
+  /** An `http` or `https` value whose authority is non-blank and does not start with a port. */
   private def hasSpeakableHost(value: String): Boolean =
     Vector("https://", "http://").find(value.startsWith).exists { scheme =>
       val authority = value.drop(scheme.length).takeWhile(char => !"/?#".contains(char))
-      authority.nonEmpty && !authority.startsWith(":")
+      val stripped  = authority.stripLeading()
+      stripped.nonEmpty && !stripped.startsWith(":")
     }
 
   private def isHexadecimal(value: String): Boolean = value.forall(digit => "0123456789abcdef".contains(digit))
@@ -213,90 +326,96 @@ final class IdentifierProps extends PropertyBase:
         !value.equals(".") &&
         !value.equals("..")
     Vector(
-      StringIdentifier("Owner", "owner", PropertyBase.plainSegment, promise, text => Owner.from(text).map(_.value)),
+      StringIdentifier(
+        "Owner",
+        "owner",
+        PropertyBase.plainSegment,
+        value => promise(value) && !value.contains(':'),
+        text  => Owner.from(text).map(_.value),
+      ),
       StringIdentifier(
         "RepoName",
         "repoName",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => RepoName.from(text).map(_.value),
+        text  => RepoName.from(text).map(_.value),
       ),
       StringIdentifier(
         "Username",
         "username",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => Username.from(text).map(_.value),
+        text  => Username.from(text).map(_.value),
       ),
       StringIdentifier(
         "OrgName",
         "orgName",
         PropertyBase.plainSegment,
         promise,
-        text                                                                      => OrgName.from(text).map(_.value),
+        text  => OrgName.from(text).map(_.value),
       ),
       StringIdentifier(
         "AccessTokenName",
         "accessTokenName",
         PropertyBase.plainSegment,
         promise,
-        text => AccessTokenName.from(text).map(_.value),
+        text  => AccessTokenName.from(text).map(_.value),
       ),
       StringIdentifier(
         "TeamSlug",
         "teamSlug",
         PropertyBase.plainSegment,
         promise,
-        text => TeamSlug.from(text).map(_.value)
+        text  => TeamSlug.from(text).map(_.value)
       ),
       StringIdentifier(
         "MirrorName",
         "mirrorName",
         PropertyBase.plainSegment,
         promise,
-        text => MirrorName.from(text).map(_.value)
+        text  => MirrorName.from(text).map(_.value)
       ),
       StringIdentifier(
         "GitHookName",
         "gitHookName",
         PropertyBase.plainSegment,
         promise,
-        text => GitHookName.from(text).map(_.value)
+        text  => GitHookName.from(text).map(_.value)
       ),
       StringIdentifier(
         "RepositoryFlag",
         "repositoryFlag",
         PropertyBase.plainSegment,
         promise,
-        text => RepositoryFlag.from(text).map(_.value)
+        text  => RepositoryFlag.from(text).map(_.value)
       ),
       StringIdentifier(
         "SecretName",
         "secretName",
         PropertyBase.plainSegment,
         promise,
-        text => SecretName.from(text).map(_.value),
+        text  => SecretName.from(text).map(_.value),
       ),
       StringIdentifier(
         "RunnerId",
         "runnerId",
         PropertyBase.plainSegment,
         promise,
-        text => RunnerId.from(text).map(_.value),
+        text  => RunnerId.from(text).map(_.value),
       ),
       StringIdentifier(
         "VariableName",
         "variableName",
         PropertyBase.plainSegment,
         promise,
-        text => VariableName.from(text).map(_.value)
+        text  => VariableName.from(text).map(_.value)
       ),
       StringIdentifier(
         "WorkflowFileName",
         "workflowFileName",
         PropertyBase.plainSegment,
         promise,
-        text => WorkflowFileName.from(text).map(_.value)
+        text  => WorkflowFileName.from(text).map(_.value)
       ),
       StringIdentifier("Topic", "topic", PropertyBase.plainSegment, promise, text => Topic.from(text).map(_.value)),
     )
@@ -311,8 +430,14 @@ final class IdentifierProps extends PropertyBase:
       isTrimmed(value) &&
       value.split('/').forall(part => part.nonEmpty && !part.equals(".") && !part.equals(".."))
     Vector(
-      StringIdentifier("BranchName", "branch", segmentedText, promise, text    => BranchName.from(text).map(_.value)),
-      StringIdentifier("TagName", "tag", segmentedText, promise, text          => TagName.from(text).map(_.value)),
+      StringIdentifier(
+        "BranchName",
+        "branch",
+        segmentedText,
+        value                                                         => promise(value) && !value.contains(':'),
+        text                                                          => BranchName.from(text).map(_.value),
+      ),
+      StringIdentifier("TagName", "tag", segmentedText, promise, text => TagName.from(text).map(_.value)),
       StringIdentifier("ContentPath", "filepath", segmentedText, promise, text => ContentPath.from(text).map(_.value)),
       StringIdentifier("RefName", "ref", segmentedText, promise, text          => RefName.from(text).map(_.value)),
       StringIdentifier("WikiPageName", "pageName", segmentedText, promise, text => WikiPageName.from(text).map(_.value)),
@@ -364,57 +489,57 @@ final class IdentifierProps extends PropertyBase:
         "UserAgent",
         "userAgent",
         PropertyBase.plainSegment,
-        promise,
-        text => UserAgent.from(text).map(_.value),
+        value => promise(value) && !value.isBlank && !value.exists(_ > 0xFF),
+        text  => UserAgent.from(text).map(_.value),
       ),
       StringIdentifier(
         "MarkdownContext",
         "markdownContext",
         PropertyBase.plainSegment,
         promise,
-        text => MarkdownContext.from(text).map(_.value),
+        text  => MarkdownContext.from(text).map(_.value),
       ),
       StringIdentifier(
         "QuotaSubject",
         "quotaSubject",
         PropertyBase.plainSegment,
         promise,
-        text => QuotaSubject.from(text).map(_.value),
+        text  => QuotaSubject.from(text).map(_.value),
       ),
       StringIdentifier(
         "TeamName",
         "teamName",
         PropertyBase.plainSegment,
         promise,
-        text => TeamName.from(text).map(_.value),
+        text  => TeamName.from(text).map(_.value),
       ),
       StringIdentifier(
         "TagNamePattern",
         "tagNamePattern",
         PropertyBase.plainSegment,
         promise,
-        text => TagNamePattern.from(text).map(_.value),
+        text  => TagNamePattern.from(text).map(_.value),
       ),
       StringIdentifier(
         "OpenPgpKeyId",
         "openPgpKeyId",
         PropertyBase.plainSegment,
         promise,
-        text => OpenPgpKeyId.from(text).map(_.value),
+        text  => OpenPgpKeyId.from(text).map(_.value),
       ),
       StringIdentifier(
         "RemoteFollowTarget",
         "remoteFollowTarget",
         PropertyBase.plainSegment,
         promise,
-        text => RemoteFollowTarget.from(text).map(_.value),
+        text  => RemoteFollowTarget.from(text).map(_.value),
       ),
       StringIdentifier(
         "ReactionContent",
         "reaction",
         PropertyBase.plainSegment,
         promise,
-        text => ReactionContent.from(text).map(_.value),
+        text  => ReactionContent.from(text).map(_.value),
       ),
     )
 
@@ -467,6 +592,27 @@ final class IdentifierProps extends PropertyBase:
         ,
         text  => EmailAddress.from(text).map(_.value),
         "must not contain whitespace or a control character",
+      ),
+      StringIdentifier(
+        "CompareRange",
+        "basehead",
+        compareRangeText,
+        value =>
+          value.nonEmpty &&
+          !value.exists(_.isControl) &&
+          !value.startsWith("/") &&
+          !value.endsWith("/") &&
+          isTrimmed(value) &&
+          value.split('/').forall(part => part.nonEmpty && !part.equals(".") && !part.equals("..")) &&
+          hasValidCompareSplit(value),
+        text  => CompareRange.from(text).map(_.value),
+      ),
+      StringIdentifier(
+        "GpgKeyToken",
+        "gpgKeyToken",
+        PropertyBase.plainSegment,
+        value => value.nonEmpty && !TrimmedText.hasHardControl(value) && isTrimmed(value),
+        text  => GpgKeyToken.from(text).map(_.value),
       ),
     )
 
@@ -674,7 +820,7 @@ final class IdentifierProps extends PropertyBase:
     }
 
   property("a base URI keeps its scheme and loses every trailing slash".tag(Property)):
-    forAll(PropertyBase.plainSegment, Gen.oneOf("http://", "https://"), Gen.choose(0, 4)) { (host, scheme, slashes) =>
+    forAll(hostSegment, Gen.oneOf("http://", "https://"), Gen.choose(0, 4)) { (host, scheme, slashes) =>
       val expected = s"$scheme$host"
       (BaseUri.from(expected + "/".repeat(slashes)).map(_.value) ?= Right(expected))
         .label(s"$expected with $slashes trailing slashes")
@@ -693,12 +839,107 @@ final class IdentifierProps extends PropertyBase:
                 hasSpeakableHost(value) &&
                 !value.endsWith("/") &&
                 !value.exists(_.isControl) &&
+                !value.exists(_.isWhitespace) &&
                 isTrimmed(value) &&
                 !BaseUri.carriesUserInfo(value) &&
                 !value.contains('?') &&
                 !value.contains('#')
               )
               .label(s"BaseUri turned '$raw' into '$value'")
+    }
+
+  property("header smart constructors accept exactly non-blank Latin-1 text free of control characters".tag(Property)):
+    forAll(headerHostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted =
+        !TrimmedText.hasHardControl(raw) &&
+        !trimmed.isBlank &&
+        !trimmed.exists(_.isControl) &&
+        !trimmed.exists(_ > 0xFF)
+      val ua       = UserAgent.from(raw)
+      val ct       = ContentType.from("mediaType", raw)
+      (ua.isRight ?= accepted).label(s"UserAgent from '$raw'") &&
+      (ct.isRight ?= accepted).label(s"ContentType from '$raw'") &&
+      ua.fold(_ => Prop.passed, _.value ?= trimmed) &&
+      ct.fold(_ => Prop.passed, _ ?= trimmed)
+    }
+
+  property("CompareRange.between round-trips through CompareRange.from and segments".tag(Property)):
+    val refWithOptionalDots = Gen.frequency(3 -> segmentedText, 1 -> segmentedText.map(s => s"$s...x"))
+    forAll(refWithOptionalDots, refWithOptionalDots) { (baseText, headText) =>
+      val built =
+        for
+          base <- RefName.from(baseText)
+          head <- RefName.from(headText)
+        yield CompareRange.between(base, head)
+      built match
+        case Left(error)  => Prop.falsified.label(s"unexpected RefName failure: ${error.message}")
+        case Right(range) =>
+          (CompareRange.from(range.value) ?= Right(range)) &&
+          (range.value ?= s"$baseText${CompareRange.Separator}$headText") &&
+          (range.segments ?= range.value.split('/').toList)
+    }
+
+  property("no hostile range input produces a CompareRange without traversal-free segments and a valid '...' split".tag(
+    Property
+  )):
+    forAll(compareRangeCandidate) { raw =>
+      val result = CompareRange.from(raw)
+      Prop.classify(result.isRight, "accepted"):
+        result match
+          case Left(_)         => Prop.passed
+          case Right(accepted) =>
+            val value = accepted.value
+            Prop
+              .propBoolean(
+                value.nonEmpty &&
+                !value.exists(_.isControl) &&
+                !value.startsWith("/") &&
+                !value.endsWith("/") &&
+                isTrimmed(value) &&
+                value.split('/').forall(part => part.nonEmpty && !part.equals(".") && !part.equals("..")) &&
+                hasValidCompareSplit(value)
+              )
+              .label(s"CompareRange turned '$raw' into '$value'")
+    }
+
+  property("GpgKeyToken accepts exactly trimmed non-blank input without hard controls".tag(Property)):
+    forAll(PropertyBase.hostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty
+      val parsed   = GpgKeyToken.from(raw)
+      (parsed.isRight ?= accepted).label(s"from '$raw'") &&
+      parsed.fold(_ => Prop.passed, _.value ?= trimmed)
+    }
+
+  property("AvatarImage.ofBase64 agrees with canonical padded java.util.Base64 decoding, trimming, and hard-control rules"
+    .tag(Property)):
+    forAll(base64Candidate) { raw =>
+      val trimmed  = raw.trim
+      val expected = !TrimmedText.hasHardControl(raw) && isCanonicalPaddedBase64(trimmed)
+      val result   = AvatarImage.ofBase64(raw)
+      Prop.classify(result.isRight, "accepted"):
+        (result.isRight ?= expected).label(s"AvatarImage.ofBase64('$raw')") &&
+        result.fold(
+          error => error.field ?= "avatarImage",
+          image => image.base64 ?= trimmed,
+        )
+    }
+
+  property("AvatarImage.ofBase64 trims surrounding padding, rejects edge hard controls, and never echoes rejected input"
+    .tag(Property)):
+    forAll(base64Bytes, PropertyBase.padding, PropertyBase.padding, PropertyBase.hardControl, PropertyBase.marker) {
+      (bytes, before, after, control, mark) =>
+        val encoded = Base64.getEncoder.encodeToString(bytes)
+        val trimmed = AvatarImage.ofBase64(s"$before$encoded$after").map(_.base64)
+        val leading = AvatarImage.ofBase64(s"$control$encoded")
+        val echoed  = AvatarImage.ofBase64(s"$mark!$mark")
+        (trimmed ?= Right(encoded)) &&
+        (leading ?= Left(ValidationError("avatarImage", "must not contain a control character"))) &&
+        echoed.fold(
+          error => Prop.propBoolean(!error.message.contains(mark)).label(s"echoed marker: ${error.message}"),
+          _     => Prop.falsified.label("expected non-base64 marker input to be rejected"),
+        )
     }
 
   test("the base URI candidate shape includes values BaseUri accepts".tag(Property)):

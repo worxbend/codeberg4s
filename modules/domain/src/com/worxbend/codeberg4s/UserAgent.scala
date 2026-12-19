@@ -15,15 +15,16 @@ object UserAgent:
 
   /** Parses a user agent.
     *
-    * Trims surrounding whitespace. Rejects an empty or blank value and any value containing a control character. A
-    * control character other than padding is rejected even at either end; padding (tab, LF, VT, FF, CR) at the edges is
-    * trimmed away, as `TrimmedText` describes.
+    * Trims surrounding whitespace. Rejects an empty or blank value (including Unicode-blank values such as `U+2003`),
+    * any value containing a control character, and any value containing a non-Latin-1 character (`> 0xFF`). A control
+    * character other than padding is rejected even at either end; padding (tab, LF, VT, FF, CR) at the edges is trimmed
+    * away, as `TrimmedText` describes.
     *
     * @return
     *   the trimmed value, or a [[ValidationError]] on the `"userAgent"` field
     */
   def from(value: String): Either[ValidationError, UserAgent] =
-    TrimmedText.from("userAgent", value)
+    ContentType.headerValue("userAgent", value)
 
   extension (agent: UserAgent)
 

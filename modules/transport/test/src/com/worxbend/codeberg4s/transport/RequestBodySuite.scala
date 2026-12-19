@@ -178,6 +178,26 @@ final class RequestBodySuite extends FunSuite:
   test("a blank binary media type is refused for the same reason"):
     assertRefused(RequestBody.Binary(Payload, "   "), SttpHttpPort.UnsafeMediaType)
 
+  test("a multipart media type with characters > 0xFF is refused before reaching the backend"):
+    assertRefused(
+      RequestBody.Multipart("attachment", "notes.txt", Payload, "text/plain; charset=☃"),
+      SttpHttpPort.UnsafeMultipartMediaType,
+    )
+
+  test("a text media type with characters > 0xFF is refused before reaching the backend"):
+    assertRefused(RequestBody.Text("x", "text/plain\u0100"), SttpHttpPort.UnsafeMediaType)
+
+  test("a binary media type with characters > 0xFF is refused before reaching the backend"):
+    assertRefused(RequestBody.Binary(Payload, "image/png\u2603"), SttpHttpPort.UnsafeMediaType)
+
+  test("a multipart body still accepts a UTF-8 file name with characters > 0xFF"):
+    val request = send(RequestBody.Multipart("attachment", "отчёт-雪.txt", Payload, "text/plain"))
+
+    request.body match
+      case multipart: MultipartBody[?] =>
+        assertEquals(multipart.parts.map(_.fileName).toList, List(Some("отчёт-雪.txt")))
+      case other                       => fail(s"expected a multipart body, got ${other.show}")
+
   test("an empty body sends no content"):
     val request = send(RequestBody.Empty)
 

@@ -150,9 +150,9 @@ private[codeberg4s] object RepositoryOptionDto:
     builder.addOne(NameKey -> JsonValue.Str(option.name.value)).discard
     order match
       case CreateRepoFieldOrder.Admin   =>
-        builder.addOne(PrivateKey -> JsonValue.Bool(option.isPrivate)).discard
-        builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
-        builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
+        builder.addOne(PrivateKey -> WireValues.bool(option.isPrivate)).discard
+        builder.addOne(AutoInitKey -> WireValues.bool(option.autoInit)).discard
+        builder.addOne(TemplateKey -> WireValues.bool(option.isTemplate)).discard
         WireValues.appendStr(builder, DescriptionKey, option.description)
         WireValues.appendStrOf(builder, DefaultBranchKey, option.defaultBranch)(_.value)
         WireValues.appendStr(builder, ReadmeKey, option.readme)
@@ -160,9 +160,9 @@ private[codeberg4s] object RepositoryOptionDto:
         WireValues.appendStr(builder, LicenseKey, option.license)
       case CreateRepoFieldOrder.Account =>
         WireValues.appendStr(builder, DescriptionKey, option.description)
-        builder.addOne(PrivateKey -> JsonValue.Bool(option.isPrivate)).discard
-        builder.addOne(TemplateKey -> JsonValue.Bool(option.isTemplate)).discard
-        builder.addOne(AutoInitKey -> JsonValue.Bool(option.autoInit)).discard
+        builder.addOne(PrivateKey -> WireValues.bool(option.isPrivate)).discard
+        builder.addOne(TemplateKey -> WireValues.bool(option.isTemplate)).discard
+        builder.addOne(AutoInitKey -> WireValues.bool(option.autoInit)).discard
         WireValues.appendStrOf(builder, DefaultBranchKey, option.defaultBranch)(_.value)
         WireValues.appendStr(builder, GitignoresKey, option.gitignores)
         WireValues.appendStr(builder, LicenseKey, option.license)
@@ -238,7 +238,7 @@ private[codeberg4s] object RepositoryOptionDto:
   private def externalWiki(settings: ExternalWikiSettings): JsonValue =
     settings.url match
       case Some(value) => JsonValue.Obj("external_wiki_url" -> JsonValue.Str(value))
-      case None        => JsonValue.Obj(Vector.empty)
+      case None        => WireValues.EmptyObj
 
   private def internalTracker(settings: InternalTrackerSettings): JsonValue =
     val builder = VectorBuilder[(String, JsonValue)]()

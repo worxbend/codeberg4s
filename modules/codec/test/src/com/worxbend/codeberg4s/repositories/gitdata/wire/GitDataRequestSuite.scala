@@ -60,6 +60,22 @@ final class GitDataRequestSuite extends FunSuite with ValidatedFixtures:
 
     assertEquals(rendered, """{"content":"p","author":{"name":"Ada","email":"ada@example.org"}}""")
 
+  test("a committer is sent as Forgejo's Identity, alone or after author"):
+    val committerOnly =
+      DiffPatchOptionsDto.render(ApplyDiffPatch.of("p").committedBy(GitAuthor("Grace", "grace@example.org")))
+    assertEquals(committerOnly, """{"content":"p","committer":{"name":"Grace","email":"grace@example.org"}}""")
+
+    val both = DiffPatchOptionsDto.render(
+      ApplyDiffPatch
+        .of("p")
+        .authoredBy(GitAuthor("Ada", "ada@example.org"))
+        .committedBy(GitAuthor("Grace", "grace@example.org"))
+    )
+    assertEquals(
+      both,
+      """{"content":"p","author":{"name":"Ada","email":"ada@example.org"},"committer":{"name":"Grace","email":"grace@example.org"}}""",
+    )
+
   test("both dates are sent as one nested object, in the RFC-3339 form Go parses"):
     val command = ApplyDiffPatch
       .of("p")

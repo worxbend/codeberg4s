@@ -2,6 +2,7 @@ package com.worxbend.codeberg4s.paging
 
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
+import com.worxbend.codeberg4s.client.QueuedExecutionContext
 import com.worxbend.codeberg4s.core.CodebergResponse
 import com.worxbend.codeberg4s.core.Pages
 import com.worxbend.codeberg4s.core.ResponseBody
@@ -12,6 +13,9 @@ import munit.FunSuite
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.Success
+
+import java.util.concurrent.atomic.AtomicInteger
 
 /** [[PageWalk]] — the generic walk every paged listing shares.
   *
@@ -371,6 +375,58 @@ final class PageWalkSuite extends FunSuite:
 
     assertEquals(result, Right(()))
     assertEquals(sizes.toList, List(2, 2, 2))
+
+  test("convenience rail and attempt.all queue no extra per-page tasks vs attempt.fold and preserve deferred entry"):
+    def measure[A](run: ExecutionContext => (Listing, Future[A])): (Int, A) =
+      val queued            = QueuedExecutionContext()
+      val dispatches        = AtomicInteger(0)
+      val countingEc        = new ExecutionContext:
+        override def execute(runnable: Runnable): Unit     =
+          dispatches.incrementAndGet().discard
+          queued.execute(runnable)
+        override def reportFailure(cause: Throwable): Unit = queued.reportFailure(cause)
+      val (listing, future) = run(countingEc)
+      assertEquals(listing.requested, Nil, "first page fetch must remain deferred until the caller's EC runs")
+      assertEquals(queued.queued, 1, "entry must defer via exactly one task on the caller's EC")
+      queued.runAll()
+      future.value match
+        case Some(Success(value)) => (dispatches.get(), value)
+        case other                => fail(s"walk did not succeed after draining QueuedExecutionContext: $other")
+
+    val (baselineDispatches, baseline) = measure: ec =>
+      val listing = Listing(count = 4, size = 2)
+      val walk    = PageWalk.attempt.fold(PageParams.First, Vector.empty[Int])(params =>
+        listing.fetch(params).map(Right(_))(using ExecutionContext.parasitic)
+      )((acc, page) => acc ++ page.items)(using ec)
+      (listing, walk)
+
+    val (attemptAllDispatches, attemptAll) = measure: ec =>
+      val listing = Listing(count = 4, size = 2)
+      val walk    = PageWalk.attempt.all(PageParams.First)(params =>
+        listing.fetch(params).map(Right(_))(using ExecutionContext.parasitic)
+      )(using ec)
+      (listing, walk)
+
+    val (allDispatches, allItems) = measure: ec =>
+      val listing = Listing(count = 4, size = 2)
+      (listing, PageWalk.all(PageParams.First)(listing.fetch)(using ec))
+
+    val (foldDispatches, folded) = measure: ec =>
+      val listing = Listing(count = 4, size = 2)
+      (listing, PageWalk.fold(PageParams.First, 0)(listing.fetch)((sum, page) => sum + page.items.size)(using ec))
+
+    val (foreachDispatches, _) = measure: ec =>
+      val listing = Listing(count = 4, size = 2)
+      (listing, PageWalk.foreach(PageParams.First)(listing.fetch)(_ => ())(using ec))
+
+    assertEquals(baseline, Right(Vector.range(0, 8)))
+    assertEquals(attemptAll, Right(Vector.range(0, 8)))
+    assertEquals(allItems, Vector.range(0, 8))
+    assertEquals(folded, 8)
+    assertEquals(attemptAllDispatches, baselineDispatches, "attempt.all queued extra tasks beyond attempt.fold")
+    assertEquals(allDispatches, baselineDispatches, "PageWalk.all queued extra tasks beyond attempt.fold")
+    assertEquals(foldDispatches, baselineDispatches, "PageWalk.fold queued extra tasks beyond attempt.fold")
+    assertEquals(foreachDispatches, baselineDispatches, "PageWalk.foreach queued extra tasks beyond attempt.fold")
 
   /** `listing` served on the `.attempt` rail, every page a `Right`. */
   private def rightFetch(listing: Listing)(params: PageParams): Future[Either[CodebergError, Page[Int]]] =

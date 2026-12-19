@@ -124,4 +124,4 @@ private[codeberg4s] object EditIssueOptionDto:
   def dueDateField(change: DueDateChange): (String, JsonValue) =
     change match
       case DueDateChange.DueBy(moment) => DueDateKey      -> JsonValue.Str(Timestamps.render(moment))
-      case DueDateChange.Clear         => UnsetDueDateKey -> JsonValue.Bool(true)
+      case DueDateChange.Clear         => UnsetDueDateKey -> WireValues.bool(true)

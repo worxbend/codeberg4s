@@ -1,10 +1,9 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, Exec}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.quota.{
-  QuotaDecoders,
   QuotaInfo,
   QuotaScopeRequests,
   QuotaSubject,
@@ -78,7 +77,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def get(): Future[QuotaInfo] =
-    pipeline.call(UserQuotaApi.getRequest, RetryEligibility.IdempotentOnly)(using QuotaDecoders.info)
+    QuotaScopeRequests.get(pipeline, UserQuotaApi.GetOperation, UserQuotaApi.quotaPath)
 
   /** Asks whether one more action of a given kind would fit — `GET /user/quota/check`.
     *
@@ -98,7 +97,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     *   what to ask about, in Forgejo's own dotted vocabulary such as `size:repos:public`
     */
   def check(subject: QuotaSubject): Future[Boolean] =
-    pipeline.call(UserQuotaApi.checkRequest(subject), RetryEligibility.IdempotentOnly)(using QuotaDecoders.check)
+    QuotaScopeRequests.check(pipeline, UserQuotaApi.CheckOperation, UserQuotaApi.quotaPath, subject)
 
   /** Lists the Actions artifacts counting towards the account's quota — `GET /user/quota/artifacts`.
     *
@@ -114,7 +113,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def artifacts(params: PageParams): Future[Page[QuotaUsedArtifact]] =
-    pipeline.callPage(UserQuotaApi.artifactsRequest(params), params)(using QuotaDecoders.artifacts)
+    QuotaScopeRequests.artifacts(pipeline, UserQuotaApi.ArtifactsOperation, UserQuotaApi.quotaPath, params)
 
   /** Lists the attachments counting towards the account's quota — `GET /user/quota/attachments`.
     *
@@ -123,7 +122,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def attachments(params: PageParams): Future[Page[QuotaUsedAttachment]] =
-    pipeline.callPage(UserQuotaApi.attachmentsRequest(params), params)(using QuotaDecoders.attachments)
+    QuotaScopeRequests.attachments(pipeline, UserQuotaApi.AttachmentsOperation, UserQuotaApi.quotaPath, params)
 
   /** Lists the package versions counting towards the account's quota — `GET /user/quota/packages`.
     *
@@ -135,7 +134,7 @@ final class UserQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''Failures.''' The group contract above.
     */
   def packages(params: PageParams): Future[Page[QuotaUsedPackage]] =
-    pipeline.callPage(UserQuotaApi.packagesRequest(params), params)(using QuotaDecoders.packages)
+    QuotaScopeRequests.packages(pipeline, UserQuotaApi.PackagesOperation, UserQuotaApi.quotaPath, params)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object UserQuotaApi:
@@ -184,18 +183,3 @@ object UserQuotaApi:
 
   private val quotaPath: List[String] =
     AccountRequests.path("quota")
-
-  private val getRequest: CodebergRequest =
-    QuotaScopeRequests.get(GetOperation, quotaPath)
-
-  private def checkRequest(subject: QuotaSubject): CodebergRequest =
-    QuotaScopeRequests.check(CheckOperation, quotaPath, subject)
-
-  private def artifactsRequest(params: PageParams): CodebergRequest =
-    QuotaScopeRequests.artifacts(ArtifactsOperation, quotaPath, params)
-
-  private def attachmentsRequest(params: PageParams): CodebergRequest =
-    QuotaScopeRequests.attachments(AttachmentsOperation, quotaPath, params)
-
-  private def packagesRequest(params: PageParams): CodebergRequest =
-    QuotaScopeRequests.packages(PackagesOperation, quotaPath, params)

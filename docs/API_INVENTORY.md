@@ -34,7 +34,7 @@ tick per request builder those classes actually construct.
 | In-scope v1 rows in §3 | **445** (tag-weighted; 444 distinct — `createCurrentUserRepo` is listed under both `repository` and `user`) |
 | Implemented | **445** |
 | Coverage of the in-scope surface | **100 %** |
-| Coverage of the whole spec (519 operations) | 85.7 % |
+| Coverage of the whole spec (519 operations) | 85.5 % (444 / 519 distinct) |
 
 | Tag | Implemented | In scope | Done |
 | --- | ---: | ---: | ---: |
@@ -47,8 +47,8 @@ tick per request builder those classes actually construct.
 | `repository` | 199 | 199 | **100 %** |
 | **total** | **445** | **445** | **100 %** |
 
-The remaining 74 operations of the 519 the spec declares are deliberately not
-implemented and are listed in §4: the 67 that `PLAN.md` §0 puts out of scope for
+The remaining 75 operations of the 519 the spec declares are deliberately not
+implemented and are listed in §4: the 68 that `PLAN.md` §0 puts out of scope for
 v1 — `admin` (51), `activitypub` (11) and `package` (6) — and the 7 the spec
 itself marks `deprecated: true`, dropped on 2026-09-29 because this library
 targets the API codeberg.org serves today, not the widest common subset.
@@ -744,9 +744,9 @@ repeated here.
 
 | Declared query params | Operations |
 | --- | ---: |
-| `page+limit` | 103 |
+| `page+limit` | 106 |
 | `page only` | 2 |
-| `—` | 401 |
+| `—` | 411 |
 
 The two `page only` operations are `GetTree`
 (`GET /repos/{owner}/{repo}/git/trees/{sha}`) and `repoGetWikiPageRevisions`

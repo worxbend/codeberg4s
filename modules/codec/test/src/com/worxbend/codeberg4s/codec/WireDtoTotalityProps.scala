@@ -147,6 +147,7 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkModel[ReactionDto](raw, "ReactionDto") &&
       checkModel[TrackedTimeDto](raw, "TrackedTimeDto") &&
       checkModel[TimelineCommentDto](raw, "TimelineCommentDto") &&
+      checkTotal[RepositoryMetaDto](raw, "RepositoryMetaDto")(_.toSlug) &&
       checkWith[IssueSubscriptionDto](raw, "IssueSubscriptionDto")(_.toDomain) &&
       checkWith[IssueDeadlineDto](raw, "IssueDeadlineDto")(_.toDomain)
     }
@@ -192,6 +193,7 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkTotal[GitIdentityDto](raw, "GitIdentityDto")(_.toDomain) &&
       checkModel[PayloadCommitDto](raw, "PayloadCommitDto") &&
       checkTotal[PermissionDto](raw, "PermissionDto")(_.toDomain) &&
+      checkTotal[InternalTrackerDto](raw, "InternalTrackerDto")(identity) &&
       checkWith[TopicNamesDto](raw, "TopicNamesDto")(_.toDomain) &&
       checkTotal[VerificationDto](raw, "VerificationDto")(_.toDomain)
     }

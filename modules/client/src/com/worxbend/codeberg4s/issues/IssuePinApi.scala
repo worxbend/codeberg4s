@@ -26,16 +26,15 @@ import scala.concurrent.Future
   *
   * ==Failures==
   *
-  * Every operation here can produce the same four remote failures, so they are stated once rather than repeated on each
-  * method; the per-method Scaladoc adds only what is specific to that endpoint.
+  * Every operation here answers `204` with no decoded body (so [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]]
+  * is not produced) and can produce the same three remote failures, stated once rather than repeated on each method;
+  * the per-method Scaladoc adds only what is specific to that endpoint.
   *
   *   - [[com.worxbend.codeberg4s.CodebergError.Api]] with status `404` when the repository or the issue does not exist
   *     '''or''' is invisible to the credentials in use — Forgejo does not distinguish the two, on purpose — `401` when
   *     a token was required and none was sent, and `403` when the token lacks the scope or the account lacks the
   *     permission. `422` '''and''' `400` both mean the request was rejected as invalid.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
@@ -54,9 +53,9 @@ final class IssuePinApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
 
   /** Pins an issue to the top of the repository's issue list — `POST /repos/{owner}/{repo}/issues/{index}/pin`.
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one. Repeating would be harmless — an
-    * issue is either pinned or not — but the rule is the method; [[unpin]] and [[movePin]] are the calls in this area
-    * that are retried, and they say why.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`. Repeating would be
+    * harmless — an issue is either pinned or not — but the rule is the method; [[unpin]] and [[movePin]] are the calls
+    * in this area that are retried, and they say why.
     *
     * '''Answers `204`''', so there is nothing to return. Where the pinned issues can be '''read''' is
     * [[com.worxbend.codeberg4s.repositories.admin.RepositoryInsightApi.pinnedIssues]] (`GET

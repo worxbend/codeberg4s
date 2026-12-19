@@ -133,3 +133,43 @@ final class JsonValueSuite extends FunSuite:
           assert(failure.message.contains("duplicated field"), failure.message)
         case Right(value)  =>
           fail(s"expected duplicate key failure for '$raw', got $value")
+
+  test("trailing root tokens are rejected at the root path"):
+    val trailing = Vector(
+      """{"a":1}{"b":2}""",
+      """{"a":1} trailing""",
+      """[1] 2""",
+      """true false""",
+      """123 456""",
+      """"ok" "extra"""",
+      """null 0""",
+    )
+
+    trailing.foreach: raw =>
+      Json.parse(raw) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root, raw)
+          assert(failure.message.trim.nonEmpty, raw)
+        case Right(value)  =>
+          fail(s"expected trailing-token failure for '$raw', got $value")
+
+  test("escaped surrogate pairs decode while escaped unpaired surrogates fail at the root path"):
+    assertEquals(Json.parse(""""\uD83D\uDE00""""), Right(JsonValue.Str("😀")))
+    assertEquals(Json.parse("""{"k":"\uD83D\uDE00"}"""), Right(JsonValue.Obj("k" -> JsonValue.Str("😀"))))
+
+    val unpaired = Vector(
+      """"\uD800"""",
+      """"\uD800a"""",
+      """"\uDC00"""",
+      """"a\uDC00"""",
+      """"\uDC00\uD800"""",
+      """{"\uD800":"v"}""",
+    )
+
+    unpaired.foreach: raw =>
+      Json.parse(raw) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root, raw)
+          assert(failure.message.trim.nonEmpty, raw)
+        case Right(value)  =>
+          fail(s"expected unpaired-surrogate failure for '$raw', got $value")

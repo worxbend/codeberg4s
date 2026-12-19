@@ -13,13 +13,13 @@ import sttp.model.Uri
 
 import munit.FunSuite
 
-import scala.concurrent.duration.{DurationInt, DurationLong, FiniteDuration}
+import scala.concurrent.duration.{Duration, DurationInt, DurationLong, FiniteDuration}
 import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.util.control.ControlThrowable
 import scala.util.{Failure, Try}
 
 import java.io.IOException
-import java.net.{ConnectException, UnknownHostException}
+import java.net.{ConnectException, URISyntaxException, UnknownHostException}
 import java.nio.channels.UnresolvedAddressException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -38,7 +38,7 @@ final class TransportFailureRegressionSuite extends FunSuite:
     override def sleep(duration: FiniteDuration): Future[Unit] = Future.never
 
   private val sttpProbeRequest: GenericRequest[?, ?] =
-    basicRequest.get(Uri.unsafeParse("https://codeberg.org/api/v1/probe"))
+    basicRequest.get(Uri.unsafeParse("https://codeberg.org/api/v1/probe?token=query-secret-probe"))
 
   private val specialized: List[(String, () => Throwable, TransportCause)] = List(
     ("TLS", ()       => SSLException("nested TLS"), TransportCause.Tls("nested TLS")),
@@ -84,6 +84,33 @@ final class TransportFailureRegressionSuite extends FunSuite:
       val result     = Await.result(invocation.get, 3.seconds)
       assertEquals(result, Left(TransportFailure(TransportCause.Timeout("sttp read timed out"))))
       assert(!result.toString.contains("codeberg.org"), result.toString)
+      assert(!result.toString.contains("query-secret-probe"), result.toString)
+
+    test(
+      s"${mode(synchronous)} URI-embedding SttpClientException and URISyntaxException never leak URI or query secret"
+    ):
+      val cases: List[(Throwable, TransportCause)] = List(
+        SttpClientException.TooManyRedirectsException(sttpProbeRequest, 5)                                    ->
+          TransportCause.Unknown("too many redirects (5)"),
+        SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull)                ->
+          TransportCause.ConnectionFailed("connection failed"),
+        SttpClientException.ConnectException(sttpProbeRequest, RuntimeException("connect refused"))           ->
+          TransportCause.ConnectionFailed("connect refused"),
+        SttpClientException.ReadException(sttpProbeRequest, Option.empty[Exception].orNull)                   ->
+          TransportCause.Unknown("transport request failed"),
+        URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Illegal character") ->
+          TransportCause.Unknown("Illegal character"),
+        URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "  ")                ->
+          TransportCause.Unknown("invalid request URI"),
+      )
+      for (error, expected) <- cases do
+        val port       = SttpHttpPort(rawFailure(error, synchronous), config, idle)
+        val invocation = Try(port.send(request, "redacted", 64L))
+        assert(invocation.isSuccess, s"send threw synchronously for $error: $invocation")
+        val result     = Await.result(invocation.get, 3.seconds)
+        assertEquals(result, Left(TransportFailure(expected)))
+        assert(!result.toString.contains("codeberg.org"), result.toString)
+        assert(!result.toString.contains("query-secret-probe"), result.toString)
 
     test(s"${mode(synchronous)} ordinary backend throw uses the same transport rail"):
       val port       = SttpHttpPort(rawFailure(IllegalStateException("backend defect"), synchronous), config, idle)
@@ -185,6 +212,9 @@ final class TransportFailureRegressionSuite extends FunSuite:
     assertEquals(completed, Some(Failure(closed)))
 
   for (logical, native) <- List(
+                             Duration.Zero                                  -> 1.millisecond,
+                             (-500).nanoseconds                             -> 1.millisecond,
+                             (-1).second                                    -> 1.millisecond,
                              1.nanosecond                                   -> 1.millisecond,
                              999.microseconds                               -> 1.millisecond,
                              1500.microseconds                              -> 2.milliseconds,

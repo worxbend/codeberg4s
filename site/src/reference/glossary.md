@@ -178,10 +178,13 @@ companion object.
 ### Redaction
 
 Removing credential material before a value can be logged. Here it is a
-guarantee with tests behind it: `ApiToken` and `Password` render as `***` from
-`toString` and from string interpolation; the URI in a `CallContext` is redacted
-by `ApiPipeline` (`core`) before the context is built; `CodebergError.describe` is
-assembled only from that redacted context and from server-supplied text.
+guarantee with tests behind it: `ApiToken`, `Password`, and response secret
+types render as `***` from `toString` and string interpolation; `ApiPipeline`
+(`core`) redacts the URI and scrubs configured credentials from `CallContext`,
+`x-request-id`, server error fields, decoder paths/reasons/excerpts, and
+transport details before clipping or telemetry; and sensitive calls withhold
+payload-derived failure material altogether (see
+[ADR-0007](../project/adr/0007-transport-and-diagnostic-boundaries.md)).
 
 ### `RetryEligibility`
 

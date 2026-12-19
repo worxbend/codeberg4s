@@ -47,11 +47,13 @@ object RunnerRegistrationToken:
     *
     * Trims surrounding whitespace, because the value is usually copied into a shell command. Rejects an empty or blank
     * value — a blank token registers nothing, so decoding one is a failure worth reporting rather than a credential
-    * worth carrying. A non-whitespace control character is rejected (`"must not contain a control character"`) rather
-    * than trimmed away, so `"\u0000tok"` never becomes the credential `"tok"`.
+    * worth carrying — and rejects any control character, both before and after trimming. A non-whitespace control
+    * character is rejected (`"must not contain a control character"`) on the raw value rather than trimmed away, so
+    * `"\u0000tok"` never becomes the credential `"tok"`, while surrounding padding whitespace (such as a trailing
+    * newline) is trimmed and internal `\r`, `\n`, or `\t` are rejected.
     *
     * The returned [[ValidationError]] describes the failure on the `"runnerRegistrationToken"` field and never echoes
     * the rejected input.
     */
   def from(value: String): Either[ValidationError, RunnerRegistrationToken] =
-    TrimmedText.nonBlank("runnerRegistrationToken", value).map(new RunnerRegistrationToken(_))
+    TrimmedText.from("runnerRegistrationToken", value).map(new RunnerRegistrationToken(_))

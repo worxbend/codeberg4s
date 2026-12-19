@@ -64,9 +64,15 @@ import scala.concurrent.Future
   *     payload it rejects; `docs/HAZARDS.md` §4 records Forgejo using `400` where a reader would expect `422`.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
-  *     reported as `$` and the reason is a fixed placeholder, because every decoder in this group is
+  *     reported as `$`, the reason is a fixed placeholder, and the excerpt is
+  *     [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]], because every decoder in this group is
   *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
+  *
+  * For the four operations backed by [[com.worxbend.codeberg4s.core.Decode.sensitive]] ([[list]], [[get]], [[create]],
+  * [[update]]), [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]].
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is
   * an already-validated type.

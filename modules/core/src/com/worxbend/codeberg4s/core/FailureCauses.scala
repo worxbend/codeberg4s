@@ -19,17 +19,15 @@ private[codeberg4s] object FailureCauses:
     * over-budget graph yields None so callers preserve the original failed outcome rather than hide an unseen fatal.
     */
   def inspect(error: Throwable): Option[Graph] =
-    try
-      val rootCause      = Option(error.getCause)
-      val rootSuppressed = error.getSuppressed
-      if rootCause.isEmpty && rootSuppressed.isEmpty then
+    inspectRoot(
+      error,
+      onLeaf        =
         val single = List(error)
         Some(Graph(single, single))
-      else if rootSuppressed.length > MaxNodes then None
-      else
-        capture(rootCause.toList ::: rootSuppressed.toList, List(Node(error, rootCause)), 1).map: nodes =>
-          Graph(primary(Some(error), nodes, Nil), nodes.map(_.error))
-    catch case NonFatal(_) => None
+      ,
+      onUnavailable = None,
+      onNodes       = nodes => Some(Graph(primary(Some(error), nodes, Nil), nodes.map(_.error))),
+    )
 
   /** Whether `error` must stay a failed effect: a fatal error or interrupt anywhere in its bounded graph (including one
     * boxed in a nonfatal wrapper), or a graph too large or too odd to inspect fully. Interrupts count as fatal here.
@@ -37,15 +35,28 @@ private[codeberg4s] object FailureCauses:
   def mustPropagate(error: Throwable): Boolean =
     if !NonFatal(error) then true
     else
-      try
-        val rootCause      = Option(error.getCause)
-        val rootSuppressed = error.getSuppressed
-        if rootCause.isEmpty && rootSuppressed.isEmpty then false
-        else if rootSuppressed.length > MaxNodes then true
-        else
-          capture(rootCause.toList ::: rootSuppressed.toList, List(Node(error, rootCause)), 1)
-            .fold(true)(_.exists(node => !NonFatal(node.error)))
-      catch case NonFatal(_) => true
+      inspectRoot(
+        error,
+        onLeaf        = false,
+        onUnavailable = true,
+        onNodes       = _.exists(node => !NonFatal(node.error)),
+      )
+
+  private def inspectRoot[A](
+      error: Throwable,
+      onLeaf: => A,
+      onUnavailable: => A,
+      onNodes: List[Node] => A,
+  ): A =
+    try
+      val rootCause      = Option(error.getCause)
+      val rootSuppressed = error.getSuppressed
+      if rootCause.isEmpty && rootSuppressed.isEmpty then onLeaf
+      else if rootSuppressed.length > MaxNodes then onUnavailable
+      else
+        capture(rootCause.toList ::: rootSuppressed.toList, List(Node(error, rootCause)), 1)
+          .fold(onUnavailable)(onNodes)
+    catch case NonFatal(_) => onUnavailable
 
   @tailrec
   private def capture(todo: List[Throwable], seen: List[Node], seenCount: Int): Option[List[Node]] = todo match

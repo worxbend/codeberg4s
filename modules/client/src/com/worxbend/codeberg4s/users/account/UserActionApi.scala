@@ -1,11 +1,9 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, Exec}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.actions.{
-  ActionDecoders,
-  ActionRetries,
   ActionRunJob,
   ActionRunner,
   ActionScopeRequests,
@@ -66,8 +64,15 @@ import scala.concurrent.Future
   *     using `400` where a reader would expect `422`.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field.
+  *     names the offending field on ordinary reads, and is `$` with a fixed placeholder reason and
+  *     [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] on [[registerRunner]], whose decoder is
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]].
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
+  *
+  * For the two sensitive operations in this group — [[registerRunner]] and [[setSecret]] —
+  * [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]] (status, operation, timing, and withheld byte count remain).
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
   * an already-validated type, so a value that would forge a path or a query parameter is rejected by its own smart
@@ -76,12 +81,16 @@ import scala.concurrent.Future
   * ==Retries==
   *
   * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Writes are decided per endpoint and each
-  * decision is justified where it is made; the shape of the argument is the one earlier waves set:
+  * decision is justified where it is made:
   *
-  *   - every `POST` uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because Forgejo offers no idempotency
-  *     key and a repeat creates a second thing;
-  *   - a `PUT` or `DELETE` that names one resource and states the value it should end up with is retried, because
-  *     applying it twice leaves the account where applying it once would and creates nothing.
+  *   - every `POST` ([[registerRunner]], [[createVariable]]) uses
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because Forgejo offers no idempotency key;
+  *   - [[deleteRunner]] and [[setSecret]] use [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] (runner ids
+  *     are never reused, and [[setSecret]] sets a named resource to a stated value);
+  *   - [[deleteSecret]] and [[deleteVariable]] use [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] (via
+  *     `ActionRetries.deleteByName`), because reusable names risk deleting a resource recreated in between;
+  *   - [[updateVariable]] decides per call via `ActionRetries.updateVariable`: retried for a plain value change, and
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] when renaming.
   *
   * ==Secrets==
   *
@@ -113,14 +122,20 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     *   [[com.worxbend.codeberg4s.repositories.actions.RunnerVisibility]] for why this is not a `Boolean`
     */
   def runners(visibility: RunnerVisibility, params: PageParams): Future[Page[ActionRunner]] =
-    pipeline.callPage(UserActionApi.runnersRequest(visibility, params), params)(using ActionDecoders.runners)
+    ActionScopeRequests.runners(
+      pipeline,
+      UserActionApi.ListRunnersOperation,
+      UserActionApi.actionsPath,
+      visibility,
+      params,
+    )
 
   /** Reads one of the account's runners — `GET /user/actions/runners/{runner_id}`.
     *
     * '''Failures.''' The group contract above.
     */
   def runner(id: RunnerId): Future[ActionRunner] =
-    pipeline.call(UserActionApi.runnerRequest(id), RetryEligibility.IdempotentOnly)(using ActionDecoders.runner)
+    ActionScopeRequests.runner(pipeline, UserActionApi.GetRunnerOperation, UserActionApi.actionsPath, id)
 
   /** Registers a runner against the account — `POST /user/actions/runners`.
     *
@@ -135,11 +150,18 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''An account-level runner is inherited.''' Every repository the account owns can dispatch to it, so this is a
     * broader grant than registering the same machine against one repository.
     *
-    * '''Failures.''' The group contract above.
+    * '''Failures.''' The group contract above, with sensitive diagnostic withholding: because the decoder is
+    * [[com.worxbend.codeberg4s.core.Decode.sensitive]], [[com.worxbend.codeberg4s.core.ApiPipeline]] withholds
+    * `DecodingFailed` excerpts/paths/reasons, non-2xx server error fields, transport details, and
+    * [[com.worxbend.codeberg4s.CallContext.requestId]].
     */
   def registerRunner(command: RegisterRunner): Future[RegisteredRunner] =
-    pipeline.call(UserActionApi.registerRunnerRequest(command), RetryEligibility.Never)(using
-      ActionDecoders.registeredRunner)
+    ActionScopeRequests.registerRunner(
+      pipeline,
+      UserActionApi.RegisterRunnerOperation,
+      UserActionApi.actionsPath,
+      command,
+    )
 
   /** Deletes one of the account's runners — `DELETE /user/actions/runners/{runner_id}`.
     *
@@ -154,7 +176,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def deleteRunner(id: RunnerId): Future[Unit] =
-    pipeline.callUnit(UserActionApi.deleteRunnerRequest(id), RetryEligibility.AlwaysRetry)
+    ActionScopeRequests.deleteRunner(pipeline, UserActionApi.DeleteRunnerOperation, UserActionApi.actionsPath, id)
 
   /** Finds the account's jobs waiting for a runner with the given labels — `GET /user/actions/runners/jobs`.
     *
@@ -169,8 +191,12 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def searchRunnerJobs(labels: Vector[RunnerLabel]): Future[Vector[ActionRunJob]] =
-    pipeline.call(UserActionApi.searchRunnerJobsRequest(labels), RetryEligibility.IdempotentOnly)(using
-      ActionDecoders.jobs)
+    ActionScopeRequests.runnerJobs(
+      pipeline,
+      UserActionApi.SearchRunnerJobsOperation,
+      UserActionApi.actionsPath,
+      labels,
+    )
 
   // --- secrets --------------------------------------------------------------
 
@@ -181,7 +207,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def secrets(params: PageParams): Future[Page[ActionSecret]] =
-    pipeline.callPage(UserActionApi.secretsRequest(params), params)(using ActionDecoders.secrets)
+    ActionScopeRequests.secrets(pipeline, UserActionApi.ListSecretsOperation, UserActionApi.actionsPath, params)
 
   /** Creates or replaces one of the account's secrets — `PUT /user/actions/secrets/{secretname}`.
     *
@@ -199,11 +225,13 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''The value is written down exactly once''', in
     * [[com.worxbend.codeberg4s.repositories.actions.wire.SecretOptionDto]], and reaches nothing but the request bytes.
     *
-    * '''Failures.''' The group contract above. A `400` means Forgejo rejected the name — it refuses one starting with a
-    * digit and one using a reserved `GITHUB_` or `GITEA_` prefix.
+    * '''Failures.''' The group contract above, with sensitive diagnostic withholding: because the request carries a
+    * secret value, [[com.worxbend.codeberg4s.core.ApiPipeline]] withholds non-2xx server error fields, transport
+    * details, and [[com.worxbend.codeberg4s.CallContext.requestId]]. A `400` means Forgejo rejected the name — it
+    * refuses one starting with a digit and one using a reserved `GITHUB_` or `GITEA_` prefix.
     */
   def setSecret(secret: SecretName, value: SecretValue): Future[Unit] =
-    pipeline.callUnitSensitive(UserActionApi.setSecretRequest(secret, value), RetryEligibility.AlwaysRetry)
+    ActionScopeRequests.setSecret(pipeline, UserActionApi.SetSecretOperation, UserActionApi.actionsPath, secret, value)
 
   /** Deletes one of the account's secrets — `DELETE /user/actions/secrets/{secretname}`.
     *
@@ -219,7 +247,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def deleteSecret(secret: SecretName): Future[Unit] =
-    pipeline.callUnit(UserActionApi.deleteSecretRequest(secret), ActionRetries.deleteByName)
+    ActionScopeRequests.deleteSecret(pipeline, UserActionApi.DeleteSecretOperation, UserActionApi.actionsPath, secret)
 
   // --- variables ------------------------------------------------------------
 
@@ -234,14 +262,14 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def variables(params: PageParams): Future[Page[ActionVariable]] =
-    pipeline.callPage(UserActionApi.variablesRequest(params), params)(using ActionDecoders.variables)
+    ActionScopeRequests.variables(pipeline, UserActionApi.ListVariablesOperation, UserActionApi.actionsPath, params)
 
   /** Reads one of the account's variables — `GET /user/actions/variables/{variablename}`.
     *
     * '''Failures.''' The group contract above.
     */
   def variable(name: VariableName): Future[ActionVariable] =
-    pipeline.call(UserActionApi.variableRequest(name), RetryEligibility.IdempotentOnly)(using ActionDecoders.variable)
+    ActionScopeRequests.variable(pipeline, UserActionApi.GetVariableOperation, UserActionApi.actionsPath, name)
 
   /** Creates one of the account's variables — `POST /user/actions/variables/{variablename}`.
     *
@@ -256,7 +284,13 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above. A `400` is what an already-existing name produces.
     */
   def createVariable(name: VariableName, command: CreateVariable): Future[Unit] =
-    pipeline.callUnit(UserActionApi.createVariableRequest(name, command), RetryEligibility.Never)
+    ActionScopeRequests.createVariable(
+      pipeline,
+      UserActionApi.CreateVariableOperation,
+      UserActionApi.actionsPath,
+      name,
+      command,
+    )
 
   /** Updates one of the account's variables, optionally moving it to a new name —
     * `PUT /user/actions/variables/{variablename}`.
@@ -274,9 +308,12 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * does not create.
     */
   def updateVariable(name: VariableName, command: UpdateVariable): Future[Unit] =
-    pipeline.callUnit(
-      UserActionApi.updateVariableRequest(name, command),
-      ActionRetries.updateVariable(command),
+    ActionScopeRequests.updateVariable(
+      pipeline,
+      UserActionApi.UpdateVariableOperation,
+      UserActionApi.actionsPath,
+      name,
+      command,
     )
 
   /** Deletes one of the account's variables — `DELETE /user/actions/variables/{variablename}`.
@@ -290,7 +327,7 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''Failures.''' The group contract above.
     */
   def deleteVariable(name: VariableName): Future[Unit] =
-    pipeline.callUnit(UserActionApi.deleteVariableRequest(name), ActionRetries.deleteByName)
+    ActionScopeRequests.deleteVariable(pipeline, UserActionApi.DeleteVariableOperation, UserActionApi.actionsPath, name)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object UserActionApi:
@@ -396,47 +433,12 @@ object UserActionApi:
     def deleteVariable(name: VariableName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteVariable(name))
 
-  /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to [[ActionRetries.updateVariable]]. */
-  private[account] def updateVariableEligibility(command: UpdateVariable): RetryEligibility =
-    ActionRetries.updateVariable(command)
-
-  private def runnersRequest(visibility: RunnerVisibility, params: PageParams): CodebergRequest =
-    ActionScopeRequests.runners(ListRunnersOperation, actionsPath, visibility, params)
-
-  private def runnerRequest(id: RunnerId): CodebergRequest =
-    ActionScopeRequests.runner(GetRunnerOperation, actionsPath, id)
-
-  private def registerRunnerRequest(command: RegisterRunner): CodebergRequest =
-    ActionScopeRequests.registerRunner(RegisterRunnerOperation, actionsPath, command)
-
-  private def deleteRunnerRequest(id: RunnerId): CodebergRequest =
-    ActionScopeRequests.deleteRunner(DeleteRunnerOperation, actionsPath, id)
-
-  private def searchRunnerJobsRequest(labels: Vector[RunnerLabel]): CodebergRequest =
-    ActionScopeRequests.runnerJobs(SearchRunnerJobsOperation, actionsPath, labels)
-
-  private def secretsRequest(params: PageParams): CodebergRequest =
-    ActionScopeRequests.secrets(ListSecretsOperation, actionsPath, params)
-
-  private def setSecretRequest(secret: SecretName, value: SecretValue): CodebergRequest =
-    ActionScopeRequests.setSecret(SetSecretOperation, actionsPath, secret, value)
-
-  private def deleteSecretRequest(secret: SecretName): CodebergRequest =
-    ActionScopeRequests.deleteSecret(DeleteSecretOperation, actionsPath, secret)
-
-  private def variablesRequest(params: PageParams): CodebergRequest =
-    ActionScopeRequests.variables(ListVariablesOperation, actionsPath, params)
-
-  private def variableRequest(name: VariableName): CodebergRequest =
-    ActionScopeRequests.variable(GetVariableOperation, actionsPath, name)
-
-  private def createVariableRequest(name: VariableName, command: CreateVariable): CodebergRequest =
-    ActionScopeRequests.createVariable(CreateVariableOperation, actionsPath, name, command)
-
-  private def updateVariableRequest(name: VariableName, command: UpdateVariable): CodebergRequest =
-    ActionScopeRequests.updateVariable(UpdateVariableOperation, actionsPath, name, command)
-
-  private def deleteVariableRequest(name: VariableName): CodebergRequest =
-    ActionScopeRequests.deleteVariable(DeleteVariableOperation, actionsPath, name)
+  /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to
+    * [[com.worxbend.codeberg4s.repositories.actions.ActionRetries.updateVariable]].
+    */
+  private[account] def updateVariableEligibility(
+      command: UpdateVariable
+  ): com.worxbend.codeberg4s.core.RetryEligibility =
+    com.worxbend.codeberg4s.repositories.actions.ActionRetries.updateVariable(command)
 
   private val actionsPath: List[String] = AccountRequests.path("actions")

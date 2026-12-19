@@ -1,10 +1,9 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, Exec}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.quota.{
-  QuotaDecoders,
   QuotaInfo,
   QuotaScopeRequests,
   QuotaSubject,
@@ -84,7 +83,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the organisation handle
     */
   def get(org: OrgName): Future[QuotaInfo] =
-    pipeline.call(OrganizationQuotaApi.getRequest(org), RetryEligibility.IdempotentOnly)(using QuotaDecoders.info)
+    QuotaScopeRequests.get(pipeline, OrganizationQuotaApi.GetOperation, OrganizationQuotaApi.quotaPath(org))
 
   /** Asks whether the organisation is still within quota for one subject — `GET /orgs/{org}/quota/check`.
     *
@@ -108,8 +107,7 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   what to ask about, such as the value of one [[com.worxbend.codeberg4s.quota.QuotaRule.subjects]] entry
     */
   def check(org: OrgName, subject: QuotaSubject): Future[Boolean] =
-    pipeline.call(OrganizationQuotaApi.checkRequest(org, subject), RetryEligibility.IdempotentOnly)(using
-      QuotaDecoders.check)
+    QuotaScopeRequests.check(pipeline, OrganizationQuotaApi.CheckOperation, OrganizationQuotaApi.quotaPath(org), subject)
 
   /** Lists the Actions artifacts counting towards the quota — `GET /orgs/{org}/quota/artifacts`.
     *
@@ -126,7 +124,12 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def artifacts(org: OrgName, params: PageParams): Future[Page[QuotaUsedArtifact]] =
-    pipeline.callPage(OrganizationQuotaApi.artifactsRequest(org, params), params)(using QuotaDecoders.artifacts)
+    QuotaScopeRequests.artifacts(
+      pipeline,
+      OrganizationQuotaApi.ArtifactsOperation,
+      OrganizationQuotaApi.quotaPath(org),
+      params,
+    )
 
   /** Lists the attachments counting towards the quota — `GET /orgs/{org}/quota/attachments`.
     *
@@ -141,7 +144,12 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def attachments(org: OrgName, params: PageParams): Future[Page[QuotaUsedAttachment]] =
-    pipeline.callPage(OrganizationQuotaApi.attachmentsRequest(org, params), params)(using QuotaDecoders.attachments)
+    QuotaScopeRequests.attachments(
+      pipeline,
+      OrganizationQuotaApi.AttachmentsOperation,
+      OrganizationQuotaApi.quotaPath(org),
+      params,
+    )
 
   /** Lists the package versions counting towards the quota — `GET /orgs/{org}/quota/packages`.
     *
@@ -156,7 +164,12 @@ final class OrganizationQuotaApi private[codeberg4s] (pipeline: ApiPipeline[Futu
     *   the page to fetch and how many entries it may hold
     */
   def packages(org: OrgName, params: PageParams): Future[Page[QuotaUsedPackage]] =
-    pipeline.callPage(OrganizationQuotaApi.packagesRequest(org, params), params)(using QuotaDecoders.packages)
+    QuotaScopeRequests.packages(
+      pipeline,
+      OrganizationQuotaApi.PackagesOperation,
+      OrganizationQuotaApi.quotaPath(org),
+      params,
+    )
 
 /** The requests [[OrganizationQuotaApi]] issues, its operation ids, and its typed rail. */
 object OrganizationQuotaApi:
@@ -206,21 +219,6 @@ object OrganizationQuotaApi:
     /** [[OrganizationQuotaApi.packages]] with its failure as a value. */
     def packages(org: OrgName, params: PageParams): Future[Either[CodebergError, Page[QuotaUsedPackage]]] =
       exec.attempt(rail.packages(org, params))
-
-  private def getRequest(org: OrgName): CodebergRequest =
-    QuotaScopeRequests.get(GetOperation, quotaPath(org))
-
-  private def checkRequest(org: OrgName, subject: QuotaSubject): CodebergRequest =
-    QuotaScopeRequests.check(CheckOperation, quotaPath(org), subject)
-
-  private def artifactsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    QuotaScopeRequests.artifacts(ArtifactsOperation, quotaPath(org), params)
-
-  private def attachmentsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    QuotaScopeRequests.attachments(AttachmentsOperation, quotaPath(org), params)
-
-  private def packagesRequest(org: OrgName, params: PageParams): CodebergRequest =
-    QuotaScopeRequests.packages(PackagesOperation, quotaPath(org), params)
 
   private def quotaPath(org: OrgName): List[String] =
     OrganizationRequests.organizationPath(org) :+ QuotaSegment

@@ -468,6 +468,67 @@ final class RepositoryDtoSuite extends FunSuite with GoldenFixtures:
     assert(repoRendered.contains(cloneSsh), repoRendered)
     assert(repoRendered.contains(originalSsh), repoRendered)
 
+  test(
+    "RepositoryDto.toString masks credential-bearing sshUrl and wikiSshUrl while keeping credential-free SSH readable"
+  ):
+    val credSsh     = "ssh://git:SSHSECRET@codeberg.org/o/r.git"
+    val credWikiSsh = "git:WIKISSHSECRET@codeberg.org:o/r.wiki.git"
+    val safeSsh     = "git@codeberg.org:o/parent.git"
+    val safeWikiSsh = "ssh://git@codeberg.org/o/parent.wiki.git"
+    val payload     =
+      s"""{
+         |  "id": 12,
+         |  "name": "r",
+         |  "owner": {"id": 2, "login": "o"},
+         |  "ssh_url": "$credSsh",
+         |  "wiki_ssh_url": "$credWikiSsh",
+         |  "parent": {
+         |    "id": 13,
+         |    "name": "parent",
+         |    "owner": {"id": 2, "login": "o"},
+         |    "ssh_url": "$safeSsh",
+         |    "wiki_ssh_url": "$safeWikiSsh"
+         |  }
+         |}""".stripMargin
+
+    val dto = Json.decode[RepositoryDto](payload) match
+      case Right(value)  => value
+      case Left(failure) => fail(s"expected repository payload to decode: ${failure.message}")
+
+    assertEquals(dto.sshUrl, Some(credSsh))
+    assertEquals(dto.wikiSshUrl, Some(credWikiSsh))
+
+    val rendered = dto.toString
+    assert(rendered.contains(RemoteCredential.Redacted), rendered)
+    assert(!rendered.contains("SSHSECRET"), s"ssh_url credential leaked: $rendered")
+    assert(!rendered.contains("WIKISSHSECRET"), s"wiki_ssh_url credential leaked: $rendered")
+    assert(rendered.contains(safeSsh), rendered)
+    assert(rendered.contains(safeWikiSsh), rendered)
+
+  test(
+    "InternalTrackerDto decodes standalone objects, treats null/absent/wrong-kind leniently, and rejects non-objects"
+  ):
+    val populated =
+      """{"enable_time_tracker":true,"allow_only_contributors_to_track_time":false,"enable_issue_dependencies":true}"""
+    assertEquals(
+      Json.decode[InternalTrackerDto](populated),
+      Right(InternalTrackerDto(Some(true), Some(false), Some(true))),
+    )
+    assertEquals(
+      Json.decode[InternalTrackerDto]("{}"),
+      Json.decode[InternalTrackerDto](
+        """{"enable_time_tracker":null,"allow_only_contributors_to_track_time":null,"enable_issue_dependencies":null}"""
+      ),
+    )
+    assertEquals(
+      Json.decode[InternalTrackerDto](
+        """{"enable_time_tracker":"yes","allow_only_contributors_to_track_time":1,"enable_issue_dependencies":[]}"""
+      ),
+      Right(InternalTrackerDto(None, None, None)),
+    )
+    assert(Json.decode[InternalTrackerDto]("[]").isLeft)
+    assert(Json.decode[InternalTrackerDto]("null").isLeft)
+
   test("a non-empty topics array whose elements all fail Topic.from converts to Vector.empty"):
     Json.decode[RepositoryDto](
       """{"id":1,"name":"r","owner":{"id":2,"login":"o"},"topics":["bad/topic","  ",".."]}"""

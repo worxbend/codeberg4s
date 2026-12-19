@@ -48,12 +48,23 @@ final class DiagnosticRedactionProps extends PropertyBase:
     "#",
   )
 
+  private val Latin1AndMetaParts: Vector[String] =
+    UnicodeAndMetaParts.filter(_.forall(_ <= 0xFF))
+
   private val nonControlPart: Gen[String] = Gen.oneOf(UnicodeAndMetaParts)
+
+  private val tokenPart: Gen[String] = Gen.oneOf(Latin1AndMetaParts)
 
   private val rawCredential: Gen[String] =
     Gen
       .choose(3, 12)
       .flatMap(n => Gen.listOfN(n, nonControlPart).map(_.mkString))
+      .suchThat(s => s.trim.nonEmpty && !s.exists(_.isControl))
+
+  private val tokenCredential: Gen[String] =
+    Gen
+      .choose(3, 12)
+      .flatMap(n => Gen.listOfN(n, tokenPart).map(_.mkString))
       .suchThat(s => s.trim.nonEmpty && !s.exists(_.isControl))
 
   private val edgeSpaces: Gen[String] = Gen.choose(0, 3).map(" ".repeat)
@@ -79,7 +90,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
   private val regexMetaCredential: Gen[String] =
     for
       meta   <- Gen.oneOf(".*", ".+", "[a-z]", "(foo|bar)", "\\d+$", "^a?b{1,2}")
-      suffix <- rawCredential
+      suffix <- tokenCredential
     yield s"$meta$suffix"
 
   private def valid[A](result: Either[ValidationError, A]): A = result match
@@ -127,7 +138,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
     Prop.propBoolean(!bad).label(s"$label ended with lone high surrogate: '$rendered'")
 
   property("token credentials are masked across text, prefix, excerpt, and prefixHeader".tag(Property)):
-    forAll(rawCredential, surroundingText, surroundingText, maxCharsGen) { (secret, left, right, maxChars) =>
+    forAll(tokenCredential, surroundingText, surroundingText, maxCharsGen) { (secret, left, right, maxChars) =>
       val redaction = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
       val forms     = percentForms(secret)
       val upper     = Redaction.percentEncode(secret)
@@ -194,7 +205,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
     }
 
   property("overlapping and adjacent credentials never leave a surviving occurrence".tag(Property)):
-    forAll(rawCredential, rawCredential, maxCharsGen) { (partA, partB, maxChars) =>
+    forAll(tokenCredential, tokenCredential, maxCharsGen) { (partA, partB, maxChars) =>
       val secret      = s"$partA$partB$partA"
       val overlapping = s"$partA$partB$partA$partB$partA"
       val adjacent    = s"$secret$secret"
@@ -243,8 +254,8 @@ final class DiagnosticRedactionProps extends PropertyBase:
     forAll(coreGen, limitGen) { (core, maxChars) =>
       val secret      = s"$core😀"
       val encoded     = Redaction.percentEncode(secret)
-      val redaction   = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
-      val forms       = percentForms(secret)
+      val redaction   = DiagnosticRedaction(valid(Auth.basic("u", valid(Password.from(secret)))))
+      val forms       = basicForms("u", secret)
       val windowChars = maxChars + encoded.length
       val padLen      = math.max(0, windowChars - (secret.length - 1) - encoded.length)
       val samples     = Vector(

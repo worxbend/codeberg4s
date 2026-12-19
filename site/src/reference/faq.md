@@ -143,7 +143,7 @@ Because generating from *this* document produces code that is wrong in ways that
 only surface in your application.
 
 The specification is Swagger 2.0, which has no `nullable`. Measured over the
-pinned document: of 246 definitions, **zero** response models declare a
+pinned document: of 250 definitions, **zero** response models declare a
 `required` list, and the string `nullable` does not appear anywhere. Read
 literally, it asserts that every field of every response is optional and none may
 be null — which is simultaneously useless and false. A live `Issue` from

@@ -24,8 +24,9 @@ object BaseUri:
     * Accepts an absolute `http://` or `https://` URI with something after the scheme, trims surrounding whitespace and
     * removes any trailing slashes. Rejects an empty or blank value, a value carrying a non-padding control character
     * (even at either end, where the trim would otherwise have removed it; padding — tab, LF, VT, FF and CR — is
-    * trimmed), a scheme this library cannot speak, a scheme with no host, and — because a base URI is prefixed to every
-    * rendered URI, and every rendered URI can reach a log file — user information before the host, a query string and a
+    * trimmed), a scheme this library cannot speak, a scheme with no host (including a whitespace-only host or a port
+    * without a host), embedded whitespace anywhere in the URI, and — because a base URI is prefixed to every rendered
+    * URI, and every rendered URI can reach a log file — user information before the host, a query string and a
     * fragment.
     *
     * A rejection message never repeats the offending value: user information is a credential, and reporting it would
@@ -44,11 +45,13 @@ object BaseUri:
     val normalised = stripTrailingSlashes(trimmed)
     if normalised.length <= scheme.length then Left(invalid(NoHostMessage))
     else
-      val authority = authorityOf(normalised, scheme)
+      val authority         = authorityOf(normalised, scheme)
+      val strippedAuthority = authority.stripLeading()
       if authority.contains('@') then Left(invalid("must not carry user information before the host"))
       else if normalised.contains('?') then Left(invalid("must not carry a query string"))
       else if normalised.contains('#') then Left(invalid("must not carry a fragment"))
-      else if authority.isEmpty || authority.startsWith(":") then Left(invalid(NoHostMessage))
+      else if strippedAuthority.isEmpty || strippedAuthority.startsWith(":") then Left(invalid(NoHostMessage))
+      else if normalised.exists(_.isWhitespace) then Left(invalid("must not contain whitespace"))
       else Right(normalised)
 
   private def stripTrailingSlashes(value: String): String =

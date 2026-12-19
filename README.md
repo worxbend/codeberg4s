@@ -210,7 +210,7 @@ anonymously.
 
 ### `client.repos`
 
-Eleven operations. Listings take a `PageParams` and return one `Page`.
+11 top-level operations plus 18 nested groups (see [`site/src/reference/api-groups.md`](site/src/reference/api-groups.md#clientrepos--repositories)). Listings take a `PageParams` and return one `Page`.
 
 ```scala
 import com.worxbend.codeberg4s.paging.PageParams
@@ -248,7 +248,7 @@ val readme: Either[ValidationError, Future[Option[String]]] =
 
 ### `client.users`
 
-Eight operations, in two families. `/user/…` means "whoever the configured
+8 top-level operations, in two families, plus 8 nested groups (see [`site/src/reference/api-groups.md`](site/src/reference/api-groups.md#clientusers--accounts)). `/user/…` means "whoever the configured
 credentials are" and needs a token; `/users/{username}/…` names an account.
 
 ```scala
@@ -273,7 +273,7 @@ anonymous `GET /users/{username}/followers` — measured, not guessed
 
 ### `client.issues`
 
-Sixteen operations. Filters are a value, not a pile of `Option` parameters:
+16 top-level operations plus 9 nested groups (see [`site/src/reference/api-groups.md`](site/src/reference/api-groups.md#clientissues--issues)). Filters are a value, not a pile of `Option` parameters:
 
 ```scala
 import com.worxbend.codeberg4s.issues.IssueQuery
@@ -310,7 +310,7 @@ timestamp, so "closed" and "when" cannot get out of step.
 
 ### `client.pulls`
 
-Thirteen operations. `head` is `PullRequestHead`, which is either a branch in this
+13 top-level operations plus 2 nested groups (see [`site/src/reference/api-groups.md`](site/src/reference/api-groups.md#clientpulls--pull-requests)). `head` is `PullRequestHead`, which is either a branch in this
 repository or the `owner:branch` form a fork needs; there is no way to pass one
 where the other was meant:
 
@@ -361,7 +361,7 @@ merely closed is the bug that shape prevents.
 
 ### `client.organizations`
 
-Fifteen operations, covering organisations, their repositories and members, and
+15 top-level operations plus 7 nested groups (see [`site/src/reference/api-groups.md`](site/src/reference/api-groups.md#clientorganizations--organisations-and-teams)), covering organisations, their repositories and members, and
 teams. Teams are rooted at `/teams/{id}` rather than under the organisation,
 which is why `getTeam` takes only an id:
 

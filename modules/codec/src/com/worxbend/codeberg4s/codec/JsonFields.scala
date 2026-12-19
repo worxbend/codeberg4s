@@ -61,13 +61,12 @@ import scala.collection.immutable.TreeMap
   */
 final case class JsonFields(entries: Vector[(String, JsonValue)]):
 
-  /** Bounded name index for a wide object, absent for a narrow one; see `JsonFields.index`. */
-  private val index: Option[FieldIndex] = JsonFields.index(entries)
+  /** Bounded name index for a wide object, or [[FieldIndex.Unindexed]] for a narrow one. */
+  private val index: FieldIndex = FieldIndex.forEntries(entries)
 
   private[codec] def firstDuplicate: Int =
-    index match
-      case Some(built) => built.firstDuplicate
-      case None        => JsonFields.firstDuplicatePrefix(entries)
+    if index.isIndexed then index.firstDuplicate
+    else JsonFields.firstDuplicatePrefix(entries)
 
   /** The raw value at `name`, absent when the key is missing or explicitly `null`. */
   def value(name: String): Option[JsonValue] =
@@ -80,9 +79,8 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
 
   /** The position of the first field named `name`, or `-1` when the object has no such field. */
   private def entryIndex(name: String): Int =
-    index match
-      case None        => scanFor(name, 0)
-      case Some(built) => built.lookup(entries, name)
+    if index.isIndexed then index.lookup(entries, name)
+    else scanFor(name, 0)
 
   /** The position of the first field named `name` at or after `index`, or `-1`.
     *
@@ -211,7 +209,7 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     if at < 0 then TreeMap.empty[String, String]
     else
       entries(at)._2 match
-        case JsonValue.Obj(nestedEntries) =>
+        case JsonValue.Obj(nestedEntries) if nestedEntries.nonEmpty =>
           val builder                                      = TreeMap.newBuilder[String, String]
           @tailrec def loop(pos: Int): Map[String, String] =
             if pos >= nestedEntries.size then builder.result()
@@ -221,7 +219,7 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
                 case _                          => ()
               loop(pos + 1)
           loop(0)
-        case _                            => TreeMap.empty[String, String]
+        case _                                                      => TreeMap.empty[String, String]
 
   /** The fields as a map, for the few payloads whose keys are data rather than a schema.
     *
@@ -254,18 +252,9 @@ object JsonFields:
 
     scanDuplicate(1, 0)
 
-  /** Narrow views keep the allocation-free scan; wider views share the parser's bounded collision fallback.
-    *
-    * The split is [[JsonValue.MaxComparedFields]], the width the parser's repeated-key check splits at: below it
-    * comparing names is cheaper than building and probing a table, and above it the comparisons grow with the square of
-    * the width, because a DTO reads about as many fields as the object has. It is a cost split and not a limit.
-    */
-  private def index(entries: Vector[(String, JsonValue)]): Option[FieldIndex] =
-    if entries.size <= JsonValue.MaxComparedFields then None else Some(FieldIndex.build(entries))
-
   /** Mirrors `String#trim.nonEmpty` (trims chars <= `' '`) without allocating a trimmed `String`. */
   @tailrec
-  private def hasVisibleText(text: String, index: Int): Boolean =
+  private[codeberg4s] def hasVisibleText(text: String, index: Int): Boolean =
     if index >= text.length then false
     else if text.charAt(index) > ' ' then true
     else hasVisibleText(text, index + 1)

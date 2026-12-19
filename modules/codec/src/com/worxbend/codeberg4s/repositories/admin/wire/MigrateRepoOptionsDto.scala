@@ -19,14 +19,15 @@ import scala.collection.immutable.VectorBuilder
   * of the JSON string. The rendered body becomes a [[com.worxbend.codeberg4s.core.RequestBody.Json]], which the
   * pipeline never copies into a [[com.worxbend.codeberg4s.CallContext]] or an error.
   *
-  * That last claim was checked rather than assumed, because `RequestBody.Json` and the `CodebergRequest` around it are
-  * case classes whose generated `toString` would print the body, credential and all, if anything ever interpolated one.
-  * Nothing does: the pipeline builds a `CallContext` from the operation, the method, the redacted URI, the response's
-  * request id and the elapsed time; telemetry receives that context and the error; the retry engine receives the
-  * operation and the method; and the transport's failure detail is the message of the exception sttp raised, which
-  * names the method and the URI and not the body. The rendered `String` itself has no `toString` to redact, so the
-  * guarantee rests on that absence of a path, and on [[com.worxbend.codeberg4s.repositories.admin.RemoteCredential]]'s
-  * mask for the command that produced it.
+  * That boundary is defended in two layers. Both [[com.worxbend.codeberg4s.core.RequestBody.Json]] and
+  * [[com.worxbend.codeberg4s.core.CodebergRequest]] override `toString` defensively (`RequestBody.Json` reports only
+  * its character length, and `CodebergRequest` masks sensitive query parameters and headers while delegating to
+  * `RequestBody.toString`), and the pipeline never logs raw `RequestBody.Json.value` or copies it into a
+  * [[com.worxbend.codeberg4s.CallContext]], telemetry event, retry record, or error: `CallContext` carries only the
+  * operation, method, redacted URI, request id and elapsed time, and transport failures carry the exception message
+  * rather than the body. The rendered `String` itself has no `toString` to redact, so the guarantee rests on those
+  * defensive `toString` overrides, the absence of any path logging raw body text, and
+  * [[com.worxbend.codeberg4s.repositories.admin.RemoteCredential]]'s mask for the command that produced it.
   *
   * `auth_username` and `auth_password` travel together, and `auth_token` alone: they are the two cases of
   * [[com.worxbend.codeberg4s.repositories.admin.RemoteAuth]], so a body carries one form of authentication or none. The
@@ -62,15 +63,15 @@ private[codeberg4s] object MigrateRepoOptionsDto:
     val builder = VectorBuilder[(String, JsonValue)]()
     builder.addOne(CloneAddressKey -> JsonValue.Str(command.cloneAddress)).discard
     builder.addOne("repo_name" -> JsonValue.Str(command.repoName.value)).discard
-    builder.addOne("private" -> JsonValue.Bool(command.isPrivate)).discard
-    builder.addOne("mirror" -> JsonValue.Bool(command.isMirror)).discard
-    builder.addOne("lfs" -> JsonValue.Bool(command.lfs)).discard
-    builder.addOne("issues" -> JsonValue.Bool(command.includesIssues)).discard
-    builder.addOne("labels" -> JsonValue.Bool(command.includesLabels)).discard
-    builder.addOne("milestones" -> JsonValue.Bool(command.includesMilestones)).discard
-    builder.addOne("pull_requests" -> JsonValue.Bool(command.includesPullRequests)).discard
-    builder.addOne("releases" -> JsonValue.Bool(command.includesReleases)).discard
-    builder.addOne("wiki" -> JsonValue.Bool(command.includesWiki)).discard
+    builder.addOne("private" -> WireValues.bool(command.isPrivate)).discard
+    builder.addOne("mirror" -> WireValues.bool(command.isMirror)).discard
+    builder.addOne("lfs" -> WireValues.bool(command.lfs)).discard
+    builder.addOne("issues" -> WireValues.bool(command.includesIssues)).discard
+    builder.addOne("labels" -> WireValues.bool(command.includesLabels)).discard
+    builder.addOne("milestones" -> WireValues.bool(command.includesMilestones)).discard
+    builder.addOne("pull_requests" -> WireValues.bool(command.includesPullRequests)).discard
+    builder.addOne("releases" -> WireValues.bool(command.includesReleases)).discard
+    builder.addOne("wiki" -> WireValues.bool(command.includesWiki)).discard
     WireValues.appendStrOf(builder, "repo_owner", command.repoOwner)(_.value)
     WireValues.appendStr(builder, "description", command.description)
     WireValues.appendStrOf(builder, "service", command.service)(_.wireValue)
@@ -135,8 +136,8 @@ private[codeberg4s] object PushMirrorOptionDto:
   def render(command: CreatePushMirror): String =
     val builder = VectorBuilder[(String, JsonValue)]()
     builder.addOne(RemoteAddressKey -> JsonValue.Str(command.remoteAddress)).discard
-    builder.addOne("sync_on_commit" -> JsonValue.Bool(command.syncOnCommit)).discard
-    builder.addOne("use_ssh" -> JsonValue.Bool(command.useSsh)).discard
+    builder.addOne("sync_on_commit" -> WireValues.bool(command.syncOnCommit)).discard
+    builder.addOne("use_ssh" -> WireValues.bool(command.useSsh)).discard
     WireValues.appendStr(builder, "remote_username", command.remoteUsername)
     WireValues.appendStrOf(builder, RemotePasswordKey, command.remoteCredential)(_.reveal)
     WireValues.appendStr(builder, "interval", command.interval)

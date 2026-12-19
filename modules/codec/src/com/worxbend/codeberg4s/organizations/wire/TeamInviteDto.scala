@@ -9,11 +9,14 @@ import com.worxbend.codeberg4s.codec.{
   NestedMembers,
   Timestamps,
   Wire,
-  WireModel
+  WireModel,
+  WireValues
 }
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.organizations.{AcceptTeamInvite, TeamId, TeamInvite, TeamInviteId, TeamInviteToken}
 import com.worxbend.codeberg4s.users.wire.UserDto
+
+import scala.annotation.tailrec
 
 /** Forgejo's `TeamInvite` response model — returned by `/teams/{teamid}/invitations*` and `/user/team_invitations*`.
   *
@@ -88,19 +91,24 @@ object TeamInviteDto:
     )
 
   private def readExpiresAt(fields: JsonFields): Option[String] =
-    fields.value("expires_at").flatMap:
-      case JsonValue.Str(text) if text.trim.nonEmpty => Some(text)
-      case JsonValue.Arr(items)                      =>
-        items.collectFirst:
-          case JsonValue.Str(text) if text.trim.nonEmpty => text
-      case _                                         => None
+    fields.value("expires_at") match
+      case Some(JsonValue.Str(text)) if JsonFields.hasVisibleText(text, 0) => Some(text)
+      case Some(JsonValue.Arr(items))                                      => firstVisibleString(items, 0)
+      case _                                                               => None
+
+  @tailrec
+  private def firstVisibleString(items: Vector[JsonValue], index: Int): Option[String] =
+    if index >= items.size then None
+    else
+      items(index) match
+        case JsonValue.Str(text) if JsonFields.hasVisibleText(text, 0) => Some(text)
+        case _                                                         => firstVisibleString(items, index + 1)
 
 /** Forgejo's `AcceptTeamInviteOptions` request model — the body of `POST /user/team_invitations/{inviteid}/accept`. */
 private[codeberg4s] object AcceptTeamInviteOptionDto:
 
   /** Renders `command` as JSON (`{}` when `hideMembership` is absent, or `{"hide_membership": ...}`). */
   def render(command: AcceptTeamInvite): String =
-    val entries = command.hideMembership match
-      case Some(hidden) => Vector("hide_membership" -> JsonValue.Bool(hidden))
-      case None         => Vector.empty
-    Json.render(JsonValue.Obj(entries))
+    command.hideMembership match
+      case Some(hidden) => Json.render(JsonValue.Obj("hide_membership" -> WireValues.bool(hidden)))
+      case None         => WireValues.EmptyObjJson

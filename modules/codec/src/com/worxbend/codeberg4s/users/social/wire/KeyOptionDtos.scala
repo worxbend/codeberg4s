@@ -43,7 +43,7 @@ private[codeberg4s] object CreateKeyOptionDto:
       JsonValue.Obj(
         TitleKey    -> JsonValue.Str(title),
         KeyKey      -> JsonValue.Str(key),
-        ReadOnlyKey -> JsonValue.Bool(readOnly),
+        ReadOnlyKey -> WireValues.bool(readOnly),
       )
     )
 

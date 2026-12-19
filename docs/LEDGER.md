@@ -11,10 +11,12 @@ A duplicated model is a review-blocking defect — and it is what PMD CPD catche
 The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.30.0's Scala
 tokenizer over the production sources at the 40-token threshold. `./verify.sh
 --with-slow` compares the live count against `CPD_BASELINE_GROUPS` in
-`verify.sh` (recorded at **100 duplication groups** on 2026-12-19, down from
-116 earlier on 2026-12-19, 118 on 2026-12-12, 151 on 2026-09-30 and an earlier
-378 before `groupedImports = Merge`, helper promotion, and qualifying
-`CodebergRequest.*` builders) and fails on
+`verify.sh` (recorded at **97 duplication groups** on 2026-12-19, down from
+99, 100, and 116 earlier on 2026-12-19, 118 on 2026-12-12, 151 on 2026-09-30
+and an earlier 378 before `groupedImports = Merge`, helper promotion,
+qualifying `CodebergRequest.*` builders, unifying `ApiPipeline` response
+settlement, and centralizing scoped Actions, Webhook, and Quota request
+builders) and fails on
 any increase. Bringing the count down is what closes these entries; the baseline
 is then lowered in the same commit so the ground gained is held.
 
@@ -195,10 +197,11 @@ now been promoted into shared locations and the local copies deleted:
 
 ## 0.1.x MiMa exceptions and 0.2 consolidation targets
 
-Two command-model pairs remain duplicated in `modules/domain` during the `0.1.x`
-line because both types in each pair were published in `0.1.1` on Maven Central,
-and `Publish.binaryCompatibleWith = Seq("0.1.1")` forbids removing, moving, or
-changing the case-class shape of a published command model in a patch release:
+Three model pairs remain duplicated or split in `modules/domain` during the
+`0.1.x` line because the `0.1.1` types in each pair were published on Maven
+Central, and `Publish.binaryCompatibleWith = Seq("0.1.1")` forbids removing,
+moving, or changing the case-class shape of a published model in a patch
+release:
 
 | Model pair | Why kept in `0.1.x` | Wire mitigation in place | `0.2.0` consolidation target |
 | ---------- | ------------------- | ------------------------ | ---------------------------- |

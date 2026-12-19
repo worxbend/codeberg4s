@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
 import scala.annotation.tailrec
-import scala.util.Try
+import scala.util.control.NonFatal
 
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -37,17 +37,18 @@ object Timestamps:
     * the speed of the common case changes.
     */
   def parse(value: String): Option[Instant] =
-    parseInstant(value).filter(_.isAfter(Instant.EPOCH))
+    parseWithSentinel(value, requireAfterEpoch = true)
 
   /** Parses Git metadata dates, preserving epoch/pre-epoch values; only the exact Go zero instant is absent. */
   def parseGit(value: String): Option[Instant] =
-    parseInstant(value).filterNot(_.equals(GoZero))
+    parseWithSentinel(value, requireAfterEpoch = false)
 
   /** [[parseGit]] lifted over an optional wire date. Service timestamps still use [[parseOptional]]. */
   def parseGitOptional(value: Option[String]): Option[Instant] =
     value.flatMap(parseGit)
 
-  private val GoZero: Instant = Instant.parse("0001-01-01T00:00:00Z")
+  private val GoZero: Instant         = Instant.parse("0001-01-01T00:00:00Z")
+  private val GoZeroEpochSecond: Long = GoZero.getEpochSecond
 
   /** The shortest string `OffsetDateTime.parse` can accept: `yyyy-MM-ddTHH:mmZ` (17 characters). */
   private val MinOffsetDateTimeLength: Int = 17
@@ -58,10 +59,21 @@ object Timestamps:
       case '+' | '-' => true
       case c => isDigit(c))
 
-  private def parseInstant(value: String): Option[Instant] =
+  private def isAccepted(epochSecond: Long, nanos: Int, requireAfterEpoch: Boolean): Boolean =
+    if requireAfterEpoch then epochSecond > 0L || (epochSecond >= 0L && nanos > 0)
+    else epochSecond < GoZeroEpochSecond || epochSecond > GoZeroEpochSecond || nanos > 0
+
+  private def parseWithSentinel(value: String, requireAfterEpoch: Boolean): Option[Instant] =
     val trimmed = value.trim
     if !mayBeOffsetDateTime(trimmed) then None
-    else fixedLayout(trimmed).orElse(Try(OffsetDateTime.parse(trimmed).toInstant).toOption)
+    else fixedLayout(trimmed, requireAfterEpoch)
+
+  private def parseFallback(trimmed: String, requireAfterEpoch: Boolean): Option[Instant] =
+    try
+      val instant = OffsetDateTime.parse(trimmed).toInstant
+      if isAccepted(instant.getEpochSecond, instant.getNano, requireAfterEpoch) then Some(instant)
+      else None
+    catch case NonFatal(_) => None
 
   /** [[parse]] lifted over an optional wire value, for the common `dto.createdAt.flatMap(...)` shape. */
   def parseOptional(value: Option[String]): Option[Instant] =
@@ -99,18 +111,20 @@ object Timestamps:
     */
   private val OffsetMismatch: Int = Int.MinValue
 
-  /** Reads `yyyy-MM-ddTHH:mm:ss`, optional `.fraction`, then `Z` or `±HH:mm`, and answers the instant it names.
+  /** Reads `yyyy-MM-ddTHH:mm:ss`, optional `.fraction`, then `Z` or `±HH:mm`, and answers the instant it names after
+    * applying the sentinel policy directly to `(epochSecond, nanos)`.
     *
-    * Answers `None` whenever the string departs from that layout in any way, including when it departs by being an
-    * impossible date such as `2023-02-29`. `None` here means "not handled", not "invalid": the caller retries with the
-    * JDK parser, which is the authority on what is valid. That keeps this function free to bail out early on anything
-    * awkward instead of having to reproduce every corner of RFC-3339.
+    * Whenever the string departs from that layout in any way — including an impossible calendar date such as
+    * `2023-02-29` — this falls back directly to [[parseFallback]] (`java.time.OffsetDateTime.parse`), which is the
+    * authority on what is valid. A valid fixed-layout sentinel instant short-circuits to `None` without allocating an
+    * `Instant`/`Some` or invoking the JDK fallback.
     *
-    * The whole parse is integer arithmetic over `charAt`. It allocates the resulting `Instant` and nothing else — no
-    * formatter lookup, no `LocalDate`, no `OffsetDateTime`, no exception for the failure case.
+    * The whole parse is integer arithmetic over `charAt`. On the accepted common path it allocates the resulting
+    * `Instant` and `Some` and nothing else — no formatter lookup, no `LocalDate`, no `OffsetDateTime`, no closure or
+    * `Try`, and no exception for the failure case.
     */
-  private def fixedLayout(value: String): Option[Instant] =
-    if value.length < MinimumLength || !hasFixedSeparators(value) then None
+  private def fixedLayout(value: String, requireAfterEpoch: Boolean): Option[Instant] =
+    if value.length < MinimumLength || !hasFixedSeparators(value) then parseFallback(value, requireAfterEpoch)
     else
       val year   = fourDigits(value, 0)
       val month  = twoDigits(value, 5)
@@ -118,24 +132,27 @@ object Timestamps:
       val hour   = twoDigits(value, 11)
       val minute = twoDigits(value, 14)
       val second = twoDigits(value, 17)
-      if year < 0 || !isRealDate(year, month, day) || !isRealTime(hour, minute, second) then None
+      if year < 0 || !isRealDate(year, month, day) || !isRealTime(hour, minute, second) then
+        parseFallback(value, requireAfterEpoch)
       else
         val fractionStart  = MinimumLength
         val hasFraction    = value.startsWith(".", fractionStart - 1)
         val fractionEnd    = if hasFraction then digitsEnd(value, fractionStart) else fractionStart - 1
         val fractionDigits = fractionEnd - fractionStart
         // A dot with no digits after it, or more than nanosecond precision: rare enough to hand to the JDK.
-        if hasFraction && (fractionDigits < 1 || fractionDigits > 9) then None
+        if hasFraction && (fractionDigits < 1 || fractionDigits > 9) then parseFallback(value, requireAfterEpoch)
         else
           offsetSeconds(value, fractionEnd) match
-            case OffsetMismatch => None
+            case OffsetMismatch => parseFallback(value, requireAfterEpoch)
             case offset         =>
               val nanos       =
                 if hasFraction then scaleToNanos(digitsValue(value, fractionStart, fractionEnd, 0), fractionDigits)
                 else 0
               val secondOfDay = hour * 3600 + minute * 60 + second
               val epochSecond = epochDay(year, month, day) * SecondsPerDay + secondOfDay - offset
-              Some(Instant.ofEpochSecond(epochSecond, nanos.toLong))
+              if isAccepted(epochSecond, nanos, requireAfterEpoch) then
+                Some(Instant.ofEpochSecond(epochSecond, nanos.toLong))
+              else None
 
   /** `String.startsWith(prefix, offset)` rather than a comparison against a `Char`, because `.scalafix.conf` bans
     * universal equality — the same reason `LinkHeader` reaches for `equalsIgnoreCase`.

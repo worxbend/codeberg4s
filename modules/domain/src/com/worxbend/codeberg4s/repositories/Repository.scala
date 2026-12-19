@@ -80,13 +80,14 @@ final case class Repository private[codeberg4s] (
     archivedAt: Option[Instant],
 ):
 
-  /** Renders the fields with any credential-bearing `cloneUrl` or `originalUrl` masked, so logging a repository cannot
-    * leak embedded URL credentials.
+  /** Renders the fields with any credential-bearing `cloneUrl`, `sshUrl` or `originalUrl` masked, so logging a
+    * repository cannot leak embedded URL credentials.
     */
   override def toString: String =
     val safeCloneUrl    = PushMirror.redactRemoteAddress(cloneUrl)
+    val safeSshUrl      = PushMirror.redactRemoteAddress(sshUrl)
     val safeOriginalUrl = PushMirror.redactRemoteAddress(originalUrl)
-    s"Repository($id,$slug,$fullName,$owner,$description,$htmlUrl,$safeCloneUrl,$sshUrl,$safeOriginalUrl,$website," +
+    s"Repository($id,$slug,$fullName,$owner,$description,$htmlUrl,$safeCloneUrl,$safeSshUrl,$safeOriginalUrl,$website," +
       s"$defaultBranch,$language,$avatarUrl,$topics,$sizeKb,$starsCount,$forksCount,$watchersCount," +
       s"$openIssuesCount,$openPullRequestCount,$releaseCount,$isPrivate,$isInternal,$isFork,$isTemplate," +
       s"$isMirror,$isArchived,$isEmpty,$hasIssues,$hasWiki,$hasPullRequests,$hasProjects,$hasReleases," +

@@ -53,6 +53,7 @@ import java.lang.ref.WeakReference
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.URISyntaxException
 import java.net.UnknownHostException
 import java.net.http.HttpTimeoutException
 import java.nio.channels.{ClosedChannelException, UnresolvedAddressException}
@@ -68,6 +69,10 @@ import java.util.concurrent.atomic.AtomicInteger
   * the wire — the URI, the headers, the method — because that is what silently breaks in a client library.
   */
 final class SttpHttpPortSuite extends FunSuite:
+
+  override def beforeEach(context: BeforeEach): Unit = Thread.interrupted().discard
+
+  override def afterEach(context: AfterEach): Unit = Thread.interrupted().discard
 
   private val Secret: String = "cb-0123456789abcdef-secret"
 
@@ -347,10 +352,75 @@ final class SttpHttpPortSuite extends FunSuite:
       assert(!cause.toString.contains("forge.example"), cause.toString)
 
   test("an SttpClientException.TimeoutException with null cause uses a constant fallback without leaking the URI"):
-    val wrapped = SttpClientException.TimeoutException(sttpRequest, Option.empty[Exception].orNull)
+    val wrapped = SttpClientException.TimeoutException(sttpSecretRequest, Option.empty[Exception].orNull)
     causeOfRaw(wrapped).map: cause =>
       assertEquals(cause, TransportCause.Timeout("request timed out"))
-      assert(!cause.toString.contains("forge.example"), cause.toString)
+      assertNoUriOrSecret(cause)
+
+  test("an SttpClientException.TooManyRedirectsException reports redirect count without leaking the URI"):
+    val wrapped = SttpClientException.TooManyRedirectsException(sttpSecretRequest, 7)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Unknown("too many redirects (7)"))
+      assertNoUriOrSecret(cause)
+
+  test("an SttpClientException.ConnectException with null cause classifies as ConnectionFailed without leaking the URI"):
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, Option.empty[Exception].orNull)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.ConnectionFailed("connection failed"))
+      assertNoUriOrSecret(cause)
+
+  test(
+    "an SttpClientException.ConnectException with non-IO cause classifies as ConnectionFailed without leaking the URI"
+  ):
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, IllegalArgumentException("bad endpoint"))
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.ConnectionFailed("bad endpoint"))
+      assertNoUriOrSecret(cause)
+
+  test("an SttpClientException.ConnectException wrapping UnknownHostException preserves DNS precedence"):
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, UnknownHostException("forge.invalid"))
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Dns("forge.invalid"))
+      assertNoUriOrSecret(cause)
+
+  test("an SttpClientException.ConnectException wrapping TimeoutException preserves Timeout precedence"):
+    val inner   = SttpClientException.TimeoutException(sttpSecretRequest, Option.empty[Exception].orNull)
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, inner)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Timeout("request timed out"))
+      assertNoUriOrSecret(cause)
+
+  test("an SttpClientException.ReadException with null cause uses constant fallback without leaking the URI"):
+    val wrapped = SttpClientException.ReadException(sttpSecretRequest, Option.empty[Exception].orNull)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Unknown("transport request failed"))
+      assertNoUriOrSecret(cause)
+
+  test("nested SttpClientException wrappers with null leaf cause use outer fallback without leaking the URI"):
+    val inner   = SttpClientException.ReadException(sttpSecretRequest, Option.empty[Exception].orNull)
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, inner)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.ConnectionFailed("connection failed"))
+      assertNoUriOrSecret(cause)
+
+  test("a URISyntaxException reports only its reason without leaking the raw URI or query secret"):
+    val error = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", "Illegal character in query")
+    causeOfRaw(error).map: cause =>
+      assertEquals(cause, TransportCause.Unknown("Illegal character in query"))
+      assertNoUriOrSecret(cause)
+
+  test("a URISyntaxException with blank reason uses constant fallback without leaking the raw URI"):
+    val error = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", "   ")
+    causeOfRaw(error).map: cause =>
+      assertEquals(cause, TransportCause.Unknown("invalid request URI"))
+      assertNoUriOrSecret(cause)
+
+  test("a URISyntaxException wrapped in SttpClientException.ConnectException leaks neither URI"):
+    val inner   = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", "Malformed escape")
+    val wrapped = SttpClientException.ConnectException(sttpSecretRequest, inner)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.ConnectionFailed("Malformed escape"))
+      assertNoUriOrSecret(cause)
 
   test("a refused connection is a connection failure"):
     causeOf(new ConnectException("connection refused")).map: cause =>
@@ -841,6 +911,15 @@ final class SttpHttpPortSuite extends FunSuite:
   /** A minimal sttp request, only so an `SttpClientException` can be built the way a real backend builds one. */
   private def sttpRequest: GenericRequest[?, ?] =
     basicRequest.get(Uri.unsafeParse("https://forge.example/api/v1"))
+
+  /** An sttp request carrying a query secret, to assert no URI-embedding exception leaks host or query parameters. */
+  private def sttpSecretRequest: GenericRequest[?, ?] =
+    basicRequest.get(Uri.unsafeParse("https://forge.example/api/v1/repos?token=query-secret-value"))
+
+  private def assertNoUriOrSecret(cause: TransportCause): Unit =
+    val rendered = cause.toString
+    assert(!rendered.contains("forge.example"), rendered)
+    assert(!rendered.contains("query-secret-value"), rendered)
 
   private def failingWith(error: Throwable): BackendStub[Future] =
     BackendStub.asynchronousFuture.whenAnyRequest.thenThrow(error)

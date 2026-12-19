@@ -153,6 +153,28 @@ final class IssueDtoSuite extends FunSuite with GoldenFixtures:
         assert(failure.message.trim.nonEmpty && failure.message.length <= Json.MaxReasonLength + 3, failure.message)
       case Right(value)  => fail(s"expected a failure, decoded $value")
 
+  test("RepositoryMetaDto decodes standalone objects, builds RepoSlug leniently, and rejects non-objects"):
+    val valid =
+      Json.decode[RepositoryMetaDto]("""{"id":42,"owner":"Codeberg","name":"Community","full_name":"Codeberg/Community"}""")
+    assertEquals(
+      valid,
+      Right(RepositoryMetaDto(Some(42L), Some("Community"), Some("Codeberg"), Some("Codeberg/Community")))
+    )
+    assertEquals(valid.map(_.toSlug.map(_.value)), Right(Some("Codeberg/Community")))
+
+    val absent       = Json.decode[RepositoryMetaDto]("{}")
+    val explicitNull = Json.decode[RepositoryMetaDto]("""{"id":null,"owner":null,"name":null,"full_name":null}""")
+    assertEquals(absent, explicitNull)
+    assertEquals(absent.map(_.toSlug), Right(None))
+
+    val invalidOwner = Json.decode[RepositoryMetaDto]("""{"owner":"a/b","name":"repo"}""")
+    val invalidName  = Json.decode[RepositoryMetaDto]("""{"owner":"org","name":".."}""")
+    assertEquals(invalidOwner.map(_.toSlug), Right(None))
+    assertEquals(invalidName.map(_.toSlug), Right(None))
+
+    assert(Json.decode[RepositoryMetaDto]("[]").isLeft)
+    assert(Json.decode[RepositoryMetaDto]("null").isLeft)
+
   private def single: Issue =
     convert(golden("issue/single.json")) match
       case Right(issue)  => issue

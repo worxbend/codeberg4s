@@ -87,10 +87,11 @@ the first wave that needs them; later waves consume rather than redefine
       `deprecated: true` were dropped (`docs/API_INVENTORY.md` §4), and reached
       445 of 445 after the 2026-12-19 Forgejo 17.0.0 spec sync.
 
-That is **445 of 445 in-scope operations, 100 %** (`docs/API_INVENTORY.md` §0,
-including the 13 in-scope operations added in the Forgejo 17.0.0 spec sync).
-Gate G3-final is met. The 74 operations not implemented are the 67 `PLAN.md`
-§0 puts out of scope for v1 — `admin`, `activitypub` and `package` — and the 7
+That is **445 of 445 in-scope operations, 100 %** (444 distinct, 85.5 % of the
+519 operations in the spec; `docs/API_INVENTORY.md` §0, including the 13
+in-scope operations added in the Forgejo 17.0.0 spec sync). Gate G3-final is
+met. The 75 operations not implemented are the 68 `PLAN.md` §0 puts out of
+scope for v1 — `admin` (51), `activitypub` (11) and `package` (6) — and the 7
 the spec marks deprecated, which the library targets past rather than carries.
 
 Per-wave definition of done: models from golden fixtures · codec round-trips ·
@@ -105,7 +106,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       runner generates mutants from these sources, scalameta parsed every one of
       the 196 production files those modules held at the time under the Scala 3
       dialect, the instrumented output recompiles under `-Werror`, and the break
-      threshold demonstrably fails the run. Those modules hold 521 production
+      threshold demonstrably fails the run. Those modules hold 528 production
       files today, so even the parse half of that proof predates the current
       sources. **No score exists for this repository** — that needs a run with
       the real test command, roughly 1400 `mill test` invocations. The ≥ 80 %
@@ -114,8 +115,8 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 - [x] PMD CPD wired, fails above 40 duplicated tokens in production sources —
       **wired, verified, and green.** PMD 7.30.0's scalameta Scala module
       tokenises Scala 3 here without a lexical error, and `scripts/cpd.sh
-      --report` finds **100 duplication groups** at 40+ tokens (down from
-      earlier 363, 151, 118, and 116 baselines). Ticked because the tool runs
+      --report` finds **97 duplication groups** at 40+ tokens (down from
+      earlier 363, 151, 118, 116, 100, and 99 baselines). Ticked because the tool runs
       and the gate holds, not because the code is duplication-free: `verify.sh`
       compares that count against `CPD_BASELINE_GROUPS`, so it fails on an
       increase and tells you to bank a decrease. `CPD_MIN_TOKENS` is still 40
@@ -176,7 +177,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 | Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.86 % / 100.00 %, `core` 99.78 % / 99.48 %, `codec` 99.52 % / 98.10 %, `transport` 98.99 % / 97.04 %, `client` 100.00 % / 100.00 % |
 | Mutation ≥ 80 % | Runner proven, **no score produced — the figure is unproven** — see Phase 4 |
 | Zero CRAP > 30 | **Yes:** 4,176 methods measured, worst 20.0. Its complexity input is a documented proxy, so read it as a ranking |
-| CPD clean | **No — 100 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
+| CPD clean | **No — 97 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
 | Acceptance features + Gherkin mutation clean | Dormant by decision — `docs/CONSTITUTION_MAPPING.md` |
 | Published to Maven Central | **Yes:** `0.1.1` is published on Maven Central, and `Publish.binaryCompatibleWith = Seq("0.1.1")` arms MIMA against it (`0.1.0` was tagged before Central publication was configured) |
 | README quickstart works against live codeberg.org | Samples are checked against the source signatures by hand. `CodebergLiveSmokeSuite` exercises the same calls against codeberg.org under `CODEBERG_IT=1`, but nobody has run the README itself |
@@ -184,7 +185,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 
 The endpoint surface is done. What is left is evidence, not code. Two clauses
 are genuinely unmet — the mutation score does not exist, and the codebase
-carries 100 duplication groups that the gate records rather than forgives — and
+carries 97 duplication groups that the gate records rather than forgives — and
 the README's examples are checked by a person rather than by mdoc. (`0.1.1` is
 published on Maven Central and `Publish.binaryCompatibleWith = Seq("0.1.1")`
 checks binary compatibility against it.)

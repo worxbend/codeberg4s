@@ -82,7 +82,7 @@ backend you own.
 | `operation` | `String` | a stable id such as `"repos.get"`, `"issues.list"`, `"version.get"` — one per endpoint, and it never changes |
 | `method` | `HttpMethod` | the method used; `method.wireName` is `"GET"`, `"POST"`, … |
 | `uri` | `String` | the request URI, **already redacted** |
-| `requestId` | `Option[String]` | the instance's `x-request-id` header, when it sent one |
+| `requestId` | `Option[String]` | the instance's `x-request-id` header, scrubbed and bounded (withheld on sensitive calls) |
 | `durationMs` | `Long` | wall-clock duration of the attempt |
 
 `operation` is the field to build metrics and alerts on. It is a promise: the id
@@ -104,21 +104,28 @@ exactly the place a credential leaks in most codebases: somebody logs the
 request, the request holds an `Authorization` header, and the token is now in a
 log aggregator.
 
-That cannot happen here. Credentials never reach the request URI at all — they
-are applied as a header, in the transport adapter, at the one call site that
-touches `ApiToken.reveal`. The URI in a `CallContext` is redacted before the
-context is constructed, and nothing downstream reconstructs a URI from the
-configuration.
+That cannot happen with configured credentials here. Credentials are applied as
+a header in the transport adapter at the single call site that touches
+`ApiToken.reveal` (or `Password.reveal`), never in the request URI. Before a
+`CallContext` or `CodebergError` reaches telemetry or callers, `ApiPipeline`
+redacts the URI and scrubs configured credentials from every diagnostic surface
+— URIs, `x-request-id` headers, server error fields, decoder paths/reasons and
+body excerpts, and transport failure details — before clipping. Sensitive calls
+additionally withhold payload-derived failure material (error bodies, request
+ids, excerpts, decoder paths/reasons, and transport details) so unknown
+credentials echoed by the server cannot leak.
 
-Likewise, `CodebergError.describe` is built only from that redacted context and
-from server-supplied text, and every free-form fragment is truncated at 512
-characters. So `error.describe` is safe to log in full, and is also bounded:
-a `422` carrying hundreds of field errors is elided with a count rather than
-turned into a megabyte of log.
+Likewise, `CodebergError.describe` is built only from those scrubbed, bounded
+fields, with free-form fragments clipped at 512 characters (200 for transport
+details) and a `422` carrying hundreds of field errors elided with a count
+rather than turned into a megabyte of log. Note the honest boundary: scrubbing
+covers configured credentials and sensitive calls withhold unknown
+payload-derived failure material, whereas ordinary server text is not scanned
+for arbitrary unrelated or transformed secrets.
 
 The practical rule: **log what you are handed.** Do not reach around the port for
-the configuration, and do not build your own message out of the raw error case
-fields without bounding them.
+the configuration, and do not build your own message out of raw backend
+exceptions or unbounded payloads.
 
 ## When each callback fires
 

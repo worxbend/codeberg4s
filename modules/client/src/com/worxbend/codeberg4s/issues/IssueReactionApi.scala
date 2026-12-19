@@ -89,9 +89,10 @@ final class IssueReactionApi private[codeberg4s] (pipeline: ApiPipeline[Future])
 
   /** Reacts to an issue — `POST /repos/{owner}/{repo}/issues/{index}/reactions`.
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one. The practical effect of a repeat
-    * would be Forgejo answering `200` instead of `201` — the reaction is per account and per content, so there is only
-    * ever one — but that is the instance's behaviour to change, not a promise this library makes on its behalf.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`. The practical effect
+    * of a repeat would be Forgejo answering `200` instead of `201` — the reaction is per account and per content, so
+    * there is only ever one — but that is the instance's behaviour to change, not a promise this library makes on its
+    * behalf.
     *
     * '''`200` and `201` are both success, and both carry the reaction''': `201` when it was created, `200` when the
     * account had already reacted that way. [[com.worxbend.codeberg4s.core.StatusMapping]] treats every `2xx` alike, so

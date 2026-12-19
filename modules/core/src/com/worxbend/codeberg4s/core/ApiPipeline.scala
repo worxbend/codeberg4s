@@ -56,7 +56,8 @@ import java.lang.StringBuilder as JStringBuilder
   *   observation hooks; failures from these are discarded
   * @param errorBody
   *   parses a non-2xx payload. Core cannot read JSON, so the `codec` module injects the real parser and a test injects
-  *   a stub. It may fail however it likes — an exception from it yields [[com.worxbend.codeberg4s.ApiErrorBody.Empty]]
+  *   a stub. Ordinary non-fatal exceptions yield [[com.worxbend.codeberg4s.ApiErrorBody.Empty]], while fatal errors and
+  *   boxed or suppressed interrupts propagate via `FailureCauses.mustPropagate`
   * @tparam F
   *   the effect the client runs in
   */
@@ -312,11 +313,12 @@ final class ApiPipeline[F[_]](
     http.send(plan.request, uri, plan.maxBodyBytes).flatMap: sent =>
       if hasTelemetry then
         timer.nowMillis.flatMap: finished =>
-          settleObserved(plan, ApiPipeline.elapsedMillis(started, finished), sent)
+          settleObserved(plan, started, ApiPipeline.elapsedMillis(started, finished), sent)
       else settleSilent(plan, started, sent)
 
   private def settleObserved[A](
       plan: ApiPipeline.Plan[A],
+      started: Long,
       elapsedMs: Long,
       sent: Either[TransportFailure, CodebergResponse],
   ): F[AttemptOutcome[A]] =
@@ -325,21 +327,7 @@ final class ApiPipeline[F[_]](
       case Right(response) =>
         val ctx = contextOf(plan, response.rawRequestId, elapsedMs)
         observe(telemetry.onResponse(ctx, response.status)).flatMap: _ =>
-          settleObservedResponse(plan, response, ctx)
-
-  private def settleObservedResponse[A](
-      plan: ApiPipeline.Plan[A],
-      response: CodebergResponse,
-      ctx: CallContext,
-  ): F[AttemptOutcome[A]] =
-    val status = response.status
-    plan.answered(status) match
-      case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
-      case None if StatusMapping.isSuccess(status) =>
-        plan.onSuccess(response) match
-          case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
-          case Left(buildErr) => failedWith(ctx, buildErr(ctx), None)
-      case None                                    => settleApiFailure(plan, response, ctx)
+          settleResponse(plan, response, started, Some(ctx))
 
   private def settleSilent[A](
       plan: ApiPipeline.Plan[A],
@@ -350,21 +338,36 @@ final class ApiPipeline[F[_]](
       case Left(failure)   =>
         timer.nowMillis.flatMap: finished =>
           settleTransportFailure(plan, ApiPipeline.elapsedMillis(started, finished), failure)
-      case Right(response) =>
-        val status = response.status
-        plan.answered(status) match
-          case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
-          case None if StatusMapping.isSuccess(status) =>
-            plan.onSuccess(response) match
-              case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
-              case Left(buildErr) =>
-                timer.nowMillis.flatMap: finished =>
-                  val ctx = contextOf(plan, response.rawRequestId, ApiPipeline.elapsedMillis(started, finished))
-                  failedWith(ctx, buildErr(ctx), None)
-          case None                                    =>
-            timer.nowMillis.flatMap: finished =>
-              val ctx = contextOf(plan, response.rawRequestId, ApiPipeline.elapsedMillis(started, finished))
-              settleApiFailure(plan, response, ctx)
+      case Right(response) => settleResponse(plan, response, started, None)
+
+  private def settleResponse[A](
+      plan: ApiPipeline.Plan[A],
+      response: CodebergResponse,
+      started: Long,
+      observedCtx: Option[CallContext],
+  ): F[AttemptOutcome[A]] =
+    val status = response.status
+    plan.answered(status) match
+      case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
+      case None if StatusMapping.isSuccess(status) =>
+        plan.onSuccess(response) match
+          case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
+          case Left(buildErr) =>
+            withResponseContext(plan, response, started, observedCtx)(ctx => failedWith(ctx, buildErr(ctx), None))
+      case None                                    =>
+        withResponseContext(plan, response, started, observedCtx)(ctx => settleApiFailure(plan, response, ctx))
+
+  private def withResponseContext[A](
+      plan: ApiPipeline.Plan[A],
+      response: CodebergResponse,
+      started: Long,
+      observedCtx: Option[CallContext],
+  )(f: CallContext => F[AttemptOutcome[A]]): F[AttemptOutcome[A]] =
+    observedCtx match
+      case Some(ctx) => f(ctx)
+      case None      =>
+        timer.nowMillis.flatMap: finished =>
+          f(contextOf(plan, response.rawRequestId, ApiPipeline.elapsedMillis(started, finished)))
 
   private def settleTransportFailure[A](
       plan: ApiPipeline.Plan[A],

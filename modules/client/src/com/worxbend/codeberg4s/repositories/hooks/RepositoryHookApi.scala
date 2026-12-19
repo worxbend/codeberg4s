@@ -52,9 +52,16 @@ import scala.concurrent.Future
   *     rejected as invalid; `docs/HAZARDS.md` §4 records Forgejo using `400` where a reader would expect `422`.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; for the
-  *     webhook reads the `path` is reported as `$` and the reason is a fixed placeholder, because their decoders are
-  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; for the git-hook reads `path` names the offending field.
+  *     webhook operations ([[list]], [[get]], [[create]], [[edit]]), `path` is reported as `$`, the reason is a fixed
+  *     placeholder, and the excerpt is [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] because their
+  *     decoders are [[com.worxbend.codeberg4s.core.Decode.sensitive]]; for the git-hook reads `path` names the
+  *     offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
+  *
+  * For the four webhook operations backed by [[com.worxbend.codeberg4s.core.Decode.sensitive]] ([[list]], [[get]],
+  * [[create]], [[edit]]), [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]] (status, operation, timing, and withheld byte count remain).
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument
   * except [[test]]'s raw `ref` is an already-validated type, so a value that would forge a path is rejected by its own
@@ -90,7 +97,12 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above.
     */
   def list(owner: Owner, name: RepoName, params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(RepositoryHookApi.listRequest(owner, name, params), params)(using WebhookDecoders.webhooks)
+    WebhookScopeRequests.list(
+      pipeline,
+      RepositoryHookApi.ListOperation,
+      RepositoryHookApi.hooksPath(owner, name),
+      params
+    )
 
   /** Reads one webhook — `GET /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -98,8 +110,7 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * repository", which are indistinguishable from the response alone.
     */
   def get(owner: Owner, name: RepoName, id: HookId): Future[Webhook] =
-    pipeline.call(RepositoryHookApi.getRequest(owner, name, id), RetryEligibility.IdempotentOnly)(using
-      WebhookDecoders.webhook)
+    WebhookScopeRequests.get(pipeline, RepositoryHookApi.GetOperation, RepositoryHookApi.hooksPath(owner, name), id)
 
   /** Creates a webhook — `POST /repos/{owner}/{repo}/hooks`.
     *
@@ -114,8 +125,12 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * often a `url` it cannot parse or a `type` it does not implement.
     */
   def create(owner: Owner, name: RepoName, command: CreateHook): Future[Webhook] =
-    pipeline.call(RepositoryHookApi.createRequest(owner, name, command), RetryEligibility.Never)(using
-      WebhookDecoders.webhook)
+    WebhookScopeRequests.create(
+      pipeline,
+      RepositoryHookApi.CreateOperation,
+      RepositoryHookApi.hooksPath(owner, name),
+      command,
+    )
 
   /** Edits a webhook — `PATCH /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -134,8 +149,13 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above.
     */
   def edit(owner: Owner, name: RepoName, id: HookId, command: EditHook): Future[Webhook] =
-    pipeline.call(RepositoryHookApi.editRequest(owner, name, id, command), RetryEligibility.Never)(using
-      WebhookDecoders.webhook)
+    WebhookScopeRequests.edit(
+      pipeline,
+      RepositoryHookApi.EditOperation,
+      RepositoryHookApi.hooksPath(owner, name),
+      id,
+      command,
+    )
 
   /** Deletes a webhook — `DELETE /repos/{owner}/{repo}/hooks/{id}`.
     *
@@ -149,7 +169,12 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above.
     */
   def delete(owner: Owner, name: RepoName, id: HookId): Future[Unit] =
-    pipeline.callUnit(RepositoryHookApi.deleteRequest(owner, name, id), RetryEligibility.AlwaysRetry)
+    WebhookScopeRequests.delete(
+      pipeline,
+      RepositoryHookApi.DeleteOperation,
+      RepositoryHookApi.hooksPath(owner, name),
+      id
+    )
 
   /** Fires a test delivery at a webhook — `POST /repos/{owner}/{repo}/hooks/{id}/tests`.
     *
@@ -327,21 +352,6 @@ object RepositoryHookApi:
     /** [[RepositoryHookApi.deleteGitHook]] with its failure as a value. */
     def deleteGitHook(owner: Owner, name: RepoName, hook: GitHookName): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.deleteGitHook(owner, name, hook))
-
-  private def listRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    WebhookScopeRequests.list(ListOperation, hooksPath(owner, name), params)
-
-  private def getRequest(owner: Owner, name: RepoName, id: HookId): CodebergRequest =
-    WebhookScopeRequests.get(GetOperation, hooksPath(owner, name), id)
-
-  private def createRequest(owner: Owner, name: RepoName, command: CreateHook): CodebergRequest =
-    WebhookScopeRequests.create(CreateOperation, hooksPath(owner, name), command)
-
-  private def editRequest(owner: Owner, name: RepoName, id: HookId, command: EditHook): CodebergRequest =
-    WebhookScopeRequests.edit(EditOperation, hooksPath(owner, name), id, command)
-
-  private def deleteRequest(owner: Owner, name: RepoName, id: HookId): CodebergRequest =
-    WebhookScopeRequests.delete(DeleteOperation, hooksPath(owner, name), id)
 
   private def testRequest(owner: Owner, name: RepoName, id: HookId, ref: Option[String]): CodebergRequest =
     CodebergRequest.bodiless(

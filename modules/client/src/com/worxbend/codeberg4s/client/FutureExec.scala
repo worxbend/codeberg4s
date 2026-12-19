@@ -50,10 +50,15 @@ final class FutureExec(using executionContext: ExecutionContext) extends Exec[Fu
     * makes.
     */
   override def attempt[A](fa: Future[A]): Future[Either[CodebergError, A]] =
-    fa.transform:
-      case Success(value)                                                   => Success(Right(value))
-      case Failure(raised: CodebergException) if safeLibraryFailure(raised) => Success(Left(raised.error))
-      case Failure(other)                                                   => Failure(other)
+    fa.value match
+      case Some(Success(value))                                                   => Future.successful(Right(value))
+      case Some(Failure(raised: CodebergException)) if safeLibraryFailure(raised) =>
+        Future.successful(Left(raised.error))
+      case _                                                                      =>
+        fa.transform:
+          case Success(value)                                                   => Success(Right(value))
+          case Failure(raised: CodebergException) if safeLibraryFailure(raised) => Success(Left(raised.error))
+          case Failure(other)                                                   => Failure(other)
 
   /** A caller can attach foreign fatal/interrupt cleanup to the public exception carrier. Do not hide that graph just
     * because its root happens to be this library's wrapper; unknown tails also retain their failed outcome.

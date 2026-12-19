@@ -120,7 +120,7 @@ private[codeberg4s] object AccountOptionDto:
       JsonValue.Obj(
         ApplicationNameKey    -> JsonValue.Str(definition.name),
         RedirectUrisKey       -> WireValues.strings(definition.redirectUris),
-        ConfidentialClientKey -> JsonValue.Bool(definition.isConfidentialClient),
+        ConfidentialClientKey -> WireValues.bool(definition.isConfidentialClient),
       )
     )
 

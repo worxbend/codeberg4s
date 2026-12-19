@@ -94,24 +94,21 @@ and `DELETE`s across the library. Read the method's Scaladoc rather than
 guessing from the HTTP verb; each one that claims `AlwaysRetry` argues for it
 explicitly.
 
-> One caveat if you are reading the sources: `NotificationApi`'s class-level
-> Scaladoc says its three mutating operations are "the only place in this
-> library" that uses `AlwaysRetry`. That sentence is out of date — many other
-> groups use it now. The per-method Scaladoc is accurate; the class-level
-> sentence is stale.
-
 ### 2. Is this particular failure worth repeating?
 
 | Failure | Retried? |
 | --- | --- |
 | `Api` with status `429`, `500`, `502`, `503`, `504` | yes |
 | `Api` with any other status | no |
-| `Transport(ConnectionFailed \| Timeout \| Dns \| Unknown)` | yes |
+| `Transport(ConnectionFailed \| Timeout \| Dns)` | yes |
+| `Transport(Unknown)` | no — non-I/O backend or pre-flight error that the same request reproduces |
 | `Transport(Tls)` | no — a certificate problem does not heal by itself |
 | `Transport(Interrupted)` | no — the interruption was asked for |
+| `Transport(ResponseTooLarge)` | no — the same response would exceed the configured byte limit again |
 | `DecodingFailed` | no — the same request produces the same payload |
 | `Validation` | no — nothing was sent |
 | `RetriesExhausted` | no — it already is the result of a loop |
+| `WalkTruncated` | no — a page walk assembled above the retry engine would hit the same cap |
 
 `500` is in the retryable set because Forgejo answers a few transient database
 and Git-process failures with it. `501` and `505` are not: they describe what the

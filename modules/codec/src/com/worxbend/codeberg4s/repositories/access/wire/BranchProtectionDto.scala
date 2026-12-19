@@ -102,19 +102,19 @@ final case class BranchProtectionDto(
 
 object BranchProtectionDto:
 
+  private val StringArrayKeys: Seq[String] = Vector(
+    BranchProtectionWire.PushWhitelistUsernames,
+    BranchProtectionWire.PushWhitelistTeams,
+    BranchProtectionWire.MergeWhitelistUsernames,
+    BranchProtectionWire.MergeWhitelistTeams,
+    BranchProtectionWire.StatusCheckContexts,
+    BranchProtectionWire.ApprovalsWhitelistUsernames,
+    BranchProtectionWire.ApprovalsWhitelistTeams,
+  )
+
   /** Validates only consumed array members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.stringArrays(
-      fields,
-      at,
-      BranchProtectionWire.PushWhitelistUsernames,
-      BranchProtectionWire.PushWhitelistTeams,
-      BranchProtectionWire.MergeWhitelistUsernames,
-      BranchProtectionWire.MergeWhitelistTeams,
-      BranchProtectionWire.StatusCheckContexts,
-      BranchProtectionWire.ApprovalsWhitelistUsernames,
-      BranchProtectionWire.ApprovalsWhitelistTeams,
-    )
+    NestedMembers.stringArrays(fields, at, StringArrayKeys*)
 
   /** Reads a `BranchProtection` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

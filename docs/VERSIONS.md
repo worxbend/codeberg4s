@@ -192,7 +192,7 @@ moved and the reformat would not have been a no-op.
 | circe | rejected | docs/adr/0003 — a larger dependency, and its optics would not change the shape of the problem the document model in `modules/codec` solves. |
 | upickle / ujson | **removed** | PLAN.md ADR-3 chose it and the first docs/adr/0003 confirmed it; the current docs/adr/0003 supersedes both and the code moved to jsoniter-scala. No `upickle` or `ujson` import remains anywhere under `modules/`. |
 | jsoniter-scala-macros | rejected | docs/adr/0003 — `JsonCodecMaker` derives a codec per DTO, and this build derives none. Mill's `mvnDeps` is runtime scope too, so declaring it would put roughly a megabyte of derivation machinery on every consumer's classpath. |
-| softwaremill/retry | **undecided** | PLAN.md ADR-4 evaluates it at Phase 2; not pinned in `build.mill` yet. If its `odelay` dependency or maintenance status disqualifies it, `RetryPolicy` is implemented in `core` with no new dependency. Decide before Phase 2 Track A, and record the outcome here. |
+| softwaremill/retry | rejected | docs/adr/0004 — `Future`-native (incompatible with `Exec[F]` in `core`) and brings `odelay` as a transitive dependency; `RetryEngine` is implemented in `modules/core` with no external dependency. |
 | quicklens | not pinned | PLAN.md §0 mentions it as a candidate SoftwareMill utility; no module needs it yet. |
 
 ## 7. Version-bump procedure

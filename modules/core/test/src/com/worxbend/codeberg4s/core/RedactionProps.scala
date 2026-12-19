@@ -40,6 +40,22 @@ final class RedactionProps extends PropertyBase:
   private val ordinaryQuery: Gen[List[(String, String)]] =
     Gen.choose(0, 3).flatMap(count => Gen.listOfN(count, PropertyBase.word.flatMap(n => PropertyBase.word.map((n, _)))))
 
+  private val hostileQuery: Gen[List[(String, String)]] =
+    Gen
+      .choose(0, 4)
+      .flatMap(count =>
+        Gen.listOfN(count, PropertyBase.hostileText.flatMap(n => PropertyBase.hostileText.map((n, _))))
+      )
+
+  private val basePrefixes: Gen[String] =
+    Gen.oneOf("https://", "http://", "//", "  //")
+
+  private val basePaths: Gen[String] =
+    Gen.oneOf("", "/api/v1", "/api/v1/@me")
+
+  private val userinfoSeparators: Gen[String] =
+    Gen.oneOf("", "@", "?", "#", ":")
+
   /** A parameter name this library has no reason to hide. */
   private val ordinaryNames: Gen[String] =
     PropertyBase.word.suchThat(name => !Redaction.SensitiveQueryParameters.contains(name))
@@ -92,13 +108,61 @@ final class RedactionProps extends PropertyBase:
     }
 
   property("nothing a caller supplies can put an unsafe character into a URI".tag(Property)):
-    forAll(baseUris, paths, ordinaryQuery, sensitiveNames, PropertyBase.secret) {
+    forAll(baseUris, paths, hostileQuery, sensitiveNames, PropertyBase.secret) {
       (base, path, query, name, secret) =>
         val rendered = Redaction.uri(base, path, query.appended((name, secret)))
         val emitted  = rendered.drop(base.length)
         val unsafe   = emitted.filterNot(char => Permitted.contains(char))
 
         Prop.propBoolean(unsafe.isEmpty).label(s"characters that must not appear: ${unsafe.map(_.toInt).mkString(",")}")
+    }
+
+  property("a base URI's userinfo, query, and fragment never survive into the rendered URI".tag(Property)):
+    val baseCase =
+      for
+        prefix      <- basePrefixes
+        user        <- PropertyBase.word
+        passLeft    <- PropertyBase.secret
+        passSep     <- userinfoSeparators
+        passRight   <- PropertyBase.secret
+        hostWord    <- PropertyBase.word
+        basePath    <- basePaths
+        querySecret <- PropertyBase.secret
+        fragSecret  <- PropertyBase.secret
+        tailKind    <- Gen.oneOf(0, 1, 2, 3)
+      yield (
+        prefix,
+        user,
+        passLeft,
+        passSep,
+        passRight,
+        s"$hostWord.example",
+        basePath,
+        querySecret,
+        fragSecret,
+        tailKind
+      )
+
+    forAll(baseCase, paths, ordinaryQuery) {
+      case (
+            (prefix, user, passLeft, passSep, passRight, host, basePath, querySecret, fragSecret, tailKind),
+            path,
+            query
+          ) =>
+        val tail         = tailKind match
+          case 0 => ""
+          case 1 => s"?token=$querySecret"
+          case 2 => s"#$fragSecret"
+          case _ => s"?token=$querySecret#$fragSecret"
+        val rawBase      = s"$prefix$user:$passLeft$passSep$passRight@$host$basePath$tail"
+        val expectedBase = s"$prefix$host$basePath"
+        val rendered     = Redaction.uri(rawBase, path, query)
+
+        Prop.propBoolean(rendered.startsWith(expectedBase)).label(s"expected prefix '$expectedBase', got: $rendered") &&
+        Prop.propBoolean(!rendered.contains(passLeft)).label(s"userinfo prefix leaked in: $rendered") &&
+        Prop.propBoolean(!rendered.contains(passRight)).label(s"userinfo suffix leaked in: $rendered") &&
+        Prop.propBoolean(!rendered.contains(querySecret)).label(s"base query leaked in: $rendered") &&
+        Prop.propBoolean(!rendered.contains(fragSecret)).label(s"base fragment leaked in: $rendered")
     }
 
   property("a sensitive header is masked in any casing, and every other header is untouched".tag(Property)):

@@ -6,7 +6,7 @@ import com.worxbend.codeberg4s.core.{FailureCauses, TransportFailure}
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
-import java.io.{ByteArrayOutputStream, InputStream}
+import java.io.InputStream
 import java.util.Arrays
 
 /** The adapter's incremental decoded-byte allocation boundary. */
@@ -86,73 +86,53 @@ private[transport] object BoundedResponseBody:
   private def readOpen(stream: InputStream, limit: Long): Either[TransportFailure, Array[Byte]] =
     if limit < 0L then Left(TransportFailure(TransportCause.Unknown(NegativeLimit)))
     else
-      // ByteArrayOutputStream cannot grow past MaxArrayBytes even if the caller's
-      // Long limit is larger. Small bodies under such limits still work.
+      // Arrays cannot grow past MaxArrayBytes even if the caller's Long limit
+      // is larger. Small bodies under such limits still work.
       val effectiveLimit = math.min(limit, MaxArrayBytes)
       if effectiveLimit <= 0L then readAtLimit(stream, effectiveLimit, Array.emptyByteArray)
       else
-        val buffer = new Array[Byte](math.min(effectiveLimit, BufferSize.toLong).toInt)
-        readIntoBuffer(stream, buffer, effectiveLimit)
-
-  private def readIntoBuffer(
-      stream: InputStream,
-      buffer: Array[Byte],
-      effectiveLimit: Long,
-  ): Either[TransportFailure, Array[Byte]] =
-    @tailrec
-    def loop(filled: Int): Either[TransportFailure, Array[Byte]] =
-      if filled >= buffer.length then
-        if effectiveLimit <= buffer.length.toLong then readAtLimit(stream, effectiveLimit, buffer)
-        else overflow(stream, buffer, effectiveLimit)
-      else
-        val requested = buffer.length - filled
-        val count     = stream.read(buffer, filled, requested)
-        if count < 0 then Right(exactSlice(buffer, filled))
-        else if count > requested then unexpectedReadCount(count, requested)
-        else if count > 0 then loop(filled + count)
-        else
-          // Defensive progress for foreign streams returning zero on a read.
-          val byte = stream.read()
-          if byte < 0 then Right(exactSlice(buffer, filled))
-          else
-            buffer(filled) = byte.toByte
-            loop(filled + 1)
-    loop(0)
-
-  private def overflow(
-      stream: InputStream,
-      buffer: Array[Byte],
-      effectiveLimit: Long,
-  ): Either[TransportFailure, Array[Byte]] =
-    val next = stream.read()
-    if next < 0 then Right(buffer)
-    else
-      val initialCapacity = math.min(effectiveLimit, (BufferSize * 2).toLong).toInt
-      val output          = ByteArrayOutputStream(initialCapacity)
-      output.write(buffer, 0, buffer.length)
-      output.write(next)
-      readRemaining(stream, buffer, output, effectiveLimit, effectiveLimit - buffer.length.toLong - 1L)
+        val initial = new Array[Byte](math.min(effectiveLimit, BufferSize.toLong).toInt)
+        readLoop(stream, initial, 0, effectiveLimit)
 
   @tailrec
-  private def readRemaining(
+  private def readLoop(
       stream: InputStream,
-      buffer: Array[Byte],
-      output: ByteArrayOutputStream,
+      buf: Array[Byte],
+      filled: Int,
       effectiveLimit: Long,
-      remaining: Long,
   ): Either[TransportFailure, Array[Byte]] =
-    if remaining <= 0L then readAtLimit(stream, effectiveLimit, output.toByteArray)
+    if filled >= buf.length then
+      if buf.length.toLong >= effectiveLimit then readAtLimit(stream, effectiveLimit, buf)
+      else
+        growBuffer(stream, buf, effectiveLimit) match
+          case Some(grown) => readLoop(stream, grown, filled + 1, effectiveLimit)
+          case None        => Right(buf)
     else
-      val requested = math.min(remaining, buffer.length.toLong).toInt
-      val count     = stream.read(buffer, 0, requested)
-      if count < 0 then Right(output.toByteArray)
+      val requested = buf.length - filled
+      val count     = readChunk(stream, buf, filled, requested)
+      if count < 0 then Right(exactSlice(buf, filled))
       else if count > requested then unexpectedReadCount(count, requested)
-      else if count > 0 then
-        output.write(buffer, 0, count)
-        readRemaining(stream, buffer, output, effectiveLimit, remaining - count.toLong)
-      else if readSingleByte(stream, output) then
-        readRemaining(stream, buffer, output, effectiveLimit, remaining - 1L)
-      else Right(output.toByteArray)
+      else readLoop(stream, buf, filled + count, effectiveLimit)
+
+  private def growBuffer(stream: InputStream, buf: Array[Byte], effectiveLimit: Long): Option[Array[Byte]] =
+    val next = stream.read()
+    if next < 0 then None
+    else
+      val nextCap = math.min(effectiveLimit, buf.length.toLong * 2L).toInt
+      val grown   = Arrays.copyOf(buf, nextCap)
+      grown(buf.length) = next.toByte
+      Some(grown)
+
+  private def readChunk(stream: InputStream, buf: Array[Byte], filled: Int, requested: Int): Int =
+    val count = stream.read(buf, filled, requested)
+    if count < 0 || count > 0 then count
+    else
+      // Defensive progress for foreign streams returning zero on a read.
+      val byte = stream.read()
+      if byte < 0 then -1
+      else
+        buf(filled) = byte.toByte
+        1
 
   private def exactSlice(buffer: Array[Byte], total: Int): Array[Byte] =
     if total <= 0 then Array.emptyByteArray
@@ -173,11 +153,3 @@ private[transport] object BoundedResponseBody:
           TransportCause.ResponseTooLarge(s"decoded stream length limit of $effectiveLimit bytes exceeded")
         )
       )
-
-  private def readSingleByte(stream: InputStream, output: ByteArrayOutputStream): Boolean =
-    // Defensive progress for foreign streams returning zero on a read.
-    val byte = stream.read()
-    if byte < 0 then false
-    else
-      output.write(byte)
-      true

@@ -23,9 +23,13 @@ object ScoverageReports:
   def leafOf(selector: String): String =
     selector.split('.').filter(_.nonEmpty).lastOption.getOrElse(selector)
 
+  /** "domain" -> "modules.domain"; "modules.domain" -> "modules.domain". */
+  def normalizeSelector(selector: String): String =
+    if selector.contains('.') then selector else s"modules.$selector"
+
   /** "modules.domain" -> out/modules/domain/scoverage/xmlReport.dest/scoverage.xml */
   def reportPath(selector: String): Path =
-    selector
+    normalizeSelector(selector)
       .split('.')
       .filter(_.nonEmpty)
       .foldLeft(OutRoot)(_.resolve(_))
@@ -35,11 +39,12 @@ object ScoverageReports:
 
   /** The report's root element, or a message saying the report is missing or unparseable. */
   def load(selector: String): Either[String, Elem] =
-    val path = reportPath(selector)
+    val normalized = normalizeSelector(selector)
+    val path       = reportPath(normalized)
     if !Files.isRegularFile(path) then
       Left(
         s"no scoverage report at $path\n" +
-          s"    run: ./mill $selector.scoverage.xmlReport  (after the test run that produced the measurements)"
+          s"    run: ./mill $normalized.scoverage.xmlReport  (after the test run that produced the measurements)"
       )
     else
       Using(Files.newInputStream(path))(XML.load).toEither.left

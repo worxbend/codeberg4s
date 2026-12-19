@@ -25,7 +25,15 @@ import scala.util.{Failure, Success, Try}
 
 import java.io.IOException
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
-import java.util.concurrent.{Callable, ConcurrentLinkedQueue, ExecutionException, Executors, ThreadFactory, TimeUnit}
+import java.util.concurrent.{
+  Callable,
+  ConcurrentLinkedQueue,
+  ExecutionException,
+  Executors,
+  RejectedExecutionException,
+  ThreadFactory,
+  TimeUnit
+}
 
 /** Failed callback effects, not actual VM exhaustion; every potentially recursive classifier runs on owned daemon
   * workers.
@@ -185,6 +193,48 @@ final class GuardedTelemetrySuite extends FunSuite:
     assert(err.eq(Future.unit))
     assertEquals(calls.get(), 3)
     assertEquals(queued.size(), 0, "Future.unit telemetry callbacks must not enqueue transform hops")
+
+  test("already-failed ordinary and fatal sink futures short-circuit without touching a rejecting ExecutionContext"):
+    val dispatches  = AtomicInteger(0)
+    val rejectingEc = new ExecutionContext:
+      override def execute(runnable: Runnable): Unit     =
+        dispatches.incrementAndGet().discard
+        throw RejectedExecutionException("rejecting test ExecutionContext must not be called")
+      override def reportFailure(cause: Throwable): Unit = cause.discard
+
+    val ordinary  = IOException("already-failed ordinary telemetry error")
+    val fatal     = LinkageError("already-failed synthetic fatal")
+    val interrupt = InterruptedException("already-failed synthetic interrupt")
+    val wrapped   = IOException("already-failed wrapper", LinkageError("already-failed nested fatal"))
+
+    Vector("request", "response", "error").foreach: kind =>
+      val ordinaryCalls = AtomicInteger(0)
+      val ordinaryOut   = callback(
+        GuardedTelemetry(sink(kind, Future.failed(ordinary), ordinaryCalls))(using rejectingEc),
+        kind,
+      )
+      assert(ordinaryOut.eq(Future.unit), s"$kind ordinary already-failed future must short-circuit to Future.unit")
+      assertEquals(ordinaryCalls.get(), 1)
+
+      Vector[Throwable](fatal, interrupt, wrapped).foreach: mustKeep =>
+        val failedEffect = Future.failed[Unit](mustKeep)
+        val expected     = failedEffect.value match
+          case Some(Failure(original)) => original
+          case other                   => fail(s"expected already-failed Future fixture, got $other")
+        val fatalCalls   = AtomicInteger(0)
+        val fatalOut     = callback(
+          GuardedTelemetry(sink(kind, failedEffect, fatalCalls))(using rejectingEc),
+          kind,
+        )
+        assert(fatalOut.eq(failedEffect), s"$kind already-failed fatal must return the original failed Future")
+        fatalOut.value match
+          case Some(Failure(delivered)) =>
+            assert(delivered.eq(expected), s"$kind already-failed fatal must preserve exact Throwable identity")
+          case other                    =>
+            fail(s"$kind already-failed fatal did not preserve failure: $other")
+        assertEquals(fatalCalls.get(), 1)
+
+    assertEquals(dispatches.get(), 0, "already-failed sink futures must queue zero tasks on the ExecutionContext")
 
   Vector[() => Throwable](
     () => LinkageError("synthetic suppressed observer cleanup"),

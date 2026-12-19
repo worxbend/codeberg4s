@@ -170,11 +170,6 @@ it is deliberate rather than incidental: each of those methods argues for its
 choice in its own Scaladoc. Read that rather than inferring from `PUT` or
 `DELETE`.
 
-> If you are reading the sources: `NotificationApi`'s class-level Scaladoc claims
-> its three mutating operations are "the only place in this library" using
-> `AlwaysRetry`. That sentence is stale — many groups use it now. The per-method
-> documentation is accurate.
-
 ### The rule behind the rule
 
 `AlwaysRetry` is a claim that repeating the request is **observationally

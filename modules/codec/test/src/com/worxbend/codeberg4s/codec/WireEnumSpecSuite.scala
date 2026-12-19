@@ -1,33 +1,32 @@
 package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.ValidationError
-import com.worxbend.codeberg4s.issues.AttachmentKind
-import com.worxbend.codeberg4s.issues.IssueKind
-import com.worxbend.codeberg4s.issues.IssueSearchSort
-import com.worxbend.codeberg4s.issues.StateFilter
+import com.worxbend.codeberg4s.issues.{
+  AttachmentKind,
+  IssueKind,
+  IssueSearchSort,
+  IssueStateChange,
+  LifecycleState,
+  StateFilter
+}
 import com.worxbend.codeberg4s.notifications.NotificationSubjectFilter
-import com.worxbend.codeberg4s.organizations.OrganizationLabelSort
-import com.worxbend.codeberg4s.pulls.DiffFormat
-import com.worxbend.codeberg4s.pulls.MergeStyle
-import com.worxbend.codeberg4s.pulls.PullRequestSort
-import com.worxbend.codeberg4s.pulls.UpdateStyle
-import com.worxbend.codeberg4s.repositories.CommitSha
-import com.worxbend.codeberg4s.repositories.ContentPath
-import com.worxbend.codeberg4s.repositories.RepositorySearchSort
-import com.worxbend.codeberg4s.repositories.SortDirection
-import com.worxbend.codeberg4s.repositories.actions.ActionStatus
-import com.worxbend.codeberg4s.repositories.actions.JobLogFormat
-import com.worxbend.codeberg4s.repositories.actions.RunnerStatus
-import com.worxbend.codeberg4s.repositories.admin.ActivityOperation
-import com.worxbend.codeberg4s.repositories.admin.FileBytes
-import com.worxbend.codeberg4s.repositories.admin.FileOperation
-import com.worxbend.codeberg4s.repositories.admin.MigrationService
-import com.worxbend.codeberg4s.repositories.admin.ObjectFormat
-import com.worxbend.codeberg4s.repositories.admin.TrustModel
-import com.worxbend.codeberg4s.repositories.gitdata.CommitStatusSort
+import com.worxbend.codeberg4s.organizations.{OrganizationLabelSort, TeamPermission}
+import com.worxbend.codeberg4s.pulls.{DiffFormat, MergeStyle, PullRequestSort, UpdateStyle}
+import com.worxbend.codeberg4s.repositories.access.CollaboratorPermission
+import com.worxbend.codeberg4s.repositories.actions.{ActionStatus, JobLogFormat, RunnerStatus}
+import com.worxbend.codeberg4s.repositories.admin.{
+  ActivityOperation,
+  FileBytes,
+  FileOperation,
+  MigrationService,
+  ObjectFormat,
+  TrustModel
+}
+import com.worxbend.codeberg4s.repositories.gitdata.{CommitStatusSort, CommitStatusState}
 import com.worxbend.codeberg4s.repositories.hooks.HookType
-import com.worxbend.codeberg4s.users.UserSearchSort
+import com.worxbend.codeberg4s.repositories.{CommitSha, ContentPath, RepositorySearchSort, SortDirection}
 import com.worxbend.codeberg4s.users.account.RepositoryOrder
+import com.worxbend.codeberg4s.users.{UserSearchSort, UserVisibility}
 
 import munit.FailException
 import munit.FunSuite
@@ -137,6 +136,31 @@ object WireEnumSpecSuite:
     // Definition-level enums.
     Row("RunnerStatus", RunnerStatus.values.map(_.wireValue).toSet, property("ActionRunner", "status")),
     Row("ActivityOperation", ActivityOperation.values.map(_.wireValue).toSet, property("Activity", "op_type")),
+    Row(
+      "CollaboratorPermission",
+      CollaboratorPermission.values.map(_.wireName).toSet,
+      property("AddCollaboratorOption", "permission"),
+    ),
+    Row(
+      "TeamPermission",
+      TeamPermission.values.map(_.wireName).toSet,
+      property("Team", "permission"),
+    ),
+    Row(
+      "UserVisibility",
+      UserVisibility.values.map(_.wireName).toSet,
+      property("CreateOrgOption", "visibility"),
+    ),
+    Row(
+      "IssueStateChange",
+      IssueStateChange.values.map(_.wireValue).toSet,
+      property("CreateMilestoneOption", "state"),
+    ),
+    Row(
+      "LifecycleState",
+      Set(LifecycleState.OpenWire, LifecycleState.ClosedWire),
+      property("CreateMilestoneOption", "state"),
+    ),
     // `Other` carries an unrecognised spelling verbatim, so only the two known cases are listed.
     Row(
       "AttachmentKind",
@@ -196,6 +220,14 @@ object WireEnumSpecSuite:
       "CommitStatusSort",
       CommitStatusSort.values.map(_.wireValue).toSet,
       query("/repos/{owner}/{repo}/commits/{ref}/statuses", "sort"),
+    ),
+    // `skipped` is documented in Forgejo's CommitStatusState description and sent on responses, though omitted from
+    // the query parameter enum; see the CommitStatusState / CommitStatusQuery notes.
+    Row(
+      "CommitStatusState",
+      CommitStatusState.values.map(_.wireName).toSet,
+      query("/repos/{owner}/{repo}/commits/{ref}/statuses", "state"),
+      beyondSpec = Set("skipped"),
     ),
     Row(
       "DiffFormat",

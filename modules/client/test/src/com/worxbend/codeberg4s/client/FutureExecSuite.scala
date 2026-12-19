@@ -4,6 +4,7 @@ import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.CodebergException
 import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.core.Exec
+import com.worxbend.codeberg4s.syntax.discard
 
 import munit.FunSuite
 
@@ -65,6 +66,24 @@ final class FutureExecSuite extends FunSuite:
     val exec    = execOn(context)
 
     assertEquals(settled(exec.attempt(Future.failed[Int](Defect)), context), Failure(Defect))
+
+  test("attempt fast-paths already-completed Success and safe CodebergException without queueing tasks"):
+    val context = QueuedExecutionContext()
+    val exec    = execOn(context)
+
+    val ok = exec.attempt(Future.successful(42))
+    assertEquals(ok.value, Some(Success(Right(42))))
+    assertEquals(context.queued, 0, "already-completed Success must not enqueue an EC task")
+
+    val raised = exec.attempt(Future.failed[Int](CodebergException(Failed)))
+    assertEquals(raised.value, Some(Success(Left(Failed))))
+    assertEquals(context.queued, 0, "already-completed safe CodebergException must not enqueue an EC task")
+
+    val withOrdinaryCause = CodebergException(Failed)
+    withOrdinaryCause.initCause(java.io.IOException("ordinary cause")).discard
+    val wrappedSafe       = exec.attempt(Future.failed[Int](withOrdinaryCause))
+    assertEquals(wrappedSafe.value, Some(Success(Left(Failed))))
+    assertEquals(context.queued, 0, "safe CodebergException with ordinary cause must not enqueue an EC task")
 
   test("suspend does not evaluate its thunk before the effect it belongs to runs"):
     val context = QueuedExecutionContext()

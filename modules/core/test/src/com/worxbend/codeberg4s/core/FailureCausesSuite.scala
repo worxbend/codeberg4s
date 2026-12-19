@@ -4,6 +4,8 @@ import com.worxbend.codeberg4s.syntax.discard
 
 import munit.FunSuite
 
+import scala.util.control.ControlThrowable
+
 import java.io.IOException
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 
@@ -134,3 +136,60 @@ final class FailureCausesSuite extends FunSuite:
     val broken = new IOException("synthetic accessor"):
       override def getCause: Throwable = throw IllegalStateException("synthetic accessor defect")
     assert(FailureCauses.mustPropagate(broken))
+
+  test("mustPropagate immediately returns true for direct fatal and interrupt roots"):
+    assert(FailureCauses.mustPropagate(InterruptedException("synthetic interrupt")))
+    assert(FailureCauses.mustPropagate(LinkageError("synthetic linkage")))
+    assert(FailureCauses.mustPropagate(new ControlThrowable {}))
+
+  test("a non-root child carrying 65 suppressed throwables is refused within budget"):
+    val rootInspect  = Node()
+    val childInspect = Node()
+    rootInspect.pointsTo(childInspect)
+    (0 until 65).foreach(_ => childInspect.addSuppressed(IOException("synthetic child cleanup")))
+    assertEquals(FailureCauses.inspect(rootInspect), None)
+    assertEquals(rootInspect.reads.get(), 1)
+    assertEquals(childInspect.reads.get(), 1)
+
+    val rootPropagate  = Node()
+    val childPropagate = Node()
+    rootPropagate.pointsTo(childPropagate)
+    (0 until 65).foreach(_ => childPropagate.addSuppressed(IOException("synthetic child cleanup")))
+    assert(FailureCauses.mustPropagate(rootPropagate))
+    assertEquals(rootPropagate.reads.get(), 1)
+    assertEquals(childPropagate.reads.get(), 1)
+
+  private def interceptFatal[E <: Throwable](body: => Any)(using ct: scala.reflect.ClassTag[E]): E =
+    try
+      body.discard
+      fail(s"expected ${ct.runtimeClass.getName} to propagate")
+    catch
+      case caught: E => caught
+
+  test("fatal throws from getCause propagate out of inspect and mustPropagate while non-fatal child throws do not"):
+    val fatalRootCause = LinkageError("synthetic fatal accessor")
+    val fatalRoot      = new IOException("fatal root accessor"):
+      override def getCause: Throwable = throw fatalRootCause
+    assert(interceptFatal[LinkageError](FailureCauses.inspect(fatalRoot)).eq(fatalRootCause))
+    assert(interceptFatal[LinkageError](FailureCauses.mustPropagate(fatalRoot)).eq(fatalRootCause))
+
+    val interruptRootCause = InterruptedException("synthetic interrupt accessor")
+    val interruptRoot      = new IOException("interrupt root accessor"):
+      override def getCause: Throwable = throw interruptRootCause
+    assert(interceptFatal[InterruptedException](FailureCauses.inspect(interruptRoot)).eq(interruptRootCause))
+    assert(interceptFatal[InterruptedException](FailureCauses.mustPropagate(interruptRoot)).eq(interruptRootCause))
+
+    val fatalChildCause = LinkageError("synthetic fatal child accessor")
+    val fatalChild      = new IOException("fatal child accessor"):
+      override def getCause: Throwable = throw fatalChildCause
+    val parentOfFatal   = Node()
+    parentOfFatal.pointsTo(fatalChild)
+    assert(interceptFatal[LinkageError](FailureCauses.inspect(parentOfFatal)).eq(fatalChildCause))
+    assert(interceptFatal[LinkageError](FailureCauses.mustPropagate(parentOfFatal)).eq(fatalChildCause))
+
+    val brokenChild    = new IOException("non-fatal child accessor"):
+      override def getCause: Throwable = throw IllegalStateException("synthetic child accessor defect")
+    val parentOfBroken = Node()
+    parentOfBroken.pointsTo(brokenChild)
+    assertEquals(FailureCauses.inspect(parentOfBroken), None)
+    assert(FailureCauses.mustPropagate(parentOfBroken))

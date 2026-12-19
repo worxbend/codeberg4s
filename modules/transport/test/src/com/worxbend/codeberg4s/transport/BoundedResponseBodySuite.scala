@@ -16,6 +16,11 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
   * TransportStreamRegressionSuite.
   */
 final class BoundedResponseBodySuite extends FunSuite:
+
+  override def beforeEach(context: BeforeEach): Unit = Thread.interrupted().discard
+
+  override def afterEach(context: AfterEach): Unit = Thread.interrupted().discard
+
   private val bytes = Array[Byte](0, 1, -1, 2)
 
   for limit <- List(3L, 4L, 5L) do
@@ -310,7 +315,7 @@ final class BoundedResponseBodySuite extends FunSuite:
     assertEquals(BoundedResponseBody.MaxArrayBytes, Int.MaxValue.toLong - 8L)
 
   for
-    size              <- List(8191, 8192, 8193, 16384, 20000)
+    size              <- List(8191, 8192, 8193, 16384, 20000, 32768, 32769)
     limit             <- List(size - 1, size, size + 1).map(_.toLong)
     (shape, delegate) <- List[(String, Array[Byte] => InputStream)](
                            "whole buffers"    -> (body => ByteArrayInputStream(body)),
@@ -324,6 +329,30 @@ final class BoundedResponseBodySuite extends FunSuite:
       if size.toLong <= limit then assertEquals(result.map(_.toList), Right(body.toList))
       else assertTooLarge(result)
       assert(stream.consumed.get().toLong <= limit + 1L)
+      assert(stream.closed.get())
+
+  for (size, limit) <- List(
+                         8192  -> 16384L,
+                         8192  -> 10000L,
+                         8193  -> 8193L,
+                         8194  -> 8193L,
+                         16384 -> 20000L,
+                         16385 -> 16385L,
+                         16386 -> 16385L,
+                         20000 -> 20000L,
+                         20001 -> 20000L,
+                       )
+  do
+    test(s"strictly capped direct growth handles $size-byte body under limit $limit without overshoot"):
+      val body   = Array.tabulate[Byte](size)(i => (i * 17 + 3).toByte)
+      val stream = Probe(ChunkedStream(ByteArrayInputStream(body), 513))
+      val result = BoundedResponseBody.read(stream, limit)
+      if size.toLong <= limit then
+        assertEquals(result.map(_.toList), Right(body.toList))
+        assertEquals(stream.consumed.get(), size)
+      else
+        assertTooLarge(result)
+        assertEquals(stream.consumed.get().toLong, limit + 1L)
       assert(stream.closed.get())
 
   private def assertEscapesUnmutated(stream: ClosingFailureStream, expected: Throwable, other: Throwable): Unit =

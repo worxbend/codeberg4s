@@ -226,8 +226,10 @@ final class RepositoryApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
 
   /** Reads one release by its identifier — `GET /repos/{owner}/{repo}/releases/{id}`.
     *
-    * Addressed by [[ReleaseId]] and not by tag: `GET /releases/tags/{tag}` is a different operation and is not
-    * implemented here.
+    * Addressed by [[ReleaseId]] and not by tag; to read a release by tag (`GET
+    * /repos/{owner}/{repo}/releases/tags/{tag}`), use
+    * [[com.worxbend.codeberg4s.repositories.publishing.RepositoryPublishingApi.releaseByTag]]
+    * (`client.repos.publishing.releaseByTag`).
     *
     * '''Failures.''' As [[get]]; `404` covers a release that does not exist, one that is a draft the caller may not
     * see, and a repository that does not exist. Retried under

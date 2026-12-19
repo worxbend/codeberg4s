@@ -52,21 +52,119 @@ final class LinkHeaderProps extends PropertyBase:
   private def rendered(pairs: Vector[(String, String)], quoted: Boolean): String =
     pairs.map((relation, target) => render(target, relation, quoted)).mkString(", ")
 
+  private val hostileLines: Gen[List[String]] =
+    Gen.choose(0, 6).flatMap(count => Gen.listOfN(count, PropertyBase.hostileText))
+
+  private val unclosedMalformedLines: Gen[String] =
+    for
+      word <- PropertyBase.word
+      line <- Gen.oneOf(
+                s"""<https://bad.example/$word>; title="unclosed""",
+                s"""title="unclosed-$word""",
+                s"""<https://bad.example/$word>; title="unclosed\\"""",
+                s"""<https://bad.example/$word; rel="next"""",
+              )
+    yield line
+
+  private val quotedParamText: Gen[String] =
+    val piece = Gen.oneOf(
+      PropertyBase.word,
+      Gen.const(","),
+      Gen.const(";"),
+      Gen.const("\""),
+      Gen.const("\\"),
+      Gen.const("<"),
+      Gen.const(">"),
+      Gen.const(" "),
+    )
+    Gen.choose(1, 8).flatMap(n => Gen.listOfN(n, piece)).map(_.mkString)
+
+  private val multiTokenRelations: Gen[Vector[String]] =
+    Gen
+      .choose(1, 3)
+      .flatMap(count => Gen.listOfN(count, relations))
+      .map(_.toVector.distinctBy(_.toLowerCase(Locale.ROOT)))
+
+  private def escapeQuotedString(raw: String): String =
+    val sb = new java.lang.StringBuilder(raw.length + 4)
+    raw.foreach:
+      case '\\' => sb.append("\\\\")
+      case '"'  => sb.append("\\\"")
+      case ch   => sb.append(ch)
+    sb.toString
+
+  private def wellFormedMap(parsed: Map[String, String]): Prop =
+    Prop
+      .propBoolean(parsed.keys.forall(relation => relation.nonEmpty))
+      .label("a relation type is never empty") &&
+    Prop
+      .propBoolean(parsed.keys.forall(relation => relation.toLowerCase(Locale.ROOT).equals(relation)))
+      .label("relation types are lowercased, because RFC 8288 defines them case-insensitively") &&
+    Prop
+      .propBoolean(parsed.keys.forall(relation => !relation.exists(_.isWhitespace)))
+      .label("a relation type never carries whitespace") &&
+    Prop
+      .propBoolean(parsed.values.forall(target => target.nonEmpty && target.trim.equals(target)))
+      .label("a target is never empty and never padded")
+
   property("parsing arbitrary text never fails, and never yields a malformed entry".tag(Property)):
-    forAll(PropertyBase.hostileText) { raw =>
-      val parsed = LinkHeader.parse(raw)
-      Prop
-        .propBoolean(parsed.keys.forall(relation => relation.nonEmpty))
-        .label("a relation type is never empty") &&
-      Prop
-        .propBoolean(parsed.keys.forall(relation => relation.toLowerCase(Locale.ROOT).equals(relation)))
-        .label("relation types are lowercased, because RFC 8288 defines them case-insensitively") &&
-      Prop
-        .propBoolean(parsed.keys.forall(relation => !relation.exists(_.isWhitespace)))
-        .label("a relation type never carries whitespace") &&
-      Prop
-        .propBoolean(parsed.values.forall(target => target.nonEmpty && target.trim.equals(target)))
-        .label("a target is never empty and never padded")
+    forAll(PropertyBase.hostileText)(raw => wellFormedMap(LinkHeader.parse(raw)))
+
+  property("parseAll over arbitrary lines never fails and never yields a malformed entry".tag(Property)):
+    forAll(hostileLines)(lines => wellFormedMap(LinkHeader.parseAll(lines)))
+
+  property("parseAll isolates valid lines from neighbouring lines with unclosed quotes or angle brackets".tag(Property)):
+    forAll(links, quoting, unclosedMalformedLines, Gen.oneOf(true, false)) {
+      (pairs, quoted, malformed, malformedFirst) =>
+        val validLine = rendered(pairs, quoted)
+        val lines     = if malformedFirst then List(malformed, validLine) else List(validLine, malformed)
+        val expected  = pairs.map((relation, target) => (relation.toLowerCase(Locale.ROOT), target)).toMap
+
+        (LinkHeader.parseAll(lines) ?= expected).label(s"from lines: $lines")
+    }
+
+  property("parseAll preserves first-occurrence-wins across multiple header lines".tag(Property)):
+    forAll(relations, targets, targets, quoting, quoting) { (relation, first, second, q1, q2) =>
+      val lines = List("", render(first, relation, q1), "  \t ", render(second, relation, q2))
+
+      LinkHeader.parseAll(lines).get(relation.toLowerCase(Locale.ROOT)) match
+        case Some(target) => (target ?= first).label(s"from lines: $lines")
+        case None         => Prop.falsified.label(s"the relation type disappeared: $lines")
+    }
+
+  property(
+    "RFC 9110 quoted-pair escapes, comma/semicolon params, unquoted '<', and multi-token rel round-trip".tag(Property)
+  ):
+    val relTokenWithEscapes: Gen[String] =
+      for
+        base  <- PropertyBase.word
+        extra <- Gen.oneOf("", "\"", "\\", "\\\"")
+      yield s"$base$extra"
+
+    val elementGen =
+      for
+        target    <- targets
+        title     <- quotedParamText
+        extLeft   <- PropertyBase.word
+        extRight  <- PropertyBase.word
+        baseRels  <- multiTokenRelations
+        escRel    <- relTokenWithEscapes
+        allRels    = (baseRels :+ escRel).distinctBy(_.toLowerCase(Locale.ROOT))
+        escapeSep <- Gen.oneOf(" ", "\\ ", "\t")
+        relValue   = allRels.map(escapeQuotedString).mkString(escapeSep)
+        header     = s"""<$target>; title="${escapeQuotedString(title)}"; ext=$extLeft<$extRight; rel="$relValue""""
+      yield (header, target, allRels)
+
+    forAll(elementGen, elementGen) {
+      case ((firstHeader, firstTarget, firstRels), (secondHeader, secondTarget, secondRels)) =>
+        val combined = s"$firstHeader, $secondHeader"
+        val expected =
+          (firstRels.map(r => (r.toLowerCase(Locale.ROOT), firstTarget)) ++
+            secondRels.map(r => (r.toLowerCase(Locale.ROOT), secondTarget)))
+            .foldLeft(Map.empty[String, String]):
+              case (acc, (rel, target)) => if acc.contains(rel) then acc else acc.updated(rel, target)
+
+        (LinkHeader.parse(combined) ?= expected).label(s"from: $combined")
     }
 
   property("reading a query parameter out of arbitrary text never fails and never invents a value".tag(Property)):

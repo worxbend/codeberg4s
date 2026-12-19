@@ -74,7 +74,7 @@ private[codeberg4s] object HookOptionDto:
       command.branchFilter,
       command.authorizationHeader,
     )
-    builder.addOne(ActiveKey -> JsonValue.Bool(command.isActive)).discard
+    builder.addOne(ActiveKey -> WireValues.bool(command.isActive)).discard
     Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`.

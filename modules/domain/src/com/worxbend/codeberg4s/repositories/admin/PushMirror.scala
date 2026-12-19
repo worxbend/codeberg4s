@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.BaseUri
+import com.worxbend.codeberg4s.{BaseUri, WireVocabulary}
 
 import java.time.Instant
 
@@ -20,9 +20,9 @@ import java.time.Instant
   * as an absent `Option` would suggest a caller could someday read it back. See [[RemoteCredential]].
   *
   * [[remoteAddress]] is returned, with any credential Forgejo embedded in it stripped by the instance itself. Treat it
-  * as a display value. Any HTTP(S)/`//` userinfo or embedded `user:pass@` credential in [[remoteAddress]] is dropped on
-  * decoding and masked by `toString`, while credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git`
-  * are preserved.
+  * as a display value. Any userinfo on non-SSH `<scheme>://` or `//` URLs, or any embedded `user:pass@` credential in
+  * SSH or schemeless SCP-like [[remoteAddress]] values, is dropped on decoding and masked by `toString`, while
+  * credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git` are preserved.
   *
   * @param remoteName
   *   the handle Forgejo generated for this mirror, and the only way to address it — see [[MirrorName]]
@@ -83,23 +83,35 @@ object PushMirror:
   private[codeberg4s] def redactRemoteAddress(remoteAddress: Option[String]): Option[String] =
     remoteAddress.map(value => redactRemoteAddress(value))
 
-  /** Whether `remoteAddress` carries HTTP(S)/`//` userinfo or an embedded `user:pass@` password before the host.
+  /** Whether `remoteAddress` carries userinfo on a non-SSH `<scheme>://` or `//` URL, or an embedded `user:pass@`
+    * password on an SSH scheme (`ssh://`, `git+ssh://`, `ssh+git://`) or schemeless SCP-like address.
     *
-    * Credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git` or `git@codeberg.org:owner/repo.git`
-    * carry only a login name without a password and return `false`.
+    * Credential-free SSH remotes such as `ssh://git@codeberg.org/owner/repo.git`,
+    * `git+ssh://git@codeberg.org/owner/repo.git`, or `git@codeberg.org:owner/repo.git` carry only a login name without
+    * a password and return `false`.
     */
   private[codeberg4s] def carriesEmbeddedCredential(remoteAddress: String): Boolean =
-    val trimmed = remoteAddress.trim
-    if BaseUri.isHttpOrRelativeScheme(trimmed) then BaseUri.carriesUserInfo(trimmed)
+    val trimmed              = remoteAddress.trim
+    val schemeAuthorityStart = BaseUri.authorityStart(trimmed)
+    if schemeAuthorityStart < 0 || isSshScheme(trimmed, schemeAuthorityStart) then
+      carriesEmbeddedPassword(trimmed, if schemeAuthorityStart >= 0 then schemeAuthorityStart else 0)
+    else BaseUri.carriesUserInfo(trimmed)
+
+  private def isSshScheme(trimmed: String, schemeAuthorityStart: Int): Boolean =
+    if schemeAuthorityStart <= 2 then false
     else
-      val schemeAuthorityStart = BaseUri.authorityStart(trimmed)
-      val start                = if schemeAuthorityStart >= 0 then schemeAuthorityStart else 0
-      val end                  = BaseUri.authorityEnd(trimmed, start)
-      val lastAt               = trimmed.lastIndexOf('@', end - 1)
-      if lastAt < start then false
-      else
-        val colon = trimmed.indexOf(':', start)
-        colon >= 0 && colon < lastAt
+      val scheme = trimmed.substring(0, schemeAuthorityStart - 3)
+      WireVocabulary.asciiEqualsIgnoreCase(scheme, "ssh") ||
+      WireVocabulary.asciiEqualsIgnoreCase(scheme, "git+ssh") ||
+      WireVocabulary.asciiEqualsIgnoreCase(scheme, "ssh+git")
+
+  private def carriesEmbeddedPassword(trimmed: String, start: Int): Boolean =
+    val end    = BaseUri.authorityEnd(trimmed, start)
+    val lastAt = trimmed.lastIndexOf('@', end - 1)
+    if lastAt < start then false
+    else
+      val colon = trimmed.indexOf(':', start)
+      colon >= 0 && colon < lastAt
 
 /** Everything `POST /repos/{owner}/{repo}/push_mirrors` may be told, as one value.
   *

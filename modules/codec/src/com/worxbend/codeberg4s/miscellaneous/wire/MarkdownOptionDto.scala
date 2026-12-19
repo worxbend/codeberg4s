@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.miscellaneous.MarkdownRenderRequest
 
 /** Forgejo's `MarkdownOption` model — the '''request''' body of `POST /markdown`.
@@ -62,5 +62,5 @@ object MarkdownOptionDto:
     Vector[(String, JsonValue)](
       "Text" -> JsonValue.Str(text),
       "Mode" -> JsonValue.Str(mode),
-      "Wiki" -> JsonValue.Bool(wiki),
+      "Wiki" -> WireValues.bool(wiki),
     ) ++ context.map(value => "Context" -> JsonValue.Str(value))

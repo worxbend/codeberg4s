@@ -142,12 +142,32 @@ final class RedactionSuite extends FunSuite:
       "https#frag://user:hunter2@forge.example/api" -> "https",
       "?://user:hunter2@forge.example"              -> "",
       "#://user:hunter2@forge.example"              -> "",
+      "?//user:hunter2@forge.example/api/v1"        -> "",
+      "#//user:hunter2@forge.example/api/v1"        -> "",
     ).foreach: (malformed, expected) =>
       val builder = JStringBuilder()
       Redaction.appendSafeBase(builder, malformed)
       val safe    = builder.toString
       assertEquals(safe, expected)
       assert(!safe.contains("hunter2"), s"credential leaked in: $safe")
+
+  test("scheme-relative base uris strip userinfo while preserving path '@' segments"):
+    val cases = List(
+      "//user:hunter2@forge.example/api/v1"            -> "//forge.example/api/v1",
+      "//u:p?ss@forge.example/api/v1"                  -> "//forge.example/api/v1",
+      "//u:p#ss@forge.example/api/v1"                  -> "//forge.example/api/v1",
+      "//u:p@ss@forge.example/api/v1"                  -> "//forge.example/api/v1",
+      "  //user:hunter2@forge.example/api/v1"          -> "  //forge.example/api/v1",
+      "//user:hunter2@forge.example?token=s3cret#frag" -> "//forge.example",
+      "//user:hunter2@https://forge.example/api/v1"    -> "//https://forge.example/api/v1",
+      "//forge.example/api/v1/@me"                     -> "//forge.example/api/v1/@me",
+      "///@me"                                         -> "///@me",
+    )
+    cases.foreach: (baseUri, expected) =>
+      val rendered = Redaction.uri(baseUri, Nil, Nil)
+      assertEquals(rendered, expected, s"baseUri: $baseUri")
+      List("hunter2", "p?ss", "p#ss", "ss@", "s3cret", "frag").foreach: secret =>
+        assert(!rendered.contains(secret), s"'$secret' survived in: $rendered")
 
   test("isSensitiveHeader matches all sensitive headers case-insensitively and rejects ordinary headers"):
     val sensitive = List(

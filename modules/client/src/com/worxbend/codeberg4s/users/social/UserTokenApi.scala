@@ -80,11 +80,20 @@ import scala.concurrent.Future
   *     `422`, and this endpoint group is one of the places it does. `401` is possible wherever credentials were
   *     required and none were sent.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
+  *     reported as `$`, the reason is a fixed placeholder, and the excerpt is
+  *     [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]], because both decoders here ([[list]] and
+  *     [[create]]) are [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld
+  *     byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *   - [[com.worxbend.codeberg4s.CodebergError.Validation]] on the field `"auth"`, before dialling, from all three
   *     operations when the configured credentials are not [[com.worxbend.codeberg4s.auth.Auth.Basic]]; see the note
   *     above.
+  *
+  * For [[list]] and [[create]], whose decoders are [[com.worxbend.codeberg4s.core.Decode.sensitive]],
+  * [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]].
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -150,9 +159,11 @@ final class UserTokenApi private[codeberg4s] (pipeline: ApiPipeline[Future], aut
     * the hook fires while the attempt is being settled, before any endpoint sees the result. A deployment that logs raw
     * telemetry errors '''and''' hits a malformed `201` on this endpoint would have recorded the token.
     *
-    * '''Failures.''' The group contract above; a decoding failure means the payload carried no `id`, or no usable
-    * `sha1` — and [[com.worxbend.codeberg4s.CodebergError.Validation]] never echoes a rejected value, so the reason
-    * text does not carry the credential either.
+    * '''Failures.''' The group contract above; a decoding failure means the payload could not be decoded (for example
+    * missing `id` or unusable `sha1`), and because the decoder is [[com.worxbend.codeberg4s.core.Decode.sensitive]],
+    * the pipeline reports `path` as `$`, a fixed placeholder reason, and
+    * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]], while also withholding non-2xx server error fields,
+    * transport cause details, and [[com.worxbend.codeberg4s.CallContext.requestId]].
     */
   def create(username: Username, command: CreateAccessToken): Future[CreatedAccessToken] =
     basicOnly(

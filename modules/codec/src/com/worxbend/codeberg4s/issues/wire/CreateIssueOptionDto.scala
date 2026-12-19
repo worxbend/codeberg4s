@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.issues.CreateIssue
 import com.worxbend.codeberg4s.syntax.discard
 
@@ -35,6 +35,6 @@ private[codeberg4s] object CreateIssueOptionDto:
       command.milestone,
       command.dueDate,
     )
-    command.ref.foreach(reference => builder.addOne(EditIssueOptionDto.RefKey -> JsonValue.Str(reference)).discard)
-    if command.closed then builder.addOne(ClosedKey -> JsonValue.Bool(true)).discard
+    WireValues.appendStr(builder, EditIssueOptionDto.RefKey, command.ref)
+    WireValues.appendTrue(builder, ClosedKey, command.closed)
     Json.render(JsonValue.Obj(builder.result()))

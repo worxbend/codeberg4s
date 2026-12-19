@@ -28,6 +28,18 @@ final class UserAgentSuite extends FunSuite:
   test("still trims a trailing newline as padding"):
     assertEquals(UserAgent.from("codeberg4s\n").toOption.map(_.value), Some("codeberg4s"))
 
+  test("rejects a Unicode-blank value as blank"):
+    assertEquals(UserAgent.from("\u2003"), Left(ValidationError("userAgent", "must not be blank")))
+
+  test("rejects non-Latin-1 characters without echoing input"):
+    val invalid = "codeberg4s/☃-SECRET"
+    val error   = UserAgent.from(invalid)
+    assertEquals(error, Left(ValidationError("userAgent", "must contain only Latin-1 characters")))
+    assert(!error.swap.toOption.exists(_.message.contains("SECRET")))
+
+  test("accepts Latin-1 characters up to U+00FF"):
+    assertEquals(UserAgent.from("codeberg4s/é").toOption.map(_.value), Some("codeberg4s/é"))
+
   test("the default identifies the library"):
     assertEquals(UserAgent.Default.value, "codeberg4s")
 

@@ -147,8 +147,11 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
              yield assertRailsAgree(raised, typed, (TeamInvitationApi.GetMyInvitationOperation, 404, None))
     yield ()
 
-  test("accept POSTs both populated and Empty bodies, never retries on 503, and propagates 422 across rails"):
+  test(
+    "accept POSTs hidingMembership, showingMembership, and Empty bodies, never retries on 503, and propagates 422 across rails"
+  ):
     val flaky   = RecordingBackend(flakyThen(204, ""))
+    val okShow  = RecordingBackend(responding(204, ""))
     val okEmpty = RecordingBackend(responding(204, ""))
     val expired = responding(422, """{"message":"invitation has expired"}""")
     for
@@ -158,6 +161,15 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
                assertEquals(pathOf(flaky), s"$Root/user/team_invitations/88/accept")
                assertEquals(bodyOf(flaky), """{"hide_membership":true}""")
                assertAttemptNotRetried(flaky, res, "TeamInvitationApi.accept must not retry")
+      _ <- onApi(okShow): api =>
+             for
+               _ <- api.accept(Invite, AcceptTeamInvite.Empty.showingMembership)
+               r <- api.attempt.accept(Invite, AcceptTeamInvite.Empty.showingMembership)
+             yield
+               assertEquals(methodOf(okShow), "POST")
+               assertEquals(pathOf(okShow), s"$Root/user/team_invitations/88/accept")
+               assertEquals(bodyOf(okShow), """{"hide_membership":false}""")
+               assertEquals(r, Right(()))
       _ <- onApi(okEmpty): api =>
              for
                _ <- api.accept(Invite, AcceptTeamInvite.Empty)
@@ -222,11 +234,15 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
 
     for
       _ <- onApi(responding(200, poisonedSingle)): api =>
+             api.attempt.teamInvitation(Team, Invite).map(assertRedacted(poisonedSingle, _))
+      _ <- onApi(responding(200, poisonedSingle)): api =>
              api.attempt.myInvitation(Invite).map(assertRedacted(poisonedSingle, _))
       _ <- onApi(responding(200, poisonedList)): api =>
              api.attempt.teamInvitations(Team, PageParams.First).map(assertRedacted(poisonedList, _))
       _ <- onApi(responding(200, poisonedList)): api =>
              api.attempt.myInvitations(PageParams.First).map(assertRedacted(poisonedList, _))
+      _ <- onApi(responding(200, truncatedSingle)): api =>
+             api.attempt.teamInvitation(Team, Invite).map(assertRedacted(truncatedSingle, _))
       _ <- onApi(responding(200, truncatedSingle)): api =>
              api.attempt.myInvitation(Invite).map(assertRedacted(truncatedSingle, _))
       _ <- onApi(responding(200, truncatedList)): api =>

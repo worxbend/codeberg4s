@@ -238,6 +238,21 @@ final class ResponseBodySuite extends FunSuite:
     val asciiBytes  = "abcdef".getBytes(StandardCharsets.US_ASCII)
     assertEquals(ResponseBody.of(asciiBytes, unencodable).excerpt(4), "abcd")
 
+  test("excerpt decodes stateful ISO-2022-JP incrementally past zero-character escape padding"):
+    val iso2022Jp = Charset.forName("ISO-2022-JP")
+    val escAscii  = Array[Byte](0x1B, 0x28, 0x42)
+    val padding   = Array.tabulate(500 * escAscii.length)(i => escAscii(i % escAscii.length))
+
+    val shortPayload = ResponseBody.of(padding ++ "hello".getBytes(iso2022Jp), iso2022Jp)
+    assertEquals(shortPayload.excerpt(10), "hello")
+
+    val longPayload = ResponseBody.of(padding ++ "abcdefghijklmno".getBytes(iso2022Jp), iso2022Jp)
+    assertEquals(longPayload.excerpt(10), "abcdefghij")
+
+    val tinyBody = ResponseBody.of("hi".getBytes(iso2022Jp), iso2022Jp)
+    assertEquals(tinyBody.excerpt(10), "hi")
+    assertEquals(shortPayload.excerpt(Int.MaxValue), "hello")
+
   // --- value semantics ------------------------------------------------------
 
   test("two bodies with the same bytes and charset are equal, and hash alike"):

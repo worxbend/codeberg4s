@@ -32,7 +32,7 @@ import scala.concurrent.Future
   *   - [[replaceOnIssue]] is a `PUT` that sets the issue's '''complete''' label set. Doing it twice leaves the issue
   *     exactly where doing it once would, so it is [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]].
   *   - [[addToIssue]] is a `POST` that '''adds''' to whatever is already there. It is
-  *     [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] — this library never repeats a `POST` — and the
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] — this library never repeats a mutating `POST` — and the
   *     underlying operation is not the kind of thing repeating is safe for in general, even where Forgejo happens to
   *     ignore a duplicate.
   *
@@ -154,8 +154,8 @@ final class IssueLabelApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * in this class where a retry is unambiguously harmless, and the reason it differs from [[addToIssue]] is the method
     * rather than the body — see the class note.
     *
-    * '''[[LabelUpdate.Empty]] clears the issue''', because an empty complete set is no labels. That is not the same
-    * request as [[clearOnIssue]] only in spelling; both end with an unlabelled issue.
+    * '''[[LabelUpdate.Empty]] sends `{"labels":[]}` to replace the label set with an empty one''', returning the
+    * resulting label vector; for a dedicated `DELETE` that returns `204` with no body, use [[clearOnIssue]].
     *
     * '''Answers the issue's complete label set.'''
     *

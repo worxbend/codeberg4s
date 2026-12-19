@@ -130,8 +130,8 @@ private[codeberg4s] object FileOptionsDto:
 
   /** The eight properties every contents write shares, rendered once. */
   private def appendCommitFields(builder: VectorBuilder[(String, JsonValue)], options: CommitOptions): Unit =
-    builder.addOne(SignoffKey -> JsonValue.Bool(options.signoff)).discard
-    builder.addOne(ForceOverwriteNewBranchKey -> JsonValue.Bool(options.forceOverwriteNewBranch)).discard
+    builder.addOne(SignoffKey -> WireValues.bool(options.signoff)).discard
+    builder.addOne(ForceOverwriteNewBranchKey -> WireValues.bool(options.forceOverwriteNewBranch)).discard
     WireValues.appendStrOf(builder, BranchKey, options.branch)(_.value)
     WireValues.appendStrOf(builder, NewBranchKey, options.newBranch)(_.value)
     WireValues.appendStr(builder, MessageKey, options.message)

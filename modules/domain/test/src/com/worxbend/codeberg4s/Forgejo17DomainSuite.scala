@@ -46,6 +46,8 @@ final class Forgejo17DomainSuite extends FunSuite:
     assertEquals(built.step, Some(step))
     assertEquals(built.query, Some("ERROR"))
     assertEquals(built.caseInsensitive, Some(true))
+    assertEquals(built.matchingCase.caseInsensitive, Some(false))
+    assertEquals(JobLogQuery.Empty.matchingCase.caseInsensitive, Some(false))
     assertEquals(built.format, Some(JobLogFormat.Ndjson))
     assertEquals(built.asText.format, Some(JobLogFormat.Text))
     assertEquals(JobLogQuery.forAttempt(Some(attempt)), JobLogQuery.Empty.forAttempt(attempt))

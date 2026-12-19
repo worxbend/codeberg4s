@@ -1,16 +1,9 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.core.{ApiPipeline, Exec}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
-import com.worxbend.codeberg4s.repositories.hooks.{
-  CreateHook,
-  EditHook,
-  HookId,
-  Webhook,
-  WebhookDecoders,
-  WebhookScopeRequests
-}
+import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookId, Webhook, WebhookScopeRequests}
 
 import scala.concurrent.Future
 
@@ -62,9 +55,15 @@ import scala.concurrent.Future
   *     promise would be exactly the guesswork `docs/HAZARDS.md` warns against.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
-  *     reported as `$` and the reason is a fixed placeholder, because every decoder in this group is
+  *     reported as `$`, the reason is a fixed placeholder, and the excerpt is
+  *     [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]], because every decoder in this group is
   *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
+  *
+  * For the four operations backed by [[com.worxbend.codeberg4s.core.Decode.sensitive]] ([[list]], [[get]], [[create]],
+  * [[edit]]), [[com.worxbend.codeberg4s.core.ApiPipeline]] also withholds non-2xx server error fields
+  * ([[com.worxbend.codeberg4s.ApiErrorBody.Empty]]), transport cause details, and
+  * [[com.worxbend.codeberg4s.CallContext.requestId]].
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here: every argument is
   * an already-validated type.
@@ -90,7 +89,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def list(params: PageParams): Future[Page[Webhook]] =
-    pipeline.callPage(UserHookApi.listRequest(params), params)(using WebhookDecoders.webhooks)
+    WebhookScopeRequests.list(pipeline, UserHookApi.ListOperation, UserHookApi.hooksPath, params)
 
   /** Reads one of the account's webhooks — `GET /user/hooks/{id}`.
     *
@@ -100,7 +99,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def get(id: HookId): Future[Webhook] =
-    pipeline.call(UserHookApi.getRequest(id), RetryEligibility.IdempotentOnly)(using WebhookDecoders.webhook)
+    WebhookScopeRequests.get(pipeline, UserHookApi.GetOperation, UserHookApi.hooksPath, id)
 
   /** Creates a webhook on the account — `POST /user/hooks`.
     *
@@ -115,7 +114,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def create(command: CreateHook): Future[Webhook] =
-    pipeline.call(UserHookApi.createRequest(command), RetryEligibility.Never)(using WebhookDecoders.webhook)
+    WebhookScopeRequests.create(pipeline, UserHookApi.CreateOperation, UserHookApi.hooksPath, command)
 
   /** Edits one of the account's webhooks — `PATCH /user/hooks/{id}`.
     *
@@ -136,7 +135,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def edit(id: HookId, command: EditHook): Future[Webhook] =
-    pipeline.call(UserHookApi.editRequest(id, command), RetryEligibility.Never)(using WebhookDecoders.webhook)
+    WebhookScopeRequests.edit(pipeline, UserHookApi.EditOperation, UserHookApi.hooksPath, id, command)
 
   /** Deletes one of the account's webhooks — `DELETE /user/hooks/{id}`.
     *
@@ -150,7 +149,7 @@ final class UserHookApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * '''Failures.''' The group contract above.
     */
   def delete(id: HookId): Future[Unit] =
-    pipeline.callUnit(UserHookApi.deleteRequest(id), RetryEligibility.AlwaysRetry)
+    WebhookScopeRequests.delete(pipeline, UserHookApi.DeleteOperation, UserHookApi.hooksPath, id)
 
 /** The requests this group issues, its operation ids, and its typed rail. */
 object UserHookApi:
@@ -199,18 +198,3 @@ object UserHookApi:
 
   private val hooksPath: List[String] =
     AccountRequests.path("hooks")
-
-  private def listRequest(params: PageParams): CodebergRequest =
-    WebhookScopeRequests.list(ListOperation, hooksPath, params)
-
-  private def getRequest(id: HookId): CodebergRequest =
-    WebhookScopeRequests.get(GetOperation, hooksPath, id)
-
-  private def createRequest(command: CreateHook): CodebergRequest =
-    WebhookScopeRequests.create(CreateOperation, hooksPath, command)
-
-  private def editRequest(id: HookId, command: EditHook): CodebergRequest =
-    WebhookScopeRequests.edit(EditOperation, hooksPath, id, command)
-
-  private def deleteRequest(id: HookId): CodebergRequest =
-    WebhookScopeRequests.delete(DeleteOperation, hooksPath, id)

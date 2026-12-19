@@ -88,6 +88,9 @@ final case class JobLogQuery(
   /** Requests case-insensitive substring matching (`qi=true`). */
   def ignoringCase: JobLogQuery = withCaseInsensitive(true)
 
+  /** Requests case-sensitive substring matching (`qi=false`). */
+  def matchingCase: JobLogQuery = withCaseInsensitive(false)
+
   /** Sets the response format (`text` or `ndjson`). */
   def asFormat(value: JobLogFormat): JobLogQuery = copy(format = Some(value))
 

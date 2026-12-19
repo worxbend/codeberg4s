@@ -191,13 +191,21 @@ This is a guarantee with tests behind it, not an intention.
   one — including `Auth.Token` and `CodebergConfig`. `CodebergConfig.toString`
   is therefore safe to log in full.
 - `Password` behaves identically.
-- No `CodebergError` can contain a credential. The URI inside a `CallContext` is
-  redacted by `ApiPipeline` (`core`) *before* the context is built, and
-  `CodebergException`'s message is `CodebergError.describe`, which is assembled
-  only from that redacted context and from server-supplied text.
-- The `Telemetry` callbacks receive the same already-redacted values, so an
-  implementation cannot leak a credential by logging what it is handed. See
-  [Observability](./06-observability.md).
+- Configured credentials are scrubbed at the diagnostic boundary in `ApiPipeline`
+  (`core`) *before* any value is clipped, returned in a `CodebergError`, or
+  handed to telemetry. That covers the redacted URI and `x-request-id` in
+  `CallContext`, parsed server error fields, decoder paths/reasons/excerpts,
+  and transport failure details — and `CodebergException`'s message is
+  `CodebergError.describe`, built only from those scrubbed and bounded fields.
+- Sensitive calls — endpoints that carry or return a credential (via
+  `Decode.sensitive` or sensitive pipeline calls) — go further and withhold
+  payload-derived failure material altogether: error bodies, request ids, body
+  excerpts, decoder paths/reasons, and transport details. Ordinary error text
+  from a server is scrubbed for configured credentials rather than for
+  arbitrary unrelated or transformed secrets.
+- The `Telemetry` callbacks receive the same already-redacted and scrubbed
+  values, so logging what you are handed cannot leak configured credentials.
+  See [Observability](./06-observability.md).
 
 `ApiToken` is a `final class` rather than an opaque type for exactly this
 reason: an `opaque type ApiToken = String` has `Any` as its visible upper bound,

@@ -106,12 +106,15 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
              yield assertRailsAgree(raised, typed, (IssueApi.SetDeadlineOperation, 422, Some("invalid deadline")))
     yield ()
 
-  test("RepositoryActionApi.job GETs single job details, retries transient 503, and agrees across rails on error"):
-    val body     =
+  test("RepositoryActionApi.job GETs single job details, handles null/omitted steps, retries 503, and agrees on errors"):
+    val body      =
       """{"id":42,"name":"test","html_url":"https://forge.example/j/42","steps":[{"number":0,"name":"Set up job","status":"success"}]}"""
-    val backend  = RecordingBackend(responding(200, body))
-    val flaky    = RecordingBackend(flakyThen(200, body))
-    val notFound = responding(404, """{"message":"job not found"}""")
+    val nullSteps = """{"id":42,"name":"test","steps":null}"""
+    val omitSteps = """{"id":42,"name":"test"}"""
+    val malformed = """{"id":0,"name":"test"}"""
+    val backend   = RecordingBackend(responding(200, body))
+    val flaky     = RecordingBackend(flakyThen(200, body))
+    val notFound  = responding(404, """{"message":"job not found"}""")
     for
       _ <- onPipeline(backend): p =>
              val api = RepositoryActionApi(p)
@@ -125,6 +128,26 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
                assertEquals(details.htmlUrl, Some("https://forge.example/j/42"))
                assertEquals(details.steps.map(_.number.value), Vector(0L))
                assertEquals(either, Right(details))
+      _ <- onPipeline(responding(200, nullSteps)): p =>
+             RepositoryActionApi(p).job(Org, Repo, Job).map: details =>
+               assertEquals(details.htmlUrl, None)
+               assertEquals(details.steps, Vector.empty)
+      _ <- onPipeline(responding(200, omitSteps)): p =>
+             RepositoryActionApi(p).attempt.job(Org, Repo, Job).map: either =>
+               assertEquals(either.map(_.steps), Right(Vector.empty))
+      _ <- onPipeline(responding(200, malformed)): p =>
+             val api = RepositoryActionApi(p)
+             for
+               raised <- api.job(Org, Repo, Job).failed
+               typed  <- api.attempt.job(Org, Repo, Job)
+             yield (raised, typed) match
+               case (
+                     CodebergException(CodebergError.DecodingFailed(rCtx, _, _, _)),
+                     Left(CodebergError.DecodingFailed(tCtx, _, _, _))
+                   ) =>
+                 assertEquals(rCtx.operation, RepositoryActionApi.GetJobOperation)
+                 assertEquals(tCtx.operation, RepositoryActionApi.GetJobOperation)
+               case other => fail(s"expected DecodingFailed on both rails for malformed job, got $other")
       _ <- onPipeline(flaky): p =>
              RepositoryActionApi(p).job(Org, Repo, Job).map: details =>
                assertEquals(details.job.id.value, 42L)
@@ -193,8 +216,9 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
              )
     yield ()
 
-  test("RepositoryActionApi.jobLogs handles full query, empty query, 206 Partial Content, 503 retry, and errors"):
+  test("RepositoryActionApi.jobLogs handles full query, text/case query, empty query, 206, 503 retry, and errors"):
     val fullBackend  = RecordingBackend(responding(200, """{"time":"2026-12-01T00:00:00Z","content":"ok"}"""))
+    val textBackend  = RecordingBackend(responding(200, "ERR line\n"))
     val emptyBackend = RecordingBackend(responding(200, "full log line\n"))
     val partial      = RecordingBackend(responding(206, "partial log chunk\n"))
     val flaky        = RecordingBackend(flakyThen(200, "recovered log\n"))
@@ -205,6 +229,7 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
       .matching("ok")
       .ignoringCase
       .asNdjson
+    val textQuery    = JobLogQuery.Empty.matching("ERR").matchingCase.asText
     for
       _ <- onPipeline(fullBackend): p =>
              val api = RepositoryActionApi(p)
@@ -218,6 +243,18 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
                  List("attempt" -> "1", "step" -> "2", "q" -> "ok", "qi" -> "true", "format" -> "ndjson"),
                )
                assertEquals(either, Right(text))
+      _ <- onPipeline(textBackend): p =>
+             val api = RepositoryActionApi(p)
+             for
+               text   <- api.jobLogs(Org, Repo, Job, textQuery)
+               either <- api.attempt.jobLogs(Org, Repo, Job, textQuery)
+             yield
+               assertEquals(
+                 queryOf(textBackend),
+                 List("q" -> "ERR", "qi" -> "false", "format" -> "text"),
+               )
+               assertEquals(text, "ERR line\n")
+               assertEquals(either, Right("ERR line\n"))
       _ <- onPipeline(emptyBackend): p =>
              val api = RepositoryActionApi(p)
              for
@@ -251,13 +288,18 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
              )
     yield ()
 
-  test("RepositoryGitApi.compare sends verification/files, omits stat, retries 503, and agrees across rails on error"):
-    val body        = """{"total_commits":0,"commits":[]}"""
-    val backend     = RecordingBackend(responding(200, body))
-    val statOmitted = RecordingBackend(responding(200, body))
-    val flaky       = RecordingBackend(flakyThen(200, body))
-    val notFound    = responding(404, """{"message":"ref not found"}""")
-    val include     = CommitInclude.Default.withoutStat.withoutVerification.withoutFiles
+  test(
+    "RepositoryGitApi.compare sends verification/files, preserves slashed range, omits stat, retries 503, and agrees on error"
+  ):
+    val body         = """{"total_commits":0,"commits":[]}"""
+    val backend      = RecordingBackend(responding(200, body))
+    val explicitTrue = RecordingBackend(responding(200, body))
+    val statOmitted  = RecordingBackend(responding(200, body))
+    val flaky        = RecordingBackend(flakyThen(200, body))
+    val notFound     = responding(404, """{"message":"ref not found"}""")
+    val include      = CommitInclude.Default.withoutStat.withoutVerification.withoutFiles
+    val explicit     = CommitInclude.Default.withVerificationIncluded.withFilesIncluded
+    val slashedRange = orFail(CompareRange.from("release/1.0...feature/forgejo-17"))
     for
       _ <- onPipeline(backend): p =>
              val api = RepositoryGitApi(p)
@@ -267,6 +309,18 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
              yield
                assertEquals(pathOf(backend), s"$Root/repos/worxbend/codeberg4s/compare/main...feature")
                assertEquals(queryOf(backend), List("verification" -> "false", "files" -> "false"))
+               assertEquals(either, Right(cmp))
+      _ <- onPipeline(explicitTrue): p =>
+             val api = RepositoryGitApi(p)
+             for
+               cmp    <- api.compare(Org, Repo, slashedRange, explicit)
+               either <- api.attempt.compare(Org, Repo, slashedRange, explicit)
+             yield
+               assertEquals(
+                 pathOf(explicitTrue),
+                 s"$Root/repos/worxbend/codeberg4s/compare/release/1.0...feature/forgejo-17",
+               )
+               assertEquals(queryOf(explicitTrue), List("verification" -> "true", "files" -> "true"))
                assertEquals(either, Right(cmp))
       _ <- onPipeline(statOmitted): p =>
              RepositoryGitApi(p).compare(Org, Repo, Range, CommitInclude.Default.withoutStat).map: _ =>
@@ -282,7 +336,9 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
              yield assertRailsAgree(raised, typed, (RepositoryGitApi.CompareOperation, 404, Some("ref not found")))
     yield ()
 
-  test("UserActionApi.secrets pages GET /user/actions/secrets with paging headers, retries 503, and agrees on error"):
+  test(
+    "UserActionApi.secrets pages GET /user/actions/secrets, handles empty page and decode failure, retries 503, and agrees on error"
+  ):
     val body      = """[{"name":"DEPLOY_KEY","created_at":"2026-12-01T00:00:00Z"}]"""
     val headers   = List(
       Header("Link", s"""<$Root/user/actions/secrets?page=3&limit=10>; rel="next""""),
@@ -306,6 +362,29 @@ final class Forgejo17ClientApiSuite extends FunSuite with ClientSuiteHarness:
                assertEquals(page.nextPage.map(_.value), Some(3))
                assertEquals(page.totalCount, Some(25))
                assertEquals(either, Right(page))
+      _ <- onPipeline(responding(200, "[]")): p =>
+             val api = UserActionApi(p)
+             for
+               page   <- api.secrets(params)
+               either <- api.attempt.secrets(params)
+             yield
+               assertEquals(page.items, Vector.empty)
+               assertEquals(page.nextPage, None)
+               assertEquals(page.totalCount, None)
+               assertEquals(either, Right(page))
+      _ <- onPipeline(responding(200, """[{"name":""}]""")): p =>
+             val api = UserActionApi(p)
+             for
+               raised <- api.secrets(params).failed
+               typed  <- api.attempt.secrets(params)
+             yield (raised, typed) match
+               case (
+                     CodebergException(CodebergError.DecodingFailed(rCtx, _, _, _)),
+                     Left(CodebergError.DecodingFailed(tCtx, _, _, _))
+                   ) =>
+                 assertEquals(rCtx.operation, UserActionApi.ListSecretsOperation)
+                 assertEquals(tCtx.operation, UserActionApi.ListSecretsOperation)
+               case other => fail(s"expected DecodingFailed on both rails for malformed secrets page, got $other")
       _ <- onPipeline(flaky): p =>
              UserActionApi(p).secrets(params).map: page =>
                assertEquals(page.items.map(_.name.value), Vector("DEPLOY_KEY"))

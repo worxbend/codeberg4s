@@ -99,18 +99,20 @@ final case class RepositoryDto(
     topics: Vector[String],
 ) extends WireModel[Repository]:
 
-  /** Renders the fields with any credential-bearing `cloneUrl`, `originalUrl` or `wikiCloneUrl` masked, so logging a
-    * DTO cannot leak embedded URL credentials.
+  /** Renders the fields with any credential-bearing `sshUrl`, `cloneUrl`, `originalUrl`, `wikiSshUrl` or `wikiCloneUrl`
+    * masked, so logging a DTO cannot leak embedded URL credentials.
     */
   override def toString: String =
+    val safeSshUrl       = PushMirror.redactRemoteAddress(sshUrl)
     val safeCloneUrl     = PushMirror.redactRemoteAddress(cloneUrl)
     val safeOriginalUrl  = PushMirror.redactRemoteAddress(originalUrl)
+    val safeWikiSshUrl   = PushMirror.redactRemoteAddress(wikiSshUrl)
     val safeWikiCloneUrl = PushMirror.redactRemoteAddress(wikiCloneUrl)
     s"RepositoryDto($id,$owner,$name,$fullName,$description,$empty,$isPrivate,$fork,$template,$parent,$mirror," +
-      s"$size,$language,$languagesUrl,$htmlUrl,$url,$link,$sshUrl,$safeCloneUrl,$safeOriginalUrl,$website," +
+      s"$size,$language,$languagesUrl,$htmlUrl,$url,$link,$safeSshUrl,$safeCloneUrl,$safeOriginalUrl,$website," +
       s"$starsCount,$forksCount,$watchersCount,$openIssuesCount,$openPrCounter,$releaseCounter,$defaultBranch," +
       s"$archived,$createdAt,$updatedAt,$archivedAt,$permissions,$hasIssues,$internalTracker,$hasWiki," +
-      s"$hasWikiContents,$wikiBranch,$wikiSshUrl,$safeWikiCloneUrl,$globallyEditableWiki,$hasPullRequests," +
+      s"$hasWikiContents,$wikiBranch,$safeWikiSshUrl,$safeWikiCloneUrl,$globallyEditableWiki,$hasPullRequests," +
       s"$hasProjects,$hasReleases,$hasPackages,$hasActions,$ignoreWhitespaceConflicts,$allowMergeCommits," +
       s"$allowRebase,$allowRebaseExplicit,$allowSquashMerge,$allowFastForwardOnlyMerge,$allowRebaseUpdate," +
       s"$defaultDeleteBranchAfterMerge,$defaultMergeStyle,$defaultAllowMaintainerEdit,$defaultUpdateStyle," +
@@ -140,7 +142,7 @@ final case class RepositoryDto(
     *
     * '''A topic the constructor rejects is dropped from the vector, and does not fail the repository.''' This is the
     * one array in the module whose string members are dropped for failing a smart constructor rather than failing the
-    * whole value under the first-failure-wins rule (non-string members of string arrays are dropped everywhere, by
+    * whole value under the first-failure-wins rule (and non-string members of `topics` are likewise dropped by
     * [[com.worxbend.codeberg4s.codec.JsonFields.texts]]), and the departure is a judgement about what the field is for.
     * A repository's topics are descriptive metadata: they are shown, searched and counted, and no request in the
     * library takes them from here — a caller rewriting a topic set does so through

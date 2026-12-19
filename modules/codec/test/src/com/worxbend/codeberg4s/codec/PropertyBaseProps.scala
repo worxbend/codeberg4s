@@ -139,19 +139,38 @@ object PropertyBase:
 
   /** A JSON value that is not a container.
     *
-    * Three number generators rather than one, because [[JsonValue]] represents a number two ways — a `Long` for a whole
-    * one that fits, a `BigDecimal` for everything else — and the round-trip property is what holds the two apart. A
-    * generator that only ever produced whole numbers would never build the second case and would pass whatever
-    * rendering did to it. The divisor is eight so that the quotient is exact in decimal, which keeps the generated
-    * value a fact about the model rather than about `BigDecimal`'s rounding; the multiplier is 2^70 so the value is
-    * past what a `Long` can hold.
+    * Four number generators rather than one, because [[JsonValue]] represents a number two ways — [[JsonValue.Int64]]
+    * for a scale-zero whole number in the `Long` range, and [[JsonValue.Decimal]] for everything else — and the
+    * round-trip property is what holds the two apart:
+    *
+    *   - true `Long` values (including `Long.MinValue`, `Long.MaxValue`, and values above 2^53) exercise `Int64`;
+    *   - exact dyadic fractions (`n / 8`) exercise ordinary `Decimal`;
+    *   - >34-digit high-precision decimals exercise `MathContext.UNLIMITED` without silent `DECIMAL128` rounding;
+    *   - integers multiplied by 2^70 exercise whole numbers beyond `Long` range.
     */
+  private val int64Number: Gen[JsonValue] =
+    Gen
+      .frequency(
+        4 -> Gen.choose(-100000L, 100000L),
+        2 -> Gen.choose(Long.MinValue, Long.MaxValue),
+        1 -> Gen.oneOf(Long.MinValue, -1L, 0L, 1L, 9007199254740993L, Long.MaxValue),
+      )
+      .map(number => JsonValue.Num(number))
+
+  private val highPrecisionDecimal: Gen[JsonValue] =
+    for
+      sign   <- Gen.oneOf("", "-")
+      whole  <- Gen.choose(0, 999999)
+      digits <- Gen.listOfN(40, Gen.choose('1', '9')).map(_.mkString)
+    yield JsonValue.Num(BigDecimal(s"$sign$whole.$digits"))
+
   val scalar: Gen[JsonValue] =
     Gen.oneOf(
       Gen.const[JsonValue](JsonValue.Null),
       Gen.oneOf(true, false).map(flag        => JsonValue.Bool(flag)),
-      Gen.choose(-100000, 100000).map(number => JsonValue.Num(number.toDouble)),
+      int64Number,
       Gen.choose(-100000, 100000).map(number => JsonValue.Num(BigDecimal(number) / 8)),
+      highPrecisionDecimal,
       Gen.choose(-100000, 100000).map(number => JsonValue.Num(BigDecimal(BigInt(number) * BigInt(2).pow(70)))),
       text.map(value                         => JsonValue.Str(value)),
     )

@@ -16,7 +16,9 @@ private[codec] final class FieldIndex private (
     val buildProbes: Long,
     val buildComparisons: Long,
 ):
-  def usesFallback: Boolean = ordered.nonEmpty
+  def isIndexed: Boolean = this ne FieldIndex.Unindexed
+
+  def usesFallback: Boolean = ordered.length > 0
 
   def lookup(entries: Vector[(String, JsonValue)], name: String): Int =
     if usesFallback then binary(entries, name, 0, ordered.length - 1, 0).toInt
@@ -64,7 +66,15 @@ private[codec] final class FieldIndex private (
 private[codec] object FieldIndex:
   val MaxProbes: Int = 32
 
+  private[codec] val Unindexed: FieldIndex =
+    new FieldIndex(Array.emptyIntArray, Array.emptyIntArray, -1, 0L, 0L)
+
   final case class Lookup(position: Int, linearProbes: Int, orderedComparisons: Int)
+
+  /** Narrow views keep the allocation-free scan via [[Unindexed]]; wider views build the bounded index. */
+  def forEntries(entries: Vector[(String, JsonValue)]): FieldIndex =
+    if entries.size <= JsonValue.MaxComparedFields then Unindexed
+    else build(entries)
 
   def build(entries: Vector[(String, JsonValue)]): FieldIndex =
     val slots = new Array[Int](JsonValue.indexSize(math.max(1, entries.size)))

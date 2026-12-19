@@ -42,7 +42,7 @@ import scala.util.{Failure, Success, Try}
 
 import java.io.IOException
 import java.net.http.{HttpClient, HttpTimeoutException}
-import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, UnknownHostException}
+import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, URISyntaxException, UnknownHostException}
 import java.nio.channels.UnresolvedAddressException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
@@ -560,6 +560,9 @@ object SttpHttpPort:
       case '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-' | '.' | '^' | '_' | '`' | '|' | '~' => true
       case _ => false)
 
+  private def isUnsafeMediaType(value: String): Boolean =
+    !ContentType.isSafe(value) || value.exists(_ > 0xFF)
+
   /** Attaches the body, unless the body carries a media type or part name that must not become a header.
     *
     * '''Defence in depth, and deliberately a second copy of a rule the domain already enforces.'''
@@ -584,11 +587,11 @@ object SttpHttpPort:
       case Some(RequestBody.Multipart(fieldName, fileName, _, _))
           if !ContentType.isSafe(fieldName) || !ContentType.isSafe(fileName) =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMultipartName)))
-      case Some(RequestBody.Multipart(_, _, _, mediaType)) if !ContentType.isSafe(mediaType) =>
+      case Some(RequestBody.Multipart(_, _, _, mediaType)) if isUnsafeMediaType(mediaType) =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMultipartMediaType)))
-      case Some(RequestBody.Text(_, mediaType)) if !ContentType.isSafe(mediaType)            =>
+      case Some(RequestBody.Text(_, mediaType)) if isUnsafeMediaType(mediaType)            =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMediaType)))
-      case Some(RequestBody.Binary(_, mediaType)) if !ContentType.isSafe(mediaType)          =>
+      case Some(RequestBody.Binary(_, mediaType)) if isUnsafeMediaType(mediaType)          =>
         Left(TransportFailure(TransportCause.Unknown(UnsafeMediaType)))
       case other => Right(attach(other, request))
 
@@ -685,6 +688,9 @@ object SttpHttpPort:
       case _: Throwable            => ()
 
   private val SttpTimeoutFallback: String = "request timed out"
+  private val SttpConnectFallback: String = "connection failed"
+  private val SttpRequestFallback: String = "transport request failed"
+  private val InvalidUriFallback: String  = "invalid request URI"
 
   /** Specific causes win over *all* generic I/O ancestors. Between specific categories the outermost wins, documenting
     * wrapper precedence explicitly. Fatal causes have already been checked across the entire bounded chain.
@@ -699,8 +705,12 @@ object SttpHttpPort:
       case None            =>
         val sttpTimeout = causes.collectFirst:
           case error: SttpClientException.TimeoutException =>
-            TransportCause.Timeout(Option(error.cause).fold(SttpTimeoutFallback)(detail(_, redaction)))
+            TransportCause.Timeout(detail(error, redaction))
         sttpTimeout
+          .orElse:
+            causes.collectFirst:
+              case error: SttpClientException.ConnectException =>
+                TransportCause.ConnectionFailed(detail(error, redaction))
           .orElse:
             causes.collectFirst:
               case error: IOException => TransportCause.ConnectionFailed(detail(error, redaction))
@@ -719,15 +729,44 @@ object SttpHttpPort:
       case _                                   => None
     make.map(_(detail(error, redaction)))
 
+  private def sttpFallback(error: SttpClientException): String =
+    error match
+      case _: SttpClientException.TimeoutException => SttpTimeoutFallback
+      case _: SttpClientException.ConnectException => SttpConnectFallback
+      case _                                       => SttpRequestFallback
+
+  @scala.annotation.tailrec
+  private def unwrapSttpCause(
+      current: SttpClientException,
+      fallback: String,
+      seen: List[Throwable],
+  ): String =
+    current match
+      case redirects: SttpClientException.TooManyRedirectsException =>
+        s"too many redirects (${redirects.redirects})"
+      case other                                                    =>
+        Option(other.cause).orElse(Option(other.getCause)) match
+          case None                                  => fallback
+          case Some(next) if seen.exists(_.eq(next)) => fallback
+          case Some(next: SttpClientException)       => unwrapSttpCause(next, fallback, next :: seen)
+          case Some(next)                            => safeMessage(next)
+
+  private def safeMessage(error: Throwable): String =
+    error match
+      case sttp: SttpClientException => unwrapSttpCause(sttp, sttpFallback(sttp), List(sttp))
+      case uri: URISyntaxException   => Option(uri.getReason).filter(_.trim.nonEmpty).getOrElse(InvalidUriFallback)
+      case other                     => DiagnosticText.nonBlankMessage(other)
+
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =
-    val message = DiagnosticText.nonBlankMessage(error)
+    val message = safeMessage(error)
     // Redact the complete message before clipping; a secret straddling the
     // excerpt boundary must not leave its unmatched prefix in diagnostics.
     val safe    = redaction.text(message).trim
     DiagnosticText.boundTotal(safe, MaxDetailLength)
 
   /** Pinned sttp converts toMillis with truncation. Preserve the exact logical timer duration, rounding only the native
-    * option up. FiniteDuration cannot represent the final partial millisecond at Long.MaxValue nanoseconds; that edge
+    * option up and clamping non-positive durations to at least 1 millisecond so the JDK client never rejects the
+    * option. FiniteDuration cannot represent the final partial millisecond at Long.MaxValue nanoseconds; that edge
     * saturates to its largest representable whole millisecond, while the required logical deadline remains exact and
     * armed.
     */
@@ -735,4 +774,4 @@ object SttpHttpPort:
     val nanos   = duration.toNanos
     val millis  = nanos / 1000000L
     val rounded = millis + (if nanos % 1000000L > 0L then 1L else 0L)
-    FiniteDuration(math.min(rounded, Long.MaxValue / 1000000L), MILLISECONDS)
+    FiniteDuration(math.max(1L, math.min(rounded, Long.MaxValue / 1000000L)), MILLISECONDS)

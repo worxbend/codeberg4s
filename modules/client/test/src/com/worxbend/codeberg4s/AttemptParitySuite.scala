@@ -63,6 +63,18 @@ final class AttemptParitySuite extends FunSuite:
             s"${pair.attempt.getName}.${key._1}: Attempt return type disagrees with the rail",
           )
 
+  test("each Attempt mirror declares the exact generic parameter types of its rail"):
+    for pair <- Pairs do
+      val rails   = operations(pair.rail)
+      val mirrors = operations(pair.attempt)
+      for (key, railMethod) <- rails do
+        mirrors.get(key).foreach: mirrorMethod =>
+          assertEquals(
+            mirrorMethod.getGenericParameterTypes.map(_.getTypeName).toList,
+            railMethod.getGenericParameterTypes.map(_.getTypeName).toList,
+            s"${pair.attempt.getName}.${key._1}: Attempt generic parameter types disagree with the rail",
+          )
+
   test("the pair registry covers exactly the API classes reachable from CodebergClient"):
     val registered = Pairs.map(_.rail).toSet
     val reachable  = ApiSurface.reachableApis

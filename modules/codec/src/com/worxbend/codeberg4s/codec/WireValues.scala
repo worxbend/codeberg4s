@@ -55,6 +55,16 @@ private[codeberg4s] object WireValues:
       case Some(present) => builder.addOne(key -> JsonValue.Str(extract(present))).discard
       case None          => ()
 
+  /** The cached JSON boolean singleton for `value`, avoiding per-field `JsonValue.Bool` allocation. */
+  def bool(value: Boolean): JsonValue =
+    if value then JsonValue.True else JsonValue.False
+
+  /** The cached empty JSON object singleton. */
+  val EmptyObj: JsonValue.Obj = JsonValue.EmptyObj
+
+  /** The compact wire rendering of an empty JSON object. */
+  val EmptyObjJson: String = "{}"
+
   /** Appends `key -> JsonValue.Bool(value)` to `builder` when `value` is present. */
   def appendBool(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Boolean]): Unit =
     value match

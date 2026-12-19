@@ -28,6 +28,12 @@ final class RetryEngineSuite extends FunSuite:
     val widened: AttemptOutcome[CharSequence] = specific
     assertEquals(widened.result, Right("ok"))
 
+  test("CancelableTimer.NoOpCancel is an idempotent no-op callback"):
+    val armed = CancelableTimer.Armed[Exec.Result](Right(()), CancelableTimer.NoOpCancel)
+    assertEquals(armed.effect, Right(()))
+    assertEquals(armed.cancel(), ())
+    assertEquals(CancelableTimer.NoOpCancel(), ())
+
   test("a call that succeeds first time is attempted once and never sleeps"):
     val timer    = FakeTimer(0L)
     val attempts = ListBuffer.empty[Int]

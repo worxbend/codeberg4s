@@ -36,22 +36,7 @@ private[codeberg4s] object ArrayElements:
     *   converts a single element, given the element and its zero-based position
     */
   def convert[D, A](values: Vector[D])(one: (D, Int) => Either[DecodeFailure, A]): Either[DecodeFailure, Vector[A]] =
-    if values.isEmpty then EmptyResult
-    else
-      val converted = Vector.newBuilder[A]
-      converted.sizeHint(values.size)
-
-      @tailrec
-      def loop(index: Int): Either[DecodeFailure, Vector[A]] =
-        if index < values.size then
-          one(values(index), index) match
-            case Left(failure)  => Left(failure)
-            case Right(element) =>
-              converted.addOne(element)
-              loop(index + 1)
-        else Right(converted.result())
-
-      loop(0)
+    collectLoop(values)((value, index) => one(value, index))((failure, _) => failure)
 
   /** Converts every element in order, giving each one its own path inside the response document.
     *
@@ -69,16 +54,34 @@ private[codeberg4s] object ArrayElements:
   def convert[D, A](at: JsonPath, values: Vector[D])(
       one: (D, JsonPath) => Either[DecodeFailure, A]
   ): Either[DecodeFailure, Vector[A]] =
-    convert(values): (value, position) =>
-      one(value, JsonPath.Root) match
-        case right @ Right(_) => right
-        case Left(failure)    => Left(failure.copy(path = at.index(position).rebase(failure.path)))
+    collectLoop(values)((value, _) => one(value, JsonPath.Root))((failure, position) =>
+      failure.copy(path = at.index(position).rebase(failure.path))
+    )
 
   /** Validates every element through a domain smart constructor, reporting any rejection at that element's path. */
   def validate[D, A](at: JsonPath, values: Vector[D])(
       construct: D => Either[ValidationError, A]
   ): Either[DecodeFailure, Vector[A]] =
-    convert(values): (value, position) =>
-      construct(value) match
-        case Right(built) => Right(built)
-        case Left(error)  => Left(DecodeFailure(at.index(position), error.message))
+    collectLoop(values)((value, _) => construct(value))((error, position) =>
+      DecodeFailure(at.index(position), error.message)
+    )
+
+  private inline def collectLoop[D, A, E](values: Vector[D])(
+      inline step: (D, Int) => Either[E, A]
+  )(inline onFailure: (E, Int) => DecodeFailure): Either[DecodeFailure, Vector[A]] =
+    if values.isEmpty then EmptyResult
+    else
+      val converted = Vector.newBuilder[A]
+      converted.sizeHint(values.size)
+
+      @tailrec
+      def loop(index: Int): Either[DecodeFailure, Vector[A]] =
+        if index < values.size then
+          step(values(index), index) match
+            case Left(error)    => Left(onFailure(error, index))
+            case Right(element) =>
+              converted.addOne(element)
+              loop(index + 1)
+        else Right(converted.result())
+
+      loop(0)

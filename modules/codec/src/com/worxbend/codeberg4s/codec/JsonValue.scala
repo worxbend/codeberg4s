@@ -394,13 +394,22 @@ object JsonValue:
     * has to be total; reaching it would mean jsoniter had grown a return type this reader does not know how to keep
     * exactly, and answering with an approximation is the one thing this type must not do.
     *
+    * `readNumber` is called with `java.math.MathContext.UNLIMITED` together with jsoniter's default scale and digit
+    * limits so fractional decimals wider than 34 digits keep exact precision instead of silently rounding under
+    * `DECIMAL128`, while adversarial precision/scale inputs remain bounded.
+    *
     * One allocation is left on this path and is jsoniter's rather than this reader's: the `java.lang.Long` it boxes to
     * return, which dies immediately. Avoiding it needs a look-ahead the reader interface does not offer — the only way
     * to it is to try `readLong` behind a mark and catch the failure, which hands a remote party a document that throws
     * once per fractional number.
     */
   private def readNumber(in: JsonReader): JsonValue =
-    in.readNumber(UnreachableNumber) match
+    in.readNumber(
+      UnreachableNumber,
+      java.math.MathContext.UNLIMITED,
+      JsonReader.bigDecimalScaleLimit,
+      JsonReader.bigDecimalDigitsLimit,
+    ) match
       case whole: java.lang.Long       => Int64(whole.longValue)
       case exact: java.math.BigDecimal =>
         exact.scale match

@@ -34,6 +34,22 @@ final class BaseUriSuite extends FunSuite:
   test("rejects a port with no host"):
     assertEquals(BaseUri.from("http://:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
 
+  test("rejects a whitespace-only host or whitespace before a port"):
+    assertEquals(BaseUri.from("https:// /api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("https://   /"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("https://\u2003/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("http:// :3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+    assertEquals(BaseUri.from("http://\u2003:3000/api/v1"), Left(ValidationError("baseUri", HostMessage)))
+
+  test("rejects embedded whitespace in host or path"):
+    val whitespace = Left(ValidationError("baseUri", "must not contain whitespace"))
+    assertEquals(BaseUri.from("https://codeberg .org/api/v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg.org/api v1"), whitespace)
+    assertEquals(BaseUri.from("https://codeberg.org/api\u2003v1"), whitespace)
+
+  test("still accepts a syntactically non-numeric port so transport parsing remains testable"):
+    assertEquals(value(BaseUri.from("https://forge.example:nope/api/v1")), Some("https://forge.example:nope/api/v1"))
+
   test("rejects an embedded control character"):
     assertEquals(field(BaseUri.from("https://codeberg.org/api\nv1")), Some("baseUri"))
 

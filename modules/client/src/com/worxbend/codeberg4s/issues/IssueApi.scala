@@ -329,7 +329,7 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     * To clear a deadline through this endpoint on Forgejo 17+, use the `Option[Instant]` overload with `None` (sending
     * `{"due_date": null}`), or [[edit]] with [[EditIssue.withoutDueDate]].
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`.
     *
     * '''Answers `201`''' with the deadline the instance now holds; see [[IssueDeadline]].
     *

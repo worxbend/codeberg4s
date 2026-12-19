@@ -74,19 +74,30 @@ object Redaction:
     * direction to fail for a credential boundary.
     */
   private[core] def appendSafeBase(builder: JStringBuilder, baseUri: String): Unit =
-    val marker = baseUri.indexOf(AuthorityMarker)
-    if marker < 0 then appendBeforeTail(builder, baseUri, 0, baseUri.length)
+    val start = authorityStart(baseUri)
+    if start < 0 then appendBeforeTail(builder, baseUri, 0, baseUri.length)
     else
-      val start = marker + AuthorityMarker.length
-      val end   = baseUri.indexOf('/', start)
-      val at    = baseUri.lastIndexOf('@', (if end < 0 then baseUri.length else end) - 1)
-      if at < start then appendBeforeTail(builder, baseUri, 0, baseUri.length)
+      val prefixTail = findTail(baseUri, 0, start)
+      if prefixTail >= 0 then builder.append(baseUri, 0, prefixTail).discard
       else
-        val prefixTail = findTail(baseUri, 0, start)
-        if prefixTail >= 0 then builder.append(baseUri, 0, prefixTail).discard
+        val end = baseUri.indexOf('/', start)
+        val at  = baseUri.lastIndexOf('@', (if end < 0 then baseUri.length else end) - 1)
+        if at < start then appendBeforeTail(builder, baseUri, 0, baseUri.length)
         else
           builder.append(baseUri, 0, start).discard
           appendBeforeTail(builder, baseUri, at + 1, baseUri.length)
+
+  private def authorityStart(baseUri: String): Int =
+    val first = skipWhitespace(baseUri, 0)
+    if baseUri.startsWith(SchemeRelativeMarker, first) then first + SchemeRelativeMarker.length
+    else
+      val marker = baseUri.indexOf(AuthorityMarker)
+      if marker < 0 then -1 else marker + AuthorityMarker.length
+
+  @tailrec
+  private def skipWhitespace(value: String, index: Int): Int =
+    if index >= value.length || !value.charAt(index).isWhitespace then index
+    else skipWhitespace(value, index + 1)
 
   private def appendBeforeTail(builder: JStringBuilder, value: String, from: Int, limit: Int): Unit =
     val tail = findTail(value, from, limit)
@@ -108,6 +119,9 @@ object Redaction:
 
   /** What separates a scheme from an authority; the authority is where user information can hide. */
   private val AuthorityMarker: String = "://"
+
+  /** What introduces a scheme-relative authority (RFC 3986 §4.2), where user information can also hide. */
+  private val SchemeRelativeMarker: String = "//"
 
   /** Masks the value of every credential-carrying header, keeping order and every other header untouched.
     *

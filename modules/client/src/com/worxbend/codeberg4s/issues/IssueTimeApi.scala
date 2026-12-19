@@ -73,10 +73,10 @@ final class IssueTimeApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
   /** Starts the authenticated account's stopwatch on an issue —
     * `POST /repos/{owner}/{repo}/issues/{index}/stopwatch/start`.
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one. A repeat is not harmless either:
-    * the spec declares `409` for "cannot start a stopwatch again if it already exists", so a retry after a lost success
-    * turns a success into a reported conflict. A caller who is unsure whether the stopwatch started finds out by
-    * starting it again deliberately and reading the `409`.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`. A repeat is not
+    * harmless either: the spec declares `409` for "cannot start a stopwatch again if it already exists", so a retry
+    * after a lost success turns a success into a reported conflict. A caller who is unsure whether the stopwatch
+    * started finds out by starting it again deliberately and reading the `409`.
     *
     * '''Answers `201` with no body''', so there is nothing to return. Where the running stopwatch can be '''read''' is
     * `GET /user/stopwatches`, which belongs to the user group, not here — this endpoint answers nothing.
@@ -91,9 +91,9 @@ final class IssueTimeApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usi
     * '''This creates a tracked-time entry.''' That is what makes it different from [[deleteStopwatch]], and it is why a
     * repeat is not merely redundant.
     *
-    * '''Never retried''', because it is a `POST` and this library never repeats one; the spec declares `409` for
-    * "cannot stop a non existent stopwatch", so a retry after a lost success reports a conflict. [[list]] is how a
-    * caller finds out whether the entry was filed.
+    * '''Never retried''', because it is a `POST` and this library never repeats a mutating `POST`; the spec declares
+    * `409` for "cannot stop a non existent stopwatch", so a retry after a lost success reports a conflict. [[list]] is
+    * how a caller finds out whether the entry was filed.
     *
     * '''Answers `201` with no body''', so there is nothing to return.
     *

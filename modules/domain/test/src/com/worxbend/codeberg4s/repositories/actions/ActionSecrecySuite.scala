@@ -65,6 +65,7 @@ final class ActionSecrecySuite extends FunSuite:
 
   test("a registration token is trimmed, because it is copied into a shell command"):
     assertEquals(token("  QWERTY123  ").reveal, "QWERTY123")
+    assertEquals(token("\t QWERTY123\r\n").reveal, "QWERTY123")
 
   test("a registration token rejects a blank value"):
     assertEquals(
@@ -77,6 +78,14 @@ final class ActionSecrecySuite extends FunSuite:
 
     assertEquals(RunnerRegistrationToken.from("\u0001QWERTY123"), rejected)
     assertEquals(RunnerRegistrationToken.from("QWERTY123\u0000"), rejected)
+
+  test("a registration token rejects internal CR, LF, and tab control characters without echoing input"):
+    val rejected = Left(ValidationError("runnerRegistrationToken", "must not contain a control character"))
+
+    Vector("QWERTY\r123", "QWERTY\n123", "QWERTY\t123", "QWERTY\r\n123").foreach: candidate =>
+      val result = RunnerRegistrationToken.from(candidate)
+      assertEquals(result, rejected)
+      assert(!result.swap.toOption.exists(_.message.contains("QWERTY")))
 
   test("a registration token renders the mask in every rendering path"):
     assertEquals(token("QWERTY123").toString, RunnerRegistrationToken.Redacted)

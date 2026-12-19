@@ -154,6 +154,14 @@ final class JsonSuite extends FunSuite:
   test("render keeps a valid surrogate pair intact"):
     assertEquals(Json.render(JsonValue.Str("😀")), "\"😀\"")
 
+  test("render repairs mixed valid surrogate pairs and lone surrogates in strings and object keys"):
+    assertEquals(
+      Json.render(JsonValue.Str("a\uD83D\uDE00\uD800b\uDC00\uD83D\uDE00\uD800")),
+      "\"a😀\uFFFDb\uFFFD😀\uFFFD\"",
+    )
+    val document = JsonValue.Obj("k\uD83D\uDE00\uDC00\uD800" -> JsonValue.Str("\uD800\uD83D\uDE00\uDC00"))
+    assertEquals(Json.render(document), "{\"k😀\uFFFD\uFFFD\":\"\uFFFD😀\uFFFD\"}")
+
   test("render replaces an unpaired surrogate in an object key too"):
     val document = JsonValue.Obj("k\uD800" -> JsonValue.Str("v"))
 
@@ -601,3 +609,69 @@ final class JsonSuite extends FunSuite:
     assertEquals(obj.field("nulled"), None)
     nonObjects.foreach: value =>
       assertEquals(value.field("present"), None)
+
+  test("decimals wider than 34 digits preserve exact precision and round-trip without DECIMAL128 rounding"):
+    val samples = Vector(
+      "0." + ("9" * 40),
+      "-0." + ("9" * 40),
+      "123." + ("9" * 40),
+      "-123." + ("9" * 40),
+      "1234567890123456789012345678901234567890.12345678901234567890",
+      "9223372036854775807." + ("9" * 40),
+      "-9223372036854775808." + ("9" * 40),
+    )
+
+    samples.foreach: raw =>
+      val expected = JsonValue.Decimal(BigDecimal(raw))
+      assertEquals(Json.parse(raw), Right(expected), raw)
+      assertEquals(Json.parse(raw).map(Json.render), Right(raw), raw)
+
+  test("decimals wider than 34 digits truncate toward zero at 0, 123, Long.MaxValue, and Long.MinValue"):
+    val zeroPos = "0." + ("9" * 40)
+    val zeroNeg = "-0." + ("9" * 40)
+    val midPos  = "123." + ("9" * 40)
+    val midNeg  = "-123." + ("9" * 40)
+    val maxPos  = "9223372036854775807." + ("9" * 40)
+    val minNeg  = "-9223372036854775808." + ("9" * 40)
+    val pastMax = "9223372036854775808." + ("0" * 40) + "1"
+    val pastMin = "-9223372036854775809." + ("0" * 40) + "1"
+
+    assertEquals(Json.decode[Long](zeroPos), Right(0L))
+    assertEquals(Json.decode[Long](zeroNeg), Right(0L))
+    assertEquals(Json.decode[Long](midPos), Right(123L))
+    assertEquals(Json.decode[Long](midNeg), Right(-123L))
+    assertEquals(Json.decode[Long](maxPos), Right(Long.MaxValue))
+    assertEquals(Json.decode[Long](minNeg), Right(Long.MinValue))
+    assertEquals(Json.parse(pastMax).map(_.longOpt), Right(None))
+    assertEquals(Json.parse(pastMin).map(_.longOpt), Right(None))
+    assert(Json.decode[Long](pastMax).isLeft)
+    assert(Json.decode[Long](pastMin).isLeft)
+
+  test("adversarial decimals exceeding jsoniter digit or scale limits remain rejected at root"):
+    val tooManyDigits = "1." + ("1" * 310)
+    val hugeScale     = "1e6179"
+    val hugeNegScale  = "1e-6179"
+
+    Vector(tooManyDigits, hugeScale, hugeNegScale).foreach: raw =>
+      Json.parse(raw) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root, raw)
+          assert(failure.message.trim.nonEmpty, raw)
+        case Right(value)  =>
+          fail(s"expected digit/scale limit rejection for '$raw', got $value")
+
+  test("invalid UTF-8 bytes and a leading UTF-8 BOM fail cleanly at root without throwing"):
+    val badInputs: Vector[(String, Array[Byte])] = Vector(
+      "invalid 0xFF byte in string" -> Array[Byte]('"', 0xFF.toByte, '"'),
+      "truncated 2-byte UTF-8"      -> Array[Byte]('"', 0xC3.toByte, '"'),
+      "overlong 2-byte UTF-8"       -> Array[Byte]('"', 0xC0.toByte, 0xAF.toByte, '"'),
+      "UTF-8 BOM before object"     -> Array[Byte](0xEF.toByte, 0xBB.toByte, 0xBF.toByte, '{', '}'),
+    )
+
+    badInputs.foreach: (label, bytes) =>
+      Json.parse(bytes) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root, label)
+          assert(failure.message.trim.nonEmpty, label)
+        case Right(value)  =>
+          fail(s"expected failure for $label, got $value")
