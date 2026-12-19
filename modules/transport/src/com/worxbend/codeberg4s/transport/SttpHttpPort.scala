@@ -27,6 +27,7 @@ import sttp.client4.{
   PartialRequest,
   Request,
   Response,
+  SttpClientException,
   asInputStreamAlwaysUnsafe,
   basicRequest,
   multipart
@@ -42,9 +43,11 @@ import scala.util.{Failure, Success, Try}
 import java.io.IOException
 import java.net.http.{HttpClient, HttpTimeoutException}
 import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, UnknownHostException}
-import java.util.Locale
+import java.nio.channels.UnresolvedAddressException
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{Executor, Executors, RejectedExecutionException, TimeoutException}
+import java.util.{Base64, Locale}
 
 /** The sttp implementation of [[com.worxbend.codeberg4s.core.HttpPort]] for `Future`.
   *
@@ -134,6 +137,17 @@ final class SttpHttpPort(
       .readTimeout(SttpHttpPort.nativeReadTimeout(config.readTimeout))
       .followRedirects(false)
 
+  /** Precomputed wire `Authorization` header (the sanctioned call site of `reveal`). Applied last in [[build]] so no
+    * caller or body header can overwrite it.
+    */
+  private val authHeader: Option[Header] =
+    config.auth match
+      case Auth.Anonymous                 => None
+      case Auth.Token(token)              => Some(Header(HeaderNames.Authorization, s"token ${token.reveal}"))
+      case Auth.Basic(username, password) =>
+        val encoded = Base64.getEncoder.encodeToString(s"$username:${password.reveal}".getBytes(StandardCharsets.UTF_8))
+        Some(Header(HeaderNames.Authorization, s"Basic $encoded"))
+
   /** Adapts nonfatal synchronous failures to the same rail as failed Futures; direct fatal throws remain fatal.
     * `redactedUri` is deliberately unused because the adapter reports no request URI and never logs.
     */
@@ -184,6 +198,12 @@ final class SttpHttpPort(
       case Failure(error) => settle(Failure(error))
     }(using ExecutionContext.parasitic)
 
+    val cancelled             = AtomicBoolean(false)
+    def cancelSettled(): Unit =
+      if cancelled.compareAndSet(false, true) then SttpHttpPort.cancelSettled(armed)
+    def cancelOnAbort(): Unit =
+      if cancelled.compareAndSet(false, true) then SttpHttpPort.cancelOnAbort(armed)
+
     // A refused (or already elapsed) deadline cannot admit an unbounded exchange.
     // Refusal concurrent with admission can still abandon a physical Future; it
     // always settles the logical wrapper, and never becomes a retryable failure.
@@ -192,11 +212,11 @@ final class SttpHttpPort(
       try
         sending.onComplete { result =>
           settle(result)
-          armed.cancel()
+          cancelSettled()
         }(using ExecutionContext.parasitic)
         attached.set(true)
-      finally if !attached.get() then armed.cancel()
-    else armed.cancel()
+      finally if !attached.get() then cancelOnAbort()
+    else cancelSettled()
     outcome.future
 
   private def armDeadline(): CancelableTimer.Armed[Future] =
@@ -210,12 +230,12 @@ final class SttpHttpPort(
 
   /** Builds the sttp request, reading '''every''' response body as bytes, or refuses to build it at all.
     *
-    * Pinned sttp 4.0.26 interprets this response-description map inside the backend's body-I/O effect, not in a port
-    * Future continuation. Unsafe acquisition transfers decoded-stream closure to the bounded reader; it does not leak a
-    * stream to the caller. Unlike callback acquisition, it installs no second ordinary close finalizer that could
-    * replace a refusal or read throwable. Native abnormal acquisition/decompression cleanup remains installed and
-    * preserves the primary throwable. Every status uses this decoded allocation bound, without premature String
-    * conversion or the pinned wire guard's exact-bound/Long narrowing defects.
+    * Pinned sttp interprets this response-description map inside the backend's body-I/O effect, not in a port Future
+    * continuation. Unsafe acquisition transfers decoded-stream closure to the bounded reader; it does not leak a stream
+    * to the caller. Unlike callback acquisition, it installs no second ordinary close finalizer that could replace a
+    * refusal or read throwable. Native abnormal acquisition/decompression cleanup remains installed and preserves the
+    * primary throwable. Every status uses this decoded allocation bound, without premature String conversion or the
+    * pinned wire guard's exact-bound/Long narrowing defects.
     *
     * The `Left` comes from [[SttpHttpPort.withBody]], which refuses a body whose media type cannot be written as a
     * header.
@@ -235,16 +255,15 @@ final class SttpHttpPort(
     for
       headers  <- SttpHttpPort.callerHeaders(request.headers)
       carrying <- SttpHttpPort.withBody(request.body, template)
-    yield withAuth(carrying.headers(headers*))
-      .method(Method(request.method.wireName), SttpHttpPort.target(uri, request))
-      .response(asInputStreamAlwaysUnsafe.map(stream => BoundedResponseBody.read(stream, maxBodyBytes)))
+    yield
+      val withCaller = if headers.isEmpty then carrying else carrying.headers(headers*)
+      withAuth(withCaller)
+        .method(Method(request.method.wireName), SttpHttpPort.target(uri, request))
+        .response(asInputStreamAlwaysUnsafe.map(stream => BoundedResponseBody.read(stream, maxBodyBytes)))
 
-  /** The sanctioned wire-header call site of reveal. Configured auth goes on last so it cannot be overwritten. */
+  /** Configured auth goes on last so no caller or body header can overwrite it. */
   private def withAuth(request: PartialRequest[Either[String, String]]): PartialRequest[Either[String, String]] =
-    config.auth match
-      case Auth.Anonymous                 => request
-      case Auth.Token(token)              => request.header(HeaderNames.Authorization, s"token ${token.reveal}")
-      case Auth.Basic(username, password) => request.auth.basic(username, password.reveal)
+    authHeader.fold(request)(request.header(_))
 
 /** Construction of the backend [[SttpHttpPort]] sends on, and the pure parts of the adapter. */
 object SttpHttpPort:
@@ -456,10 +475,10 @@ object SttpHttpPort:
           try
             if !delegateCalled.get() then
               // client.shutdown() threw a fatal Throwable; close delegate without masking the primary fatal.
+              // closeDelegate already guards InterruptedException (and NonFatal) via guarded, so only a secondary
+              // fatal Throwable can reach this catch.
               try closeDelegate().discard
-              catch
-                case _: InterruptedException => Thread.currentThread().interrupt()
-                case _: Throwable            => ()
+              catch case _: Throwable => ()
           finally
             if !attached.get() then
               val fallback = shutdownError.get().getOrElse(RejectedExecutionException("HTTP backend close aborted"))
@@ -527,13 +546,19 @@ object SttpHttpPort:
     loop(headers, Nil)
 
   private def isInvalidHeader(name: String, value: String): Boolean =
-    name.isBlank || name.exists(isInvalidHeaderNameChar) || value.exists(_.isControl)
+    name.isEmpty || name.exists(isInvalidHeaderNameChar) || value.exists(c => c.isControl || c > 0xFF)
 
+  /** RFC 9110 §5.6.2 `tchar`: ASCII digits, ASCII letters, or `!#$%&'*+-.^_`|~`. */
   private def isInvalidHeaderNameChar(char: Char): Boolean =
-    char.isControl || char.isWhitespace ||
+    !isTchar(char)
+
+  private def isTchar(char: Char): Boolean =
+    (char >= '0' && char <= '9') ||
+    (char >= 'A' && char <= 'Z') ||
+    (char >= 'a' && char <= 'z') ||
     (char match
-      case ':' => true
-      case _   => false)
+      case '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-' | '.' | '^' | '_' | '`' | '|' | '~' => true
+      case _ => false)
 
   /** Attaches the body, unless the body carries a media type or part name that must not become a header.
     *
@@ -640,6 +665,27 @@ object SttpHttpPort:
       case interrupt: InterruptedException => !graph.primary.exists(_.eq(interrupt))
       case _                               => false
 
+  /** Cancels an armed deadline after the logical outcome has already settled. Nonfatal and interrupt failures cannot
+    * escape after settlement; an interrupt restores the thread's interrupt status.
+    */
+  private def cancelSettled(armed: CancelableTimer.Armed[Future]): Unit =
+    try armed.cancel()
+    catch
+      case _: InterruptedException => Thread.currentThread().interrupt()
+      case NonFatal(_)             => ()
+
+  /** Cancels an armed deadline while unwinding a primary synchronous throw (such as a fatal error from `backend.send`).
+    * Secondary cancellation failures are suppressed so they cannot mask the primary throwable; an interrupt restores
+    * the thread's interrupt status.
+    */
+  private def cancelOnAbort(armed: CancelableTimer.Armed[Future]): Unit =
+    try armed.cancel()
+    catch
+      case _: InterruptedException => Thread.currentThread().interrupt()
+      case _: Throwable            => ()
+
+  private val SttpTimeoutFallback: String = "request timed out"
+
   /** Specific causes win over *all* generic I/O ancestors. Between specific categories the outermost wins, documenting
     * wrapper precedence explicitly. Fatal causes have already been checked across the entire bounded chain.
     */
@@ -651,13 +697,19 @@ object SttpHttpPort:
     causes.iterator.flatMap(error => specific(error, redaction)).nextOption() match
       case Some(diagnosis) => diagnosis
       case None            =>
-        val ioFailure = causes.collectFirst:
-          case error: IOException => TransportCause.ConnectionFailed(detail(error, redaction))
-        ioFailure.getOrElse(TransportCause.Unknown(detail(causes.lastOption.getOrElse(original), redaction)))
+        val sttpTimeout = causes.collectFirst:
+          case error: SttpClientException.TimeoutException =>
+            TransportCause.Timeout(Option(error.cause).fold(SttpTimeoutFallback)(detail(_, redaction)))
+        sttpTimeout
+          .orElse:
+            causes.collectFirst:
+              case error: IOException => TransportCause.ConnectionFailed(detail(error, redaction))
+          .getOrElse(TransportCause.Unknown(detail(causes.lastOption.getOrElse(original), redaction)))
 
   private def specific(error: Throwable, redaction: DiagnosticRedaction): Option[TransportCause] =
     val make: Option[String => TransportCause] = error match
       case _: UnknownHostException             => Some(TransportCause.Dns(_))
+      case _: UnresolvedAddressException       => Some(TransportCause.Dns(_))
       case _: SocketTimeoutException           => Some(TransportCause.Timeout(_))
       case _: HttpTimeoutException             => Some(TransportCause.Timeout(_))
       case _: javax.net.ssl.SSLException       => Some(TransportCause.Tls(_))

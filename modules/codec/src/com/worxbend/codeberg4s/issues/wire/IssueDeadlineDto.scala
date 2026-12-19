@@ -17,11 +17,11 @@ final case class IssueDeadlineDto(dueDate: Option[String]):
 
   /** Converts to the domain.
     *
-    * '''Cannot fail, and there is no `toDomainAt`.''' Nothing is required — the endpoint's '''request''' model marks
-    * `due_date` required, its response model does not, and an instance that echoes nothing is still telling the caller
-    * the request succeeded. No endpoint returns this object inside an array either, so there is no nested path for a
-    * failure to be reported at. The `Either` is kept so the DTO composes with
-    * `com.worxbend.codeberg4s.client.WireDecode` exactly like every other one.
+    * '''Cannot fail, and there is no `toDomainAt`.''' Nothing is required — `due_date` is optional on the response
+    * model (and on Forgejo 17's `EditDeadlineOption` request model, where `null` clears the deadline), so an instance
+    * that echoes nothing is still telling the caller the request succeeded. No endpoint returns this object inside an
+    * array either, so there is no nested path for a failure to be reported at. The `Either` is kept so the DTO composes
+    * with `com.worxbend.codeberg4s.client.WireDecode` exactly like every other one.
     */
   def toDomain: Either[DecodeFailure, IssueDeadline] =
     Right(IssueDeadline(dueDate = Timestamps.parseOptional(dueDate)))

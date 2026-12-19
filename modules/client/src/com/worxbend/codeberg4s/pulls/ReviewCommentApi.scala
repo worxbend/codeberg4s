@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.pulls
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.pulls.PullRequestRequests.reviewPath
 import com.worxbend.codeberg4s.pulls.wire.NewReviewCommentDto
@@ -228,7 +227,7 @@ object ReviewCommentApi:
       number: PullRequestNumber,
       review: ReviewId,
   ): CodebergRequest =
-    read(ListReviewCommentsOperation, reviewCommentsPath(owner, name, number, review), Nil)
+    CodebergRequest.read(ListReviewCommentsOperation, reviewCommentsPath(owner, name, number, review), Nil)
 
   private def createReviewCommentRequest(
       owner: Owner,
@@ -237,7 +236,7 @@ object ReviewCommentApi:
       review: ReviewId,
       comment: NewReviewComment,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateReviewCommentOperation,
       HttpMethod.Post,
       reviewCommentsPath(owner, name, number, review),
@@ -251,7 +250,7 @@ object ReviewCommentApi:
       review: ReviewId,
       comment: ReviewCommentId,
   ): CodebergRequest =
-    read(GetReviewCommentOperation, reviewCommentPath(owner, name, number, review, comment), Nil)
+    CodebergRequest.read(GetReviewCommentOperation, reviewCommentPath(owner, name, number, review, comment), Nil)
 
   private def deleteReviewCommentRequest(
       owner: Owner,
@@ -260,7 +259,7 @@ object ReviewCommentApi:
       review: ReviewId,
       comment: ReviewCommentId,
   ): CodebergRequest =
-    remove(DeleteReviewCommentOperation, reviewCommentPath(owner, name, number, review, comment))
+    CodebergRequest.remove(DeleteReviewCommentOperation, reviewCommentPath(owner, name, number, review, comment))
 
   private def reviewCommentsPath(
       owner: Owner,

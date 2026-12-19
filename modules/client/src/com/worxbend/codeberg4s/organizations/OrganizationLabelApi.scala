@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.CodebergError
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.{CreateLabel, EditLabel, Label, LabelId, LabelScopeRequests}
 import com.worxbend.codeberg4s.organizations.wire.OrganizationQueries
@@ -222,7 +221,7 @@ object OrganizationLabelApi:
       exec.attempt(rail.delete(org, id))
 
   private def listRequest(org: OrgName, query: OrganizationLabelQuery, params: PageParams): CodebergRequest =
-    read(ListOperation, labelsPath(org), OrganizationQueries.labels(query, params))
+    CodebergRequest.read(ListOperation, labelsPath(org), OrganizationQueries.labels(query, params))
 
   private def getRequest(org: OrgName, id: LabelId): CodebergRequest =
     LabelScopeRequests.get(GetOperation, labelsPath(org), id)

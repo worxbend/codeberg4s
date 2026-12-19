@@ -83,6 +83,34 @@ final class TimestampsSuite extends FunSuite:
       Some(OffsetDateTime.parse("+12026-08-01T22:12:04Z").toInstant),
     )
 
+  test(
+    "parseInstant pre-filter boundaries accept 17-char and signed-year inputs and reject 16-char or non-date prefixes"
+  ):
+    val shortestValid = "2026-08-01T12:34Z"
+    assertEquals(shortestValid.length, 17)
+    assertEquals(Timestamps.parse(shortestValid), Some(Instant.parse("2026-08-01T12:34:00Z")))
+    assertEquals(Timestamps.parseGit(shortestValid), Some(Instant.parse("2026-08-01T12:34:00Z")))
+
+    val sixteenChars = Seq("2026-08-01T12:34", "2026-08-01T12:3Z")
+    sixteenChars.foreach: value =>
+      assertEquals(value.length, 16)
+      assertEquals(Timestamps.parse(value), None, value)
+      assertEquals(Timestamps.parseGit(value), None, value)
+      assertEquals(viaJdk(value), None, value)
+
+    val positiveYear = "+12026-08-01T22:12:04Z"
+    assertEquals(Timestamps.parse(positiveYear), viaJdk(positiveYear))
+    assertEquals(Timestamps.parseGit(positiveYear), viaJdkGit(positiveYear))
+
+    val negativeYear = "-0001-01-01T00:00:00Z"
+    assertEquals(Timestamps.parse(negativeYear), None)
+    assertEquals(Timestamps.parseGit(negativeYear), Some(OffsetDateTime.parse(negativeYear).toInstant))
+
+    Seq("x2026-08-01T12:34Z", "not-a-valid-timestamp-at-all").foreach: value =>
+      assertEquals(Timestamps.parse(value), None, value)
+      assertEquals(Timestamps.parseGit(value), None, value)
+      assertEquals(viaJdk(value), None, value)
+
   test("parseOptional threads absence through"):
     assertEquals(Timestamps.parseOptional(None), None)
     assertEquals(Timestamps.parseOptional(Some("0001-01-01T00:00:00Z")), None)

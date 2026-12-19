@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.issues.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, Timestamps, WireValues}
 import com.worxbend.codeberg4s.issues.{CreateMilestone, EditMilestone, IssueStateChange}
-import com.worxbend.codeberg4s.syntax.discard
 
 import scala.collection.immutable.VectorBuilder
 
@@ -47,9 +46,9 @@ private[codeberg4s] object MilestoneOptionDto:
       dueOn: Option[Instant],
       state: Option[IssueStateChange],
   ): String =
-    val builder       = VectorBuilder[(String, JsonValue)]()
-    title.foreach(text       => builder.addOne(TitleKey -> JsonValue.Str(text)).discard)
-    description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
-    dueOn.foreach(moment     => builder.addOne(DueOnKey -> JsonValue.Str(Timestamps.render(moment))).discard)
-    state.foreach(transition => builder.addOne(StateKey -> JsonValue.Str(transition.wireValue)).discard)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, TitleKey, title)
+    WireValues.appendStr(builder, DescriptionKey, description)
+    WireValues.appendStrOf(builder, DueOnKey, dueOn)(Timestamps.render)
+    WireValues.appendStrOf(builder, StateKey, state)(_.wireValue)
     Json.render(JsonValue.Obj(builder.result()))

@@ -384,6 +384,46 @@ final class CodebergClientSuite extends FunSuite with ClientSuiteHarness:
     client.close()
     assertEquals(closes.get(), 1)
 
+  test("explicit Telemetry.noOp passed to usingBackend preserves ApiPipeline's zero-overhead bypass"):
+    val backend     = responding(200, CodebergClientSuite.VersionBody)
+    val config      = configFor(Auth.Anonymous)
+    val passiveSink = new Telemetry[Future]:
+      override def onRequest(ctx: CallContext): Future[Unit]                     = Future.unit
+      override def onResponse(ctx: CallContext, status: Int): Future[Unit]       = Future.unit
+      override def onError(ctx: CallContext, error: CodebergError): Future[Unit] = Future.unit
+
+    def measureTasks(buildClient: ExecutionContext => CodebergClient): (ServerVersion, Int) =
+      val scheduled = AtomicInteger(0)
+      val counting  = new ExecutionContext:
+        override def execute(runnable: Runnable): Unit     =
+          scheduled.incrementAndGet().discard
+          ExecutionContext.parasitic.execute(runnable)
+        override def reportFailure(cause: Throwable): Unit = ExecutionContext.parasitic.reportFailure(cause)
+      val client    = buildClient(counting)
+      try
+        val version = Await.result(client.version.get(), CodebergClientSuite.TerminationLimit)
+        (version, scheduled.get())
+      finally client.close()
+
+    val (omittedVersion, omittedTasks)   = measureTasks(ec => CodebergClient.usingBackend(config, backend)(using ec))
+    val (explicitVersion, explicitTasks) =
+      measureTasks(ec => CodebergClient.usingBackend(config, backend, Telemetry.noOp[Future])(using ec))
+    val (activeVersion, activeTasks)     =
+      measureTasks(ec => CodebergClient.usingBackend(config, backend, passiveSink)(using ec))
+
+    assertEquals(omittedVersion, CodebergClientSuite.ExpectedVersion)
+    assertEquals(explicitVersion, CodebergClientSuite.ExpectedVersion)
+    assertEquals(activeVersion, CodebergClientSuite.ExpectedVersion)
+    assertEquals(
+      explicitTasks,
+      omittedTasks,
+      "explicit Telemetry.noOp should match omitted telemetry without invoking GuardedTelemetry",
+    )
+    assert(
+      activeTasks > omittedTasks,
+      s"expected active telemetry ($activeTasks tasks) to schedule more work than the no-op bypass ($omittedTasks tasks)",
+    )
+
   test("buildWith closes an owned backend when timer creation fails"):
     val boom    = IllegalStateException("timer creation failed")
     val backend = CountingBackend(responding(200, CodebergClientSuite.VersionBody))

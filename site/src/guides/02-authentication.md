@@ -172,7 +172,7 @@ codeberg.org has been measured at 2000 requests per 10-minute window.
 
 Do not, however, infer from an endpoint's shape that it is public. The pinned
 OpenAPI document carries **no per-operation security information at all** — its
-five security definitions are declared globally and not one of the 506
+five security definitions are declared globally and not one of the 519
 operations overrides them — so the document cannot distinguish
 `GET /repos/{owner}/{repo}`, which works anonymously, from `GET /user`, which
 does not. Measured against codeberg.org, an anonymous
@@ -228,14 +228,16 @@ material.** Forgejo does not send it, and the model has nowhere to put it.
 
 `client.users.tokens.create(username, command)` is the single operation whose
 success carries a working personal access token, returning a
-`CreatedAccessToken(token: ApiToken, details: AccessToken)`. (The other two
+`CreatedAccessToken(token: ApiToken, details: AccessToken)`. (The other three
 credential-bearing response families in the library are
 `UserApplicationApi.create` and `.update` on `client.users.applications`, which
-return an `OAuth2Application` carrying an optional one-time `ClientSecret`, and
+return an `OAuth2Application` carrying an optional one-time `ClientSecret`;
 `registerRunner` on `RepositoryActionConfigApi`, `OrganizationActionApi`, and
 `UserActionApi`, which returns a `RegisteredRunner` carrying a one-time
-`RunnerRegistrationToken`.) That value is returned once. If you do not store
-it, revoke the token and mint another.
+`RunnerRegistrationToken`; and the read operations on `TeamInvitationApi`
+(`client.organizations.invitations`), which return `TeamInvite` values carrying
+an optional live `TeamInviteToken`.) That value is returned once. If you do not
+store it, revoke the token and mint another.
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient

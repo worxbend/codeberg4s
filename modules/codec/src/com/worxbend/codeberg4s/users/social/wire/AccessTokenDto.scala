@@ -14,7 +14,7 @@ import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessT
   * their own and the golden harvest was anonymous. All seven declared properties are represented and all are `Option`
   * or an empty-by-default collection, per rule 2 of [[com.worxbend.codeberg4s.codec.WireConventions]].
   *
-  * ==This is the one DTO in the library that can hold a full user credential==
+  * ==This DTO can hold a full user credential==
   *
   * `sha1` carries the token's plaintext material, and Forgejo populates it on exactly one response: the `201` of
   * `POST /users/{username}/tokens`. Every listing sends it empty, which
@@ -24,8 +24,9 @@ import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessT
   *
   *   - [[toString]] is overridden to mask it. A DTO is normally a transparent case class and printing one is a
   *     debugging convenience; here that convenience would print a working credential the first time anyone logged a
-  *     decoded body. [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]] masks its registration
-  *     token the same way;
+  *     decoded body. [[com.worxbend.codeberg4s.repositories.actions.wire.RegisteredRunnerDto]],
+  *     [[com.worxbend.codeberg4s.users.account.wire.OAuth2ApplicationDto]], and
+  *     [[com.worxbend.codeberg4s.organizations.wire.TeamInviteDto]] mask their credentials the same way.
   *   - the material leaves as [[com.worxbend.codeberg4s.auth.ApiToken]] and only through [[toCreatedAt]].
   *     [[toDomainAt]], which every listing uses, has nowhere to put it, so a token that arrived on a listing cannot
   *     reach the domain even if a Forgejo release started sending one.

@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.publishing
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RequestBody, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.publishing.PublishingRequests.releasePath
 import com.worxbend.codeberg4s.repositories.publishing.wire.EditAttachmentOptionsDto
@@ -216,7 +215,7 @@ object ReleaseAssetApi:
       exec.attempt(rail.deleteAsset(owner, name, id, asset))
 
   private def assetsRequest(owner: Owner, name: RepoName, id: ReleaseId): CodebergRequest =
-    read(ListAssetsOperation, assetsPath(owner, name, id), Nil)
+    CodebergRequest.read(ListAssetsOperation, assetsPath(owner, name, id), Nil)
 
   private def uploadAssetRequest(
       owner: Owner,
@@ -232,7 +231,7 @@ object ReleaseAssetApi:
     )
 
   private def getAssetRequest(owner: Owner, name: RepoName, id: ReleaseId, asset: AssetId): CodebergRequest =
-    read(GetAssetOperation, assetPath(owner, name, id, asset), Nil)
+    CodebergRequest.read(GetAssetOperation, assetPath(owner, name, id, asset), Nil)
 
   private def editAssetRequest(
       owner: Owner,
@@ -241,7 +240,7 @@ object ReleaseAssetApi:
       asset: AssetId,
       command: EditAsset,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditAssetOperation,
       HttpMethod.Patch,
       assetPath(owner, name, id, asset),
@@ -249,7 +248,7 @@ object ReleaseAssetApi:
     )
 
   private def deleteAssetRequest(owner: Owner, name: RepoName, id: ReleaseId, asset: AssetId): CodebergRequest =
-    remove(DeleteAssetOperation, assetPath(owner, name, id, asset))
+    CodebergRequest.remove(DeleteAssetOperation, assetPath(owner, name, id, asset))
 
   private def assetsPath(owner: Owner, name: RepoName, id: ReleaseId): List[String] =
     releasePath(owner, name, id) :+ "assets"

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.IssueQueries
 import com.worxbend.codeberg4s.issues.{Issue, IssueRequests, TrackedTime, TrackedTimeQuery}
@@ -254,23 +253,27 @@ object RepositoryInsightApi:
       date: Option[LocalDate],
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListActivityFeedOperation,
       RepositoryRequests.repositoryPath(owner, name) ++ List("activities", "feeds"),
       AdminQueries.activities(date) ++ PagingQuery.window(params),
     )
 
   private def languagesRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(GetLanguagesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "languages", Nil)
+    CodebergRequest.read(GetLanguagesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "languages", Nil)
 
   private def newPinAllowedRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(NewPinAllowedOperation, RepositoryRequests.repositoryPath(owner, name) :+ "new_pin_allowed", Nil)
+    CodebergRequest.read(
+      NewPinAllowedOperation,
+      RepositoryRequests.repositoryPath(owner, name) :+ "new_pin_allowed",
+      Nil
+    )
 
   private def pinnedIssuesRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListPinnedIssuesOperation, IssueRequests.issuesPath(owner, name) :+ "pinned", Nil)
+    CodebergRequest.read(ListPinnedIssuesOperation, IssueRequests.issuesPath(owner, name) :+ "pinned", Nil)
 
   private def signingKeyRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(SigningKeyOperation, RepositoryRequests.repositoryPath(owner, name) :+ "signing-key.gpg", Nil)
+    CodebergRequest.read(SigningKeyOperation, RepositoryRequests.repositoryPath(owner, name) :+ "signing-key.gpg", Nil)
 
   private def trackedTimesRequest(
       owner: Owner,
@@ -278,14 +281,14 @@ object RepositoryInsightApi:
       query: TrackedTimeQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListTrackedTimesOperation,
       timesPath(owner, name),
       IssueQueries.trackedTimes(query) ++ PagingQuery.window(params),
     )
 
   private def searchTopicsRequest(keyword: String, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       SearchTopicsOperation,
       List("topics", "search"),
       AdminQueries.topicSearch(keyword) ++ PagingQuery.window(params),

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.User
@@ -213,32 +212,32 @@ object RepositoryWatcherApi:
       exec.attempt(rail.subscribers(owner, name, params))
 
   private def subscriptionRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(GetSubscriptionOperation, subscriptionPath(owner, name), Nil)
+    CodebergRequest.read(GetSubscriptionOperation, subscriptionPath(owner, name), Nil)
 
   /** The watch `PUT` carries no body. Forgejo declares none, and sending `{}` would be a body the endpoint never
     * defined.
     */
   private def watchRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(WatchOperation, HttpMethod.Put, subscriptionPath(owner, name))
+    CodebergRequest.bodiless(WatchOperation, HttpMethod.Put, subscriptionPath(owner, name))
 
   private def unwatchRequest(owner: Owner, name: RepoName): CodebergRequest =
-    remove(UnwatchOperation, subscriptionPath(owner, name))
+    CodebergRequest.remove(UnwatchOperation, subscriptionPath(owner, name))
 
   private def assigneesRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListAssigneesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "assignees", Nil)
+    CodebergRequest.read(ListAssigneesOperation, RepositoryRequests.repositoryPath(owner, name) :+ "assignees", Nil)
 
   private def reviewersRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListReviewersOperation, RepositoryRequests.repositoryPath(owner, name) :+ "reviewers", Nil)
+    CodebergRequest.read(ListReviewersOperation, RepositoryRequests.repositoryPath(owner, name) :+ "reviewers", Nil)
 
   private def stargazersRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListStargazersOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "stargazers",
       PagingQuery.window(params)
     )
 
   private def subscribersRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListSubscribersOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "subscribers",
       PagingQuery.window(params)

@@ -4,6 +4,8 @@ import com.worxbend.codeberg4s.syntax.discard
 
 import scala.annotation.tailrec
 
+import java.lang.StringBuilder as JStringBuilder
+
 /** Shared RFC 9110 header parameter parsing: quoted-string splitting, `key=value` matching, and unquoting.
   *
   * Used by [[LinkHeader]] and [[ResponseBody]] so both honour RFC 9110 §5.6.4 quoted strings and `\`-escaped
@@ -20,20 +22,21 @@ private[codeberg4s] object HeaderParameters:
       val trimmed = trimmedSubstring(value, from, to)
       if trimmed.nonEmpty then builder.addOne(trimmed).discard
 
-    @tailrec def splitLoop(from: Int, at: Int): Unit =
+    @tailrec def splitLoop(from: Int, at: Int, targetClosed: Boolean): Unit =
       if at >= length then appendTrimmed(from, length)
       else
         value.charAt(at) match
-          case '"' => splitLoop(from, advancePastQuotes(value, at + 1, length))
-          case '<' =>
+          case '"'                  => splitLoop(from, advancePastQuotes(value, at + 1, length), targetClosed)
+          case '<' if !targetClosed =>
             val gt = value.indexOf('>', at + 1)
-            splitLoop(from, if gt < 0 then length else gt + 1)
-          case ',' =>
+            splitLoop(from, if gt < 0 then length else gt + 1, true)
+          case ';'                  => splitLoop(from, at + 1, true)
+          case ','                  =>
             appendTrimmed(from, at)
-            splitLoop(at + 1, at + 1)
-          case _   => splitLoop(from, at + 1)
+            splitLoop(at + 1, at + 1, false)
+          case _                    => splitLoop(from, at + 1, targetClosed)
 
-    splitLoop(0, 0)
+    splitLoop(0, 0, false)
     builder.result()
 
   /** Returns the unquoted value of the first `name=value` parameter in `paramsRaw` matching `name` case-insensitively. */
@@ -71,11 +74,40 @@ private[codeberg4s] object HeaderParameters:
         case '"'  => at + 1
         case _    => advancePastQuotes(text, at + 1, length)
 
-  /** Strips a single pair of surrounding double quotes when present. */
+  /** Strips a single pair of surrounding double quotes when present and unescapes RFC 9110 `quoted-pair` sequences. */
   private[core] def unquote(value: String): String =
-    if value.length >= 2 && isQuote(value.charAt(0)) && isQuote(value.charAt(value.length - 1)) then
-      value.substring(1, value.length - 1)
+    val end = value.length - 1
+    if end >= 1 && isQuote(value.charAt(0)) && isQuote(value.charAt(end)) then
+      val firstSlash = value.indexOf('\\', 1)
+      if firstSlash < 0 then value.substring(1, end)
+      else if hasOddTrailingBackslashes(value, end - 1, false) then value
+      else unescapeQuoted(value, firstSlash, end)
     else value
+
+  @tailrec
+  private def hasOddTrailingBackslashes(value: String, index: Int, odd: Boolean): Boolean =
+    if index < 1 then odd
+    else
+      value.charAt(index) match
+        case '\\' => hasOddTrailingBackslashes(value, index - 1, !odd)
+        case _    => odd
+
+  private def unescapeQuoted(value: String, firstSlash: Int, end: Int): String =
+    val builder = JStringBuilder(end - 1)
+    builder.append(value, 1, firstSlash).discard
+
+    @tailrec def loop(index: Int): Unit =
+      if index < end then
+        value.charAt(index) match
+          case '\\' =>
+            builder.append(value.charAt(index + 1)).discard
+            loop(index + 2)
+          case char =>
+            builder.append(char).discard
+            loop(index + 1)
+
+    loop(firstSlash)
+    builder.toString
 
   /** Checks whether `raw.substring(from, eq).trim` equals `name` case-insensitively without allocating a key string. */
   private[core] def keyEqualsIgnoreCase(raw: String, from: Int, eq: Int, name: String): Boolean =

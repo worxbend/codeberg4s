@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.publishing
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{empty, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.publishing.PublishingRequests.{
   releasePath,
@@ -443,13 +442,18 @@ object RepositoryPublishingApi:
   // --- request construction -------------------------------------------------
 
   private def createReleaseRequest(owner: Owner, name: RepoName, command: CreateRelease): CodebergRequest =
-    write(CreateReleaseOperation, HttpMethod.Post, releasesPath(owner, name), CreateReleaseOptionDto.render(command))
+    CodebergRequest.write(
+      CreateReleaseOperation,
+      HttpMethod.Post,
+      releasesPath(owner, name),
+      CreateReleaseOptionDto.render(command)
+    )
 
   private def latestReleaseRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(LatestReleaseOperation, releasesPath(owner, name) :+ "latest", Nil)
+    CodebergRequest.read(LatestReleaseOperation, releasesPath(owner, name) :+ "latest", Nil)
 
   private def releaseByTagRequest(owner: Owner, name: RepoName, tag: TagName): CodebergRequest =
-    read(ReleaseByTagOperation, releaseByTagPath(owner, name, tag), Nil)
+    CodebergRequest.read(ReleaseByTagOperation, releaseByTagPath(owner, name, tag), Nil)
 
   private def editReleaseRequest(
       owner: Owner,
@@ -457,34 +461,44 @@ object RepositoryPublishingApi:
       id: ReleaseId,
       command: EditRelease,
   ): CodebergRequest =
-    write(EditReleaseOperation, HttpMethod.Patch, releasePath(owner, name, id), EditReleaseOptionDto.render(command))
+    CodebergRequest.write(
+      EditReleaseOperation,
+      HttpMethod.Patch,
+      releasePath(owner, name, id),
+      EditReleaseOptionDto.render(command)
+    )
 
   private def deleteReleaseRequest(owner: Owner, name: RepoName, id: ReleaseId): CodebergRequest =
-    remove(DeleteReleaseOperation, releasePath(owner, name, id))
+    CodebergRequest.remove(DeleteReleaseOperation, releasePath(owner, name, id))
 
   private def deleteReleaseByTagRequest(owner: Owner, name: RepoName, tag: TagName): CodebergRequest =
-    remove(DeleteReleaseByTagOperation, releaseByTagPath(owner, name, tag))
+    CodebergRequest.remove(DeleteReleaseByTagOperation, releaseByTagPath(owner, name, tag))
 
   private def createTagRequest(owner: Owner, name: RepoName, command: CreateTag): CodebergRequest =
-    write(CreateTagOperation, HttpMethod.Post, tagsPath(owner, name), CreateTagOptionDto.render(command))
+    CodebergRequest.write(CreateTagOperation, HttpMethod.Post, tagsPath(owner, name), CreateTagOptionDto.render(command))
 
   private def getTagRequest(owner: Owner, name: RepoName, tag: TagName): CodebergRequest =
-    read(GetTagOperation, tagsPath(owner, name) ++ tag.segments, Nil)
+    CodebergRequest.read(GetTagOperation, tagsPath(owner, name) ++ tag.segments, Nil)
 
   private def deleteTagRequest(owner: Owner, name: RepoName, tag: TagName): CodebergRequest =
-    remove(DeleteTagOperation, tagsPath(owner, name) ++ tag.segments)
+    CodebergRequest.remove(DeleteTagOperation, tagsPath(owner, name) ++ tag.segments)
 
   private def replaceTopicsRequest(owner: Owner, name: RepoName, topics: Vector[Topic]): CodebergRequest =
-    write(ReplaceTopicsOperation, HttpMethod.Put, topicsPath(owner, name), RepoTopicOptionsDto.render(topics))
+    CodebergRequest.write(
+      ReplaceTopicsOperation,
+      HttpMethod.Put,
+      topicsPath(owner, name),
+      RepoTopicOptionsDto.render(topics)
+    )
 
   private def addTopicRequest(owner: Owner, name: RepoName, topic: Topic): CodebergRequest =
-    empty(AddTopicOperation, HttpMethod.Put, topicsPath(owner, name) :+ topic.value)
+    CodebergRequest.empty(AddTopicOperation, HttpMethod.Put, topicsPath(owner, name) :+ topic.value)
 
   private def removeTopicRequest(owner: Owner, name: RepoName, topic: Topic): CodebergRequest =
-    remove(RemoveTopicOperation, topicsPath(owner, name) :+ topic.value)
+    CodebergRequest.remove(RemoveTopicOperation, topicsPath(owner, name) :+ topic.value)
 
   private def forkRequest(owner: Owner, name: RepoName, command: CreateFork): CodebergRequest =
-    write(
+    CodebergRequest.write(
       ForkOperation,
       HttpMethod.Post,
       RepositoryRequests.repositoryPath(owner, name) :+ "forks",
@@ -496,7 +510,7 @@ object RepositoryPublishingApi:
       templateName: RepoName,
       command: GenerateRepository,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       GenerateOperation,
       HttpMethod.Post,
       RepositoryRequests.repositoryPath(templateOwner, templateName) :+ "generate",

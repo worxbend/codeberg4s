@@ -11,8 +11,9 @@
 # shim is needed. Both were investigated against this repo:
 #
 #  1. MILL PLUGIN — io.stryker-mutator::mill-stryker4s::1.1.1, published as
-#     mill-stryker4s_mill1_3, compiled against mill-libs-scalalib 1.1.7, i.e.
-#     exactly the Mill in .mill-version. Mixing `stryker4s.mill.Stryker4sModule`
+#     mill-stryker4s_mill1_3, compiled against mill-libs-scalalib 1.1.7 (the
+#     Mill 1.x binary series; `.mill-version` currently pins 1.4.1). Mixing
+#     `stryker4s.mill.Stryker4sModule`
 #     into a ScalaModule adds a `stryker` command plus `strykerThresholdsBreak`
 #     and friends, and it derives the scalameta dialect from `scalaVersion`.
 #     This is the fast path: it reuses a warm test-runner JVM and does
@@ -86,17 +87,26 @@ done
 
 [[ ${#modules[@]} -gt 0 ]] || modules=("${DEFAULT_MODULES[@]}")
 
+for m in "${modules[@]}"; do
+  if [[ ! "$m" =~ ^[A-Za-z0-9_-]+$ || ! -d "modules/$m/src" ]]; then
+    echo "mutate.sh: unknown module '$m' (expected a directory modules/<name>/src)" >&2
+    exit 2
+  fi
+done
+
 plugin_wired() {
   grep -q 'mill-stryker4s' build.mill && grep -q 'Stryker4sModule' build.mill
 }
 
 explain_plugin_wiring() {
+  local mill_version
+  mill_version=$(tr -d '[:space:]' < .mill-version 2>/dev/null || echo "unknown")
   cat >&2 <<EOF
 
   build.mill does not declare the Stryker4s Mill plugin, so there is nothing to
   run. Two additions wire it (io.stryker-mutator::mill-stryker4s::$STRYKER_V is
-  published for mill1_3 and built against mill-libs-scalalib 1.1.7, which is the
-  Mill in .mill-version):
+  published for mill1_3 and built against mill-libs-scalalib 1.1.7; .mill-version
+  currently pins $mill_version):
 
     //| mvnDeps:
     //| - io.stryker-mutator::mill-stryker4s::$STRYKER_V

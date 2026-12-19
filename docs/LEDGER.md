@@ -8,12 +8,13 @@ appears inside pull requests and notifications.
 The rule from `PLAN.md` §7: **the first wave that needs a shared model owns it.**
 Later waves import it and must not redefine, fork, or "temporarily" copy it.
 A duplicated model is a review-blocking defect — and it is what PMD CPD catches.
-The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.26.0's Scala
+The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.30.0's Scala
 tokenizer over the production sources at the 40-token threshold. `./verify.sh
 --with-slow` compares the live count against `CPD_BASELINE_GROUPS` in
-`verify.sh` (recorded at **118 duplication groups** on 2026-12-12, down from
-151 on 2026-09-30 and an earlier 378 before `groupedImports = Merge` and helper
-promotion) and fails on
+`verify.sh` (recorded at **100 duplication groups** on 2026-12-19, down from
+116 earlier on 2026-12-19, 118 on 2026-12-12, 151 on 2026-09-30 and an earlier
+378 before `groupedImports = Merge`, helper promotion, and qualifying
+`CodebergRequest.*` builders) and fails on
 any increase. Bringing the count down is what closes these entries; the baseline
 is then lowered in the same commit so the ground gained is held.
 
@@ -86,7 +87,7 @@ forked shared model this ledger forbids.
 ## Wire DTOs
 
 Each domain model has exactly one wire DTO in `modules/codec`, in the matching
-`…​.wire` package, with its `ReadWriter` beside it. The ownership rule applies
+`…​.wire` package, with its `JsonDecoder` beside it. The ownership rule applies
 identically: `UserDto` is written once, by wave 1.
 
 Where the API embeds a reduced form of a model — Forgejo sometimes returns a

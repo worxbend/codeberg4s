@@ -82,7 +82,7 @@ Here is a complete file. It reads the star count of `forgejo/forgejo` from
 codeberg.org without any credentials and prints it.
 
 ```scala
-//> using scala 3.8.4
+//> using scala 3.9.0
 package example
 
 import com.worxbend.codeberg4s.CodebergClient

@@ -54,7 +54,11 @@ private[codeberg4s] final class GuardedTelemetry(sink: Telemetry[Future])(using 
     * call to the sink, not only around the `Future` the call produced.
     */
   private def guarded(callback: => Future[Unit]): Future[Unit] =
-    try callback.transform(GuardedTelemetry.swallowed)
+    try
+      val effect = callback
+      effect.value match
+        case Some(Success(())) => Future.unit
+        case _                 => effect.transform(GuardedTelemetry.swallowed)
     catch
       case NonFatal(error) =>
         if FailureCauses.mustPropagate(error) then Future.failed(error) else Future.unit

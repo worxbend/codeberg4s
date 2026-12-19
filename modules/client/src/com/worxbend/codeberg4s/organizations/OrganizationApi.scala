@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationOptionDto, OrganizationQueries}
@@ -27,8 +26,8 @@ import java.time.LocalDate
   * ==What is here, and what is on a neighbour==
   *
   * This class holds the organisation resource itself — reading it, creating it, editing it, renaming it, deleting it —
-  * plus its repositories, its teams and its activity feed. Six sub-resources are large enough to have classes of their
-  * own, reached from here:
+  * plus its repositories, its teams and its activity feed. Seven sub-resources are large enough to have classes of
+  * their own, reached from here:
   *
   *   - [[hooks]] — the organisation's webhooks.
   *   - [[labels]] — the organisation's shared label set.
@@ -504,7 +503,7 @@ object OrganizationApi:
   /** The typed rail of [[OrganizationApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a value.
     *
     * Obtained as `client.organizations.attempt`. Each method is the convenience-rail method with its failure channel
-    * materialised, so an operation exists on exactly one of the rails only if it is missing from both. The six
+    * materialised, so an operation exists on exactly one of the rails only if it is missing from both. The seven
     * sub-resources have typed rails of their own — `client.organizations.hooks.attempt` and the rest.
     */
   final class Attempt private[codeberg4s] (rail: OrganizationApi)(using exec: Exec[Future]):
@@ -576,13 +575,13 @@ object OrganizationApi:
       exec.attempt(rail.activities(org, date, params))
 
   private def getRequest(org: OrgName): CodebergRequest =
-    read(GetOperation, OrganizationRequests.organizationPath(org), Nil)
+    CodebergRequest.read(GetOperation, OrganizationRequests.organizationPath(org), Nil)
 
   private def listRequest(params: PageParams): CodebergRequest =
-    read(ListOperation, List(OrganizationRequests.OrgsSegment), PagingQuery.window(params))
+    CodebergRequest.read(ListOperation, List(OrganizationRequests.OrgsSegment), PagingQuery.window(params))
 
   private def createRequest(command: CreateOrganization): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateOperation,
       HttpMethod.Post,
       List(OrganizationRequests.OrgsSegment),
@@ -590,7 +589,7 @@ object OrganizationApi:
     )
 
   private def editRequest(org: OrgName, command: EditOrganization): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       OrganizationRequests.organizationPath(org),
@@ -598,10 +597,10 @@ object OrganizationApi:
     )
 
   private def deleteRequest(org: OrgName): CodebergRequest =
-    remove(DeleteOperation, OrganizationRequests.organizationPath(org))
+    CodebergRequest.remove(DeleteOperation, OrganizationRequests.organizationPath(org))
 
   private def renameRequest(org: OrgName, newName: OrgName): CodebergRequest =
-    write(
+    CodebergRequest.write(
       RenameOperation,
       HttpMethod.Post,
       OrganizationRequests.organizationPath(org) :+ "rename",
@@ -609,7 +608,7 @@ object OrganizationApi:
     )
 
   private def updateAvatarRequest(org: OrgName, image: AvatarImage): CodebergRequest =
-    write(
+    CodebergRequest.write(
       UpdateAvatarOperation,
       HttpMethod.Post,
       avatarPath(org),
@@ -617,13 +616,13 @@ object OrganizationApi:
     )
 
   private def deleteAvatarRequest(org: OrgName): CodebergRequest =
-    remove(DeleteAvatarOperation, avatarPath(org))
+    CodebergRequest.remove(DeleteAvatarOperation, avatarPath(org))
 
   private def repositoriesRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(RepositoriesOperation, reposPath(org), PagingQuery.window(params))
+    CodebergRequest.read(RepositoriesOperation, reposPath(org), PagingQuery.window(params))
 
   private def createRepositoryRequest(org: OrgName, command: CreateRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateRepositoryOperation,
       HttpMethod.Post,
       reposPath(org),
@@ -631,23 +630,27 @@ object OrganizationApi:
     )
 
   private def teamsRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       TeamsOperation,
       OrganizationRequests.organizationPath(org) :+ OrganizationRequests.TeamsSegment,
       PagingQuery.window(params),
     )
 
   private def getTeamRequest(id: TeamId): CodebergRequest =
-    read(GetTeamOperation, OrganizationRequests.teamPath(id), Nil)
+    CodebergRequest.read(GetTeamOperation, OrganizationRequests.teamPath(id), Nil)
 
   private def teamMembersRequest(id: TeamId, params: PageParams): CodebergRequest =
-    read(TeamMembersOperation, OrganizationRequests.teamPath(id) :+ "members", PagingQuery.window(params))
+    CodebergRequest.read(TeamMembersOperation, OrganizationRequests.teamPath(id) :+ "members", PagingQuery.window(params))
 
   private def teamRepositoriesRequest(id: TeamId, params: PageParams): CodebergRequest =
-    read(TeamRepositoriesOperation, OrganizationRequests.teamPath(id) :+ "repos", PagingQuery.window(params))
+    CodebergRequest.read(
+      TeamRepositoriesOperation,
+      OrganizationRequests.teamPath(id) :+ "repos",
+      PagingQuery.window(params)
+    )
 
   private def activitiesRequest(org: OrgName, date: Option[LocalDate], params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ActivitiesOperation,
       OrganizationRequests.organizationPath(org) ++ List("activities", "feeds"),
       OrganizationQueries.activities(date, params),

@@ -1,8 +1,7 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.publishing.EditAsset
-import com.worxbend.codeberg4s.syntax.discard
 
 import scala.collection.immutable.VectorBuilder
 
@@ -34,7 +33,7 @@ private[codeberg4s] object EditAttachmentOptionsDto:
 
   /** Renders the `name` and `browser_download_url` fields of Forgejo's `EditAttachmentOptions` body. */
   private[codeberg4s] def renderFields(name: Option[String], browserDownloadUrl: Option[String]): String =
-    val builder          = VectorBuilder[(String, JsonValue)]()
-    name.foreach(fileName          => builder.addOne(NameKey -> JsonValue.Str(fileName)).discard)
-    browserDownloadUrl.foreach(url => builder.addOne(BrowserDownloadUrlKey -> JsonValue.Str(url)).discard)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, NameKey, name)
+    WireValues.appendStr(builder, BrowserDownloadUrlKey, browserDownloadUrl)
     Json.render(JsonValue.Obj(builder.result()))

@@ -49,9 +49,18 @@ object Timestamps:
 
   private val GoZero: Instant = Instant.parse("0001-01-01T00:00:00Z")
 
+  /** The shortest string `OffsetDateTime.parse` can accept: `yyyy-MM-ddTHH:mmZ` (17 characters). */
+  private val MinOffsetDateTimeLength: Int = 17
+
+  private def mayBeOffsetDateTime(value: String): Boolean =
+    value.length >= MinOffsetDateTimeLength &&
+    (value.charAt(0) match
+      case '+' | '-' => true
+      case c => isDigit(c))
+
   private def parseInstant(value: String): Option[Instant] =
     val trimmed = value.trim
-    if trimmed.isEmpty then None
+    if !mayBeOffsetDateTime(trimmed) then None
     else fixedLayout(trimmed).orElse(Try(OffsetDateTime.parse(trimmed).toInstant).toOption)
 
   /** [[parse]] lifted over an optional wire value, for the common `dto.createdAt.flatMap(...)` shape. */

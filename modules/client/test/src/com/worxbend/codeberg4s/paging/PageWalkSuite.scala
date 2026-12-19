@@ -192,7 +192,7 @@ final class PageWalkSuite extends FunSuite:
       val next = if params.page.value < 3 then PageNumber.from(params.page.value + 1).toOption else None
       Future.successful(Page(Vector.empty, params, None, next, None))
 
-    val size  = PageSize.from(7).toOption.getOrElse(PageSize.Default)
+    val size  = pageSize(7)
     val start = PageParams(PageNumber.First, size)
 
     await(PageWalk.all(start)(fetch)).discard
@@ -263,7 +263,7 @@ final class PageWalkSuite extends FunSuite:
     assertEquals(result.value.flatMap(_.failed.toOption), Some(expected))
 
   test("the truncation error resumes at the page the walk refused, keeping the caller's page size"):
-    val size  = PageSize.from(7).toOption.getOrElse(PageSize.Default)
+    val size  = pageSize(7)
     val start = PageParams(PageNumber.First, size)
 
     def fetch(params: PageParams): Future[Page[Int]] =
@@ -315,7 +315,7 @@ final class PageWalkSuite extends FunSuite:
     assertEquals(visited.toList, List(1, 2))
 
   test("hitting the page cap yields Left(WalkTruncated) carrying the window to resume from"):
-    val size  = PageSize.from(7).toOption.getOrElse(PageSize.Default)
+    val size  = pageSize(7)
     val start = PageParams(PageNumber.First, size)
 
     def fetch(params: PageParams): Future[Either[CodebergError, Page[Int]]] =
@@ -376,6 +376,12 @@ final class PageWalkSuite extends FunSuite:
   private def rightFetch(listing: Listing)(params: PageParams): Future[Either[CodebergError, Page[Int]]] =
     listing.fetch(params).map(Right(_))
 
+  private def pageSize(value: Int): PageSize =
+    PageSize.from(value).fold(error => fail(s"invalid PageSize fixture $value: $error"), identity)
+
+  private def pageNumber(value: Int): PageNumber =
+    PageNumber.from(value).fold(error => fail(s"invalid PageNumber fixture $value: $error"), identity)
+
   /** The page a capped walk is offered and declines: one past the last it fetched. */
   private val cappedPage: PageNumber =
-    PageNumber.from(PageWalk.MaxPages + 1).toOption.getOrElse(PageNumber.First)
+    pageNumber(PageWalk.MaxPages + 1)

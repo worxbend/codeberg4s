@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.gitdata
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.pulls.PullRequest
@@ -198,7 +197,7 @@ object CommitStatusApi:
       ref: RefName,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetCombinedStatusOperation,
       RepositoryRequests.commitsPath(owner, name) ++ ref.segments :+ "status",
       PagingQuery.window(params),
@@ -211,11 +210,15 @@ object CommitStatusApi:
       query: CommitStatusQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListStatusesOperation,
       RepositoryRequests.commitsPath(owner, name) ++ ref.segments :+ "statuses",
       GitDataQueries.commitStatuses(query) ++ PagingQuery.window(params),
     )
 
   private def commitPullRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
-    read(GetCommitPullRequestOperation, RepositoryRequests.commitsPath(owner, name) :+ sha.value :+ "pull", Nil)
+    CodebergRequest.read(
+      GetCommitPullRequestOperation,
+      RepositoryRequests.commitsPath(owner, name) :+ sha.value :+ "pull",
+      Nil
+    )

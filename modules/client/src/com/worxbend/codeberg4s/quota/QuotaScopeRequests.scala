@@ -2,7 +2,6 @@ package com.worxbend.codeberg4s.quota
 
 import com.worxbend.codeberg4s.codec.PagingQuery
 import com.worxbend.codeberg4s.core.CodebergRequest
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.quota.wire.QuotaQueries
 
@@ -10,16 +9,16 @@ import com.worxbend.codeberg4s.quota.wire.QuotaQueries
 private[codeberg4s] object QuotaScopeRequests:
 
   def get(op: String, quotaPath: List[String]): CodebergRequest =
-    read(op, quotaPath, Nil)
+    CodebergRequest.read(op, quotaPath, Nil)
 
   def check(op: String, quotaPath: List[String], subject: QuotaSubject): CodebergRequest =
-    read(op, quotaPath :+ "check", QuotaQueries.quotaCheck(subject))
+    CodebergRequest.read(op, quotaPath :+ "check", QuotaQueries.quotaCheck(subject))
 
   def artifacts(op: String, quotaPath: List[String], params: PageParams): CodebergRequest =
-    read(op, quotaPath :+ "artifacts", PagingQuery.window(params))
+    CodebergRequest.read(op, quotaPath :+ "artifacts", PagingQuery.window(params))
 
   def attachments(op: String, quotaPath: List[String], params: PageParams): CodebergRequest =
-    read(op, quotaPath :+ "attachments", PagingQuery.window(params))
+    CodebergRequest.read(op, quotaPath :+ "attachments", PagingQuery.window(params))
 
   def packages(op: String, quotaPath: List[String], params: PageParams): CodebergRequest =
-    read(op, quotaPath :+ "packages", PagingQuery.window(params))
+    CodebergRequest.read(op, quotaPath :+ "packages", PagingQuery.window(params))

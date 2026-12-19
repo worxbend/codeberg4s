@@ -163,11 +163,11 @@ object PageWalk:
     def fold[A, B](first: PageParams, zero: B)(fetch: PageParams => Future[Either[CodebergError, Page[A]]])(
         step: (B, Page[A]) => B
     )(using ExecutionContext): Future[Either[CodebergError, B]] =
-      // Future.delegate rather than a bare call: a fetch that throws on the first
-      // page would otherwise escape this method as an exception, where the same
-      // throw on page two — made inside flatMap — fails the Future. Both now do.
+      // Future.delegate on entry rather than on every page: a fetch that throws on
+      // the first page would otherwise escape this method as an exception, whereas
+      // later pages already run inside flatMap and fail the Future directly.
       def loop(params: PageParams, state: B, visited: Int): Future[Either[CodebergError, B]] =
-        Future.delegate(fetch(params)).flatMap:
+        fetch(params).flatMap:
           case Left(error) => Future.successful(Left(error))
           case Right(page) =>
             val next    = step(state, page)
@@ -181,7 +181,7 @@ object PageWalk:
               case Some(number)                        => loop(params.at(number), next, fetched)
               case None                                => Future.successful(Right(next))
 
-      loop(first, zero, 0)
+      Future.delegate(loop(first, zero, 0))
 
     /** Applies `onPage` to every page from `first` onward, stopping at the first page that came back a `Left`. */
     def foreach[A](first: PageParams)(fetch: PageParams => Future[Either[CodebergError, Page[A]]])(

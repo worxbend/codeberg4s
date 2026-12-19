@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.admin.wire.{
   AvatarOptionDto,
@@ -48,10 +47,15 @@ import scala.concurrent.Future
   *     a token was required and none was sent, and `403` when the token lacks the scope or the account lacks the
   *     permission. `422` '''and''' `400` both mean the request was rejected as invalid; `docs/HAZARDS.md` §4 records
   *     Forgejo using `400` where a reader would expect `422`. `409` means a name is already taken. `413` means an
-  *     instance quota was exceeded. `423` means the repository is archived, which every write in this group can hit.
-  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
+  *     instance quota was exceeded. `423` means the repository is archived, which every write in this group can hit. On
+  *     [[migrate]], server error fields and response request-ids are withheld because the request can carry a remote
+  *     credential.
+  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance; detail text is withheld
+  *     on [[migrate]].
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field.
+  *     names the offending field on ordinary endpoints, whereas [[migrate]] runs through a sensitive call so `path` is
+  *     reported as `$` and the reason and snippet are fixed placeholders; the status, operation, timing and withheld
+  *     byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
@@ -463,7 +467,7 @@ object RepositoryAdminApi:
   private val TransferSegment: String = "transfer"
 
   private def createRequest(command: CreateRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateOperation,
       HttpMethod.Post,
       AccountRequests.path("repos"),
@@ -471,10 +475,10 @@ object RepositoryAdminApi:
     )
 
   private def byIdRequest(id: RepositoryId): CodebergRequest =
-    read(GetByIdOperation, List("repositories", id.value.toString), Nil)
+    CodebergRequest.read(GetByIdOperation, List("repositories", id.value.toString), Nil)
 
   private def editRequest(owner: Owner, name: RepoName, command: EditRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       RepositoryRequests.repositoryPath(owner, name),
@@ -482,10 +486,10 @@ object RepositoryAdminApi:
     )
 
   private def deleteRequest(owner: Owner, name: RepoName): CodebergRequest =
-    remove(DeleteOperation, RepositoryRequests.repositoryPath(owner, name))
+    CodebergRequest.remove(DeleteOperation, RepositoryRequests.repositoryPath(owner, name))
 
   private def migrateRequest(command: MigrateRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       MigrateOperation,
       HttpMethod.Post,
       RepositoryRequests.reposPath :+ "migrate",
@@ -493,7 +497,7 @@ object RepositoryAdminApi:
     )
 
   private def transferRequest(owner: Owner, name: RepoName, command: TransferRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       TransferOperation,
       HttpMethod.Post,
       transferPath(owner, name),
@@ -501,24 +505,28 @@ object RepositoryAdminApi:
     )
 
   private def acceptTransferRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       AcceptTransferOperation,
       HttpMethod.Post,
       transferPath(owner, name) :+ "accept",
     )
 
   private def rejectTransferRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       RejectTransferOperation,
       HttpMethod.Post,
       transferPath(owner, name) :+ "reject",
     )
 
   private def convertRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(ConvertOperation, HttpMethod.Post, RepositoryRequests.repositoryPath(owner, name) :+ "convert")
+    CodebergRequest.bodiless(
+      ConvertOperation,
+      HttpMethod.Post,
+      RepositoryRequests.repositoryPath(owner, name) :+ "convert"
+    )
 
   private def createBranchRequest(owner: Owner, name: RepoName, command: CreateBranch): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateBranchOperation,
       HttpMethod.Post,
       RepositoryRequests.branchesPath(owner, name),
@@ -526,7 +534,7 @@ object RepositoryAdminApi:
     )
 
   private def deleteBranchRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    remove(DeleteBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments)
+    CodebergRequest.remove(DeleteBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments)
 
   private def renameBranchRequest(
       owner: Owner,
@@ -534,7 +542,7 @@ object RepositoryAdminApi:
       branch: BranchName,
       command: RenameBranch,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       RenameBranchOperation,
       HttpMethod.Patch,
       RepositoryRequests.branchesPath(owner, name) ++ branch.segments,
@@ -542,10 +550,10 @@ object RepositoryAdminApi:
     )
 
   private def updateAvatarRequest(owner: Owner, name: RepoName, image: AvatarImage): CodebergRequest =
-    write(UpdateAvatarOperation, HttpMethod.Post, avatarPath(owner, name), AvatarOptionDto.render(image))
+    CodebergRequest.write(UpdateAvatarOperation, HttpMethod.Post, avatarPath(owner, name), AvatarOptionDto.render(image))
 
   private def deleteAvatarRequest(owner: Owner, name: RepoName): CodebergRequest =
-    remove(DeleteAvatarOperation, avatarPath(owner, name))
+    CodebergRequest.remove(DeleteAvatarOperation, avatarPath(owner, name))
 
   private def transferPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ TransferSegment

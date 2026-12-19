@@ -58,13 +58,26 @@ object LinkHeader:
     */
   def parse(value: String): Map[String, String] =
     if value.isBlank then Map.empty
-    else
-      @tailrec def loop(elements: List[String], acc: TreeMap[String, String]): Map[String, String] =
-        elements match
-          case Nil             => acc
-          case element :: rest => loop(rest, addElement(element, acc))
+    else parseInto(value, TreeMap.empty)
 
-      loop(HeaderParameters.splitElements(value), TreeMap.empty)
+  /** Parses multiple `Link` header field-lines into a single map, preserving first-occurrence-wins across lines without
+    * comma concatenation so a malformed line cannot swallow its neighbours.
+    */
+  private[core] def parseAll(values: List[String]): Map[String, String] =
+    @tailrec def loop(remaining: List[String], acc: TreeMap[String, String]): Map[String, String] =
+      remaining match
+        case Nil           => acc
+        case value :: rest => loop(rest, if value.isBlank then acc else parseInto(value, acc))
+
+    loop(values, TreeMap.empty)
+
+  private def parseInto(value: String, initial: TreeMap[String, String]): TreeMap[String, String] =
+    @tailrec def loop(elements: List[String], acc: TreeMap[String, String]): TreeMap[String, String] =
+      elements match
+        case Nil             => acc
+        case element :: rest => loop(rest, addElement(element, acc))
+
+    loop(HeaderParameters.splitElements(value), initial)
 
   /** The first value of the query parameter `name` in `target`, when it carries one.
     *

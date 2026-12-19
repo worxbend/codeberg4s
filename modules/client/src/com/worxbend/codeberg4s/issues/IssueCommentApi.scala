@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.{EditIssueCommentOptionDto, IssueQueries}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -183,14 +182,14 @@ object IssueCommentApi:
       query: CommentQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListForRepositoryOperation,
       IssueRequests.issuesPath(owner, name) :+ "comments",
       IssueQueries.comments(query) ++ PagingQuery.window(params),
     )
 
   private def getRequest(owner: Owner, name: RepoName, id: CommentId): CodebergRequest =
-    read(GetOperation, IssueRequests.commentPath(owner, name, id), Nil)
+    CodebergRequest.read(GetOperation, IssueRequests.commentPath(owner, name, id), Nil)
 
   private def editRequest(
       owner: Owner,
@@ -198,7 +197,7 @@ object IssueCommentApi:
       id: CommentId,
       command: EditComment,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       IssueRequests.commentPath(owner, name, id),
@@ -206,4 +205,4 @@ object IssueCommentApi:
     )
 
   private def deleteRequest(owner: Owner, name: RepoName, id: CommentId): CodebergRequest =
-    remove(DeleteOperation, IssueRequests.commentPath(owner, name, id))
+    CodebergRequest.remove(DeleteOperation, IssueRequests.commentPath(owner, name, id))

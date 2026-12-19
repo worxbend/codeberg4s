@@ -2,10 +2,10 @@ package com.worxbend.codeberg4s
 
 import com.worxbend.codeberg4s.auth.{ApiToken, Auth, Password}
 import com.worxbend.codeberg4s.core.{ApiPipeline, Telemetry}
-import com.worxbend.codeberg4s.organizations.OrgName
+import com.worxbend.codeberg4s.organizations.{OrgName, TeamId, TeamInviteId}
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.actions.{RegisterRunner, SecretName, SecretValue}
-import com.worxbend.codeberg4s.repositories.admin.{CreatePushMirror, MigrateRepository, RemoteCredential}
+import com.worxbend.codeberg4s.repositories.admin.{CreatePushMirror, MigrateRepository, MirrorName, RemoteCredential}
 import com.worxbend.codeberg4s.repositories.hooks.{CreateHook, EditHook, HookContentType, HookId, HookSecret, HookType}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.Username
@@ -39,6 +39,9 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
   private val owner        = orFail(Owner.from("forgejo"))
   private val repo         = orFail(RepoName.from("forgejo"))
   private val org          = orFail(OrgName.from("forgejo"))
+  private val teamId       = orFail(TeamId.from(15L))
+  private val inviteId     = orFail(TeamInviteId.from(88L))
+  private val mirrorName   = orFail(MirrorName.from("upstream-mirror"))
   private val handle       = orFail(Username.from("forgejo"))
   private val application  = orFail(OAuth2ApplicationId.from(7L))
   private val hookId       = orFail(HookId.from(42L))
@@ -96,6 +99,30 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
     ),
     invocation("user hook get")(_.users.hooks.get(hookId), _.users.hooks.attempt.get(hookId)),
     invocation("user hook list")(_.users.hooks.list(PageParams.First), _.users.hooks.attempt.list(PageParams.First)),
+    invocation("team invitation list")(
+      _.organizations.invitations.teamInvitations(teamId, PageParams.First),
+      _.organizations.invitations.attempt.teamInvitations(teamId, PageParams.First),
+    ),
+    invocation("team invitation get")(
+      _.organizations.invitations.teamInvitation(teamId, inviteId),
+      _.organizations.invitations.attempt.teamInvitation(teamId, inviteId),
+    ),
+    invocation("user team invitation list")(
+      _.organizations.invitations.myInvitations(PageParams.First),
+      _.organizations.invitations.attempt.myInvitations(PageParams.First),
+    ),
+    invocation("user team invitation get")(
+      _.organizations.invitations.myInvitation(inviteId),
+      _.organizations.invitations.attempt.myInvitation(inviteId),
+    ),
+    invocation("push mirror list")(
+      _.repos.admin.mirrors.pushMirrors(owner, repo, PageParams.First),
+      _.repos.admin.mirrors.attempt.pushMirrors(owner, repo, PageParams.First),
+    ),
+    invocation("push mirror get")(
+      _.repos.admin.mirrors.pushMirror(owner, repo, mirrorName),
+      _.repos.admin.mirrors.attempt.pushMirror(owner, repo, mirrorName),
+    ),
   )
   private val sensitiveWrites  = Vector(
     invocation("token create")(
@@ -371,7 +398,8 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
         s"${call.name} malformed credential response withholds ${if readerReason then "reader reason" else "snippet"} on both rails"
       ):
         val objectBody = if readerReason then s"""{"$issued":0,"$issued":1}"""
-        else s"""{"sha1":"$issued","client_secret":"$issued","config":{"secret":"$issued"}}"""
+        else
+          s"""{"id":0,"sha1":"$issued","client_secret":"$issued","token":"$issued","remote_address":"https://u:$issued@remote.example/repo.git","config":{"secret":"$issued"}}"""
         val body = if call.name.endsWith("list") || call.name.endsWith("listing") then s"[$objectBody]" else objectBody
         val observed = Observed()
         withClient(responding(200, body), basicAuth, observed): client =>
@@ -564,6 +592,20 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(created.clientSecret.map(_.reveal), Some(issued))
         clean(created.toString, Vector(issued))
         cleanEvents(observed, Vector(issued))
+
+  test("successful team invitation read preserves explicit token access on both public rails"):
+    val body     = s"""{"id":88,"org_id":3,"team_id":15,"email":"dev@example.org","token":"$issued"}"""
+    val observed = Observed()
+    withClient(responding(200, body), basicAuth, observed): client =>
+      for
+        raised <- client.organizations.invitations.myInvitation(inviteId)
+        typed  <- client.organizations.invitations.attempt.myInvitation(inviteId)
+      yield
+        assertEquals(raised.token.map(_.reveal), Some(issued))
+        assertEquals(typed.map(_.token.map(_.reveal)), Right(Some(issued)))
+        clean(raised.toString, Vector(issued))
+        cleanEvents(observed, Vector(issued))
+        assertEquals(observed.events.map(_._1), Vector("request", "response 200", "request", "response 200"))
 
   private final class EchoBackend(delegate: Backend[Future], echo: String, synchronous: Boolean)
       extends Backend[Future]:

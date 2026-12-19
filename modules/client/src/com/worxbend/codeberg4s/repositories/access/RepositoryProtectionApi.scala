@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.access
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.access.wire.{
   CreateBranchProtectionOptionDto,
@@ -356,17 +355,17 @@ object RepositoryProtectionApi:
       exec.attempt(rail.deleteTagProtection(owner, name, id))
 
   private def branchProtectionsRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListBranchProtectionsOperation, branchProtectionsPath(owner, name), Nil)
+    CodebergRequest.read(ListBranchProtectionsOperation, branchProtectionsPath(owner, name), Nil)
 
   private def branchProtectionRequest(owner: Owner, name: RepoName, rule: BranchRuleName): CodebergRequest =
-    read(GetBranchProtectionOperation, branchProtectionPath(owner, name, rule), Nil)
+    CodebergRequest.read(GetBranchProtectionOperation, branchProtectionPath(owner, name, rule), Nil)
 
   private def createBranchProtectionRequest(
       owner: Owner,
       name: RepoName,
       command: CreateBranchProtection,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateBranchProtectionOperation,
       HttpMethod.Post,
       branchProtectionsPath(owner, name),
@@ -379,7 +378,7 @@ object RepositoryProtectionApi:
       rule: BranchRuleName,
       command: EditBranchProtection,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditBranchProtectionOperation,
       HttpMethod.Patch,
       branchProtectionPath(owner, name, rule),
@@ -387,20 +386,20 @@ object RepositoryProtectionApi:
     )
 
   private def deleteBranchProtectionRequest(owner: Owner, name: RepoName, rule: BranchRuleName): CodebergRequest =
-    remove(DeleteBranchProtectionOperation, branchProtectionPath(owner, name, rule))
+    CodebergRequest.remove(DeleteBranchProtectionOperation, branchProtectionPath(owner, name, rule))
 
   private def tagProtectionsRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListTagProtectionsOperation, tagProtectionsPath(owner, name), Nil)
+    CodebergRequest.read(ListTagProtectionsOperation, tagProtectionsPath(owner, name), Nil)
 
   private def tagProtectionRequest(owner: Owner, name: RepoName, id: TagProtectionId): CodebergRequest =
-    read(GetTagProtectionOperation, tagProtectionPath(owner, name, id), Nil)
+    CodebergRequest.read(GetTagProtectionOperation, tagProtectionPath(owner, name, id), Nil)
 
   private def createTagProtectionRequest(
       owner: Owner,
       name: RepoName,
       command: CreateTagProtection,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateTagProtectionOperation,
       HttpMethod.Post,
       tagProtectionsPath(owner, name),
@@ -413,7 +412,7 @@ object RepositoryProtectionApi:
       id: TagProtectionId,
       command: EditTagProtection,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditTagProtectionOperation,
       HttpMethod.Patch,
       tagProtectionPath(owner, name, id),
@@ -421,7 +420,7 @@ object RepositoryProtectionApi:
     )
 
   private def deleteTagProtectionRequest(owner: Owner, name: RepoName, id: TagProtectionId): CodebergRequest =
-    remove(DeleteTagProtectionOperation, tagProtectionPath(owner, name, id))
+    CodebergRequest.remove(DeleteTagProtectionOperation, tagProtectionPath(owner, name, id))
 
   private def branchProtectionsPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ "branch_protections"

@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.miscellaneous
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, text, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.miscellaneous.wire.{MarkdownOptionDto, MarkupOptionDto}
 import com.worxbend.codeberg4s.repositories.actions.ActionRun
@@ -19,8 +18,8 @@ import scala.concurrent.Future
   *
   * Nothing here takes a repository or a user, which is what makes the group unusual: every operation describes the
   * '''instance''', so the answers are the same for every caller and cheap to cache for the lifetime of a client.
-  * `GET /version` is the fourth member of this family and lives on [[com.worxbend.codeberg4s.VersionApi]], which
-  * predates this class.
+  * `GET /version` belongs to the same instance-level family (alongside the seventeen operations here) and lives on
+  * [[com.worxbend.codeberg4s.VersionApi]], which predates this class.
   *
   * '''Five of these do not answer JSON.''' [[signingKey]] returns an armored OpenPGP block, [[sshSigningKey]] returns
   * an OpenSSH authorized-key line, and the three renderers — [[renderMarkdown]], [[renderMarkdownRaw]] and
@@ -514,44 +513,54 @@ object MiscellaneousApi:
     settingsRequest(UiSettingsOperation, "ui")
 
   private val SigningKeyRequest: CodebergRequest =
-    read(SigningKeyOperation, List("signing-key.gpg"), Nil)
+    CodebergRequest.read(SigningKeyOperation, List("signing-key.gpg"), Nil)
 
   private val SshSigningKeyRequest: CodebergRequest =
-    read(SshSigningKeyOperation, List("signing-key.ssh"), Nil)
+    CodebergRequest.read(SshSigningKeyOperation, List("signing-key.ssh"), Nil)
 
   private val GitignoreTemplatesRequest: CodebergRequest =
-    read(GitignoreTemplatesOperation, GitignoreTemplatesPath, Nil)
+    CodebergRequest.read(GitignoreTemplatesOperation, GitignoreTemplatesPath, Nil)
 
   private val LabelTemplatesRequest: CodebergRequest =
-    read(LabelTemplatesOperation, LabelTemplatesPath, Nil)
+    CodebergRequest.read(LabelTemplatesOperation, LabelTemplatesPath, Nil)
 
   private val LicenseTemplatesRequest: CodebergRequest =
-    read(LicenseTemplatesOperation, LicensesPath, Nil)
+    CodebergRequest.read(LicenseTemplatesOperation, LicensesPath, Nil)
 
   private val NodeInfoRequest: CodebergRequest =
-    read(NodeInfoOperation, List("nodeinfo"), Nil)
+    CodebergRequest.read(NodeInfoOperation, List("nodeinfo"), Nil)
 
   private val ActionsRunRequest: CodebergRequest =
-    read(ActionsRunOperation, List("actions", "run"), Nil)
+    CodebergRequest.read(ActionsRunOperation, List("actions", "run"), Nil)
 
   private def settingsRequest(operation: String, area: String): CodebergRequest =
-    read(operation, List("settings", area), Nil)
+    CodebergRequest.read(operation, List("settings", area), Nil)
 
   private def gitignoreTemplateRequest(name: TemplateName): CodebergRequest =
-    read(GitignoreTemplateOperation, GitignoreTemplatesPath :+ name.value, Nil)
+    CodebergRequest.read(GitignoreTemplateOperation, GitignoreTemplatesPath :+ name.value, Nil)
 
   private def labelTemplateRequest(name: TemplateName): CodebergRequest =
-    read(LabelTemplateOperation, LabelTemplatesPath :+ name.value, Nil)
+    CodebergRequest.read(LabelTemplateOperation, LabelTemplatesPath :+ name.value, Nil)
 
   private def licenseTemplateRequest(name: TemplateName): CodebergRequest =
-    read(LicenseTemplateOperation, LicensesPath :+ name.value, Nil)
+    CodebergRequest.read(LicenseTemplateOperation, LicensesPath :+ name.value, Nil)
 
   private def markupRequest(request: MarkupRenderRequest): CodebergRequest =
-    write(RenderMarkupOperation, HttpMethod.Post, List("markup"), MarkupOptionDto.fromDomain(request).toJson)
+    CodebergRequest.write(
+      RenderMarkupOperation,
+      HttpMethod.Post,
+      List("markup"),
+      MarkupOptionDto.fromDomain(request).toJson
+    )
 
   private def markdownRequest(request: MarkdownRenderRequest): CodebergRequest =
-    write(RenderMarkdownOperation, HttpMethod.Post, List("markdown"), MarkdownOptionDto.fromDomain(request).toJson)
+    CodebergRequest.write(
+      RenderMarkdownOperation,
+      HttpMethod.Post,
+      List("markdown"),
+      MarkdownOptionDto.fromDomain(request).toJson
+    )
 
   /** The one request in this group whose body is not JSON: the markdown source is sent verbatim as plain text. */
   private def markdownRawRequest(markdown: String): CodebergRequest =
-    text(RenderMarkdownRawOperation, HttpMethod.Post, List("markdown", "raw"), markdown, PlainTextUtf8)
+    CodebergRequest.text(RenderMarkdownRawOperation, HttpMethod.Post, List("markdown", "raw"), markdown, PlainTextUtf8)

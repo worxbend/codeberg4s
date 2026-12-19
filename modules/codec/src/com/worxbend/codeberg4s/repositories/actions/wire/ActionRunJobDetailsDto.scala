@@ -1,9 +1,9 @@
 package com.worxbend.codeberg4s.repositories.actions.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{ArrayElements, JsonDecoder, JsonFields, NestedMembers, Timestamps, WireModel}
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Timestamps, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.actions.{ActionRunJobDetails, ActionRunJobStep}
+import com.worxbend.codeberg4s.repositories.actions.{ActionRunJobDetails, ActionRunJobStep, JobStepNumber}
 
 /** Forgejo's `ActionRunJobStep` model — one step inside a single-job response. */
 final case class ActionRunJobStepDto(
@@ -16,21 +16,14 @@ final case class ActionRunJobStepDto(
 
   /** Converts to the domain, requiring a non-negative step `number`. */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ActionRunJobStep] =
-    number match
-      case Some(n) if n >= 0L =>
-        Right(
-          ActionRunJobStep(
-            number    = n,
-            name      = name,
-            status    = ActionWire.status(status),
-            startedAt = Timestamps.parseOptional(started),
-            stoppedAt = Timestamps.parseOptional(stopped),
-          )
-        )
-      case Some(_)            =>
-        Left(DecodeFailure(at.field("number"), "must not be negative"))
-      case None               =>
-        Left(DecodeFailure(at.field("number"), "missing required field"))
+    Wire.validated(at, "number", number)(JobStepNumber.from).map: stepNumber =>
+      ActionRunJobStep(
+        number    = stepNumber,
+        name      = name,
+        status    = ActionWire.status(status),
+        startedAt = Timestamps.parseOptional(started),
+        stoppedAt = Timestamps.parseOptional(stopped),
+      )
 
 object ActionRunJobStepDto:
 
@@ -59,7 +52,7 @@ final case class ActionRunJobDetailsDto(
   def toDomainAt(at: JsonPath): Either[DecodeFailure, ActionRunJobDetails] =
     for
       base        <- job.toDomainAt(at)
-      domainSteps <- ArrayElements.convert(at.field("steps"), steps)(_.toDomainAt(_))
+      domainSteps <- WireModel.allField(at, "steps", steps)
     yield ActionRunJobDetails(
       job     = base,
       htmlUrl = htmlUrl,

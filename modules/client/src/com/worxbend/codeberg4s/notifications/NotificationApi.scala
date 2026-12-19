@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.notifications
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.notifications.wire.NotificationQueries
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -363,23 +362,33 @@ object NotificationApi:
   private val NotificationsPath: List[String] = List("notifications")
 
   private def listRequest(query: NotificationQuery, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListOperation,
       NotificationsPath,
       NotificationQueries.notifications(query) ++ PagingQuery.window(params),
     )
 
   private def markAllReadRequest(lastReadAt: Option[Instant], toStatus: Option[NotificationStatus]): CodebergRequest =
-    bodiless(MarkAllReadOperation, HttpMethod.Put, NotificationsPath, NotificationQueries.markRead(lastReadAt, toStatus))
+    CodebergRequest.bodiless(
+      MarkAllReadOperation,
+      HttpMethod.Put,
+      NotificationsPath,
+      NotificationQueries.markRead(lastReadAt, toStatus)
+    )
 
   private val unreadCountRequest: CodebergRequest =
-    read(UnreadCountOperation, NotificationsPath :+ "new", Nil)
+    CodebergRequest.read(UnreadCountOperation, NotificationsPath :+ "new", Nil)
 
   private def getThreadRequest(id: NotificationThreadId): CodebergRequest =
-    read(GetThreadOperation, threadPath(id), Nil)
+    CodebergRequest.read(GetThreadOperation, threadPath(id), Nil)
 
   private def markThreadReadRequest(id: NotificationThreadId, toStatus: Option[NotificationStatus]): CodebergRequest =
-    bodiless(MarkThreadReadOperation, HttpMethod.Patch, threadPath(id), NotificationQueries.toStatus(toStatus))
+    CodebergRequest.bodiless(
+      MarkThreadReadOperation,
+      HttpMethod.Patch,
+      threadPath(id),
+      NotificationQueries.toStatus(toStatus)
+    )
 
   private def listRepositoryRequest(
       owner: Owner,
@@ -387,7 +396,7 @@ object NotificationApi:
       query: NotificationQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListRepositoryOperation,
       repositoryNotificationsPath(owner, name),
       NotificationQueries.notifications(query) ++ PagingQuery.window(params),
@@ -399,7 +408,7 @@ object NotificationApi:
       lastReadAt: Option[Instant],
       toStatus: Option[NotificationStatus],
   ): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       MarkRepositoryReadOperation,
       HttpMethod.Put,
       repositoryNotificationsPath(owner, name),

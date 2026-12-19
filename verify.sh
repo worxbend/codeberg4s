@@ -85,8 +85,11 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-19 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
-# tokens — 116 groups, after the Forgejo 17 API sync dropped redundant
-# `CodebergRequest.{read,remove,write}` imports in `IssueApi` and kept
+# tokens — 100 groups, after standardizing qualified `CodebergRequest.*`
+# builders across the remaining 47 `modules/client/src` files (removing their
+# redundant `CodebergRequest.{...}` member imports). Previously on 2026-12-19
+# with PMD 7.30.0 it read 116 groups, after the Forgejo 17 API sync dropped
+# redundant `CodebergRequest.{read,remove,write}` imports in `IssueApi` and kept
 # `TeamInvitationApi` using qualified `CodebergRequest.*` calls. Previously on
 # 2026-12-12 with PMD 7.26.0 it read 118 groups, after Loop 4 (L4-08) extracted shared HookOptionDto
 # field appending and Comment/TimelineComment, PayloadCommit/RepoCommit, and
@@ -120,7 +123,7 @@ unset unit_modules covered_modules production_src module
 #
 # Switching to `groupedImports = Merge` collapses each preamble to one line
 # per package, and what is left is duplication of code rather than of file
-# headers. So the count below is specific to `Merge` as well as to PMD 7.26.0
+# headers. So the count below is specific to `Merge` as well as to PMD 7.30.0
 # at 40 tokens: re-exploding imports would push it back over 300 without a
 # line of logic being copied anywhere.
 #
@@ -153,12 +156,12 @@ unset unit_modules covered_modules production_src module
 # one call to PathSegment. Both are why this number is a recorded measurement
 # and not a threshold — a threshold would have absorbed the win silently.
 #
-# The number is specific to PMD 7.26.0 at 40 tokens. Change either and remeasure
+# The number is specific to PMD 7.30.0 at 40 tokens. Change either and remeasure
 # rather than guessing which way the count moved.
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=116
+readonly CPD_BASELINE_GROUPS=100
 
 with_slow=false
 nightly=false
@@ -320,7 +323,7 @@ announce "Format check (scalafmt)"
 # NOTE: .scalafmt.conf sets project.git = true, so scalafmt only sees files Git
 # tracks. A newly written, unstaged file is silently skipped here and then
 # reformatted later, producing a noisy diff. Warn rather than pass quietly.
-git_status=$(git status --porcelain)
+git_status=$(git status --porcelain --untracked-files=all)
 untracked=$(grep '^??.*\.\(scala\|mill\|sc\)$' <<<"$git_status" || true)
 if [[ -n "$untracked" ]]; then
   printf '\033[33m  warning: untracked Scala sources are invisible to scalafmt — git add them first:\033[0m\n'
@@ -383,9 +386,9 @@ executed=$(sum_executed "$test_log")
 # grow towards. It sat at 100 against a suite thirty-six times that size, which
 # would have let four of the five modules vanish unnoticed.
 #
-# MEASURED, NOT RECALLED: the routine gate executed 5913 tests on 2026-12-13
-# (domain 1458, core 506, codec 2141, transport 366, client 1461 — the per-module
-# figures from the JUnit reports below, which count the 19 ignored as well).
+# MEASURED, NOT RECALLED: the routine gate executed 6018 tests on 2026-12-19
+# (domain 1470, core 516, codec 2160, transport 392, client 1500 — the per-module
+# figures from the JUnit reports below, which count the 20 ignored as well).
 # 5400 leaves room for suites to be merged or trimmed and none for a module to
 # drop out. To remeasure, read the "tests executed" line of a green run and the
 # per-module lines under it, then move both this number and this comment.
@@ -656,7 +659,7 @@ scala-cli run scripts/coverage-gate.sc --server=false -- "${COVERED_MODULES[@]}"
 
 # ---------------------------------------------------------------------------
 if $with_slow; then
-  # PMD 7.26.0 was confirmed to ship a working Scala tokenizer and to find real
+  # PMD 7.30.0 is confirmed to ship a working Scala tokenizer and to find real
   # duplication in modules/*/src, so this step is a genuine gate.
   #
   # cpd.sh is invoked in --report mode, which never fails on duplication, and

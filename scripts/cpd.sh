@@ -6,8 +6,8 @@
 # exempt: fixture tables and golden-JSON setups repeat by design, and gating them
 # would push people to obfuscate fixtures rather than deduplicate logic.
 #
-# VERIFIED, NOT ASSUMED: PMD 7.26.0 still ships a Scala module
-# (lib/pmd-scala_2.13-7.26.0.jar, scalameta-based) and `scala` is listed by
+# VERIFIED, NOT ASSUMED: PMD 7.30.0 still ships a Scala module
+# (lib/pmd-scala_2.13-7.30.0.jar, scalameta-based) and `scala` is listed by
 # `pmd cpd -l`. It was run against modules/*/src on this repo and tokenised
 # Scala 3 indentation syntax, `given`/`extension`, and end markers correctly —
 # the duplications it reported are genuine ones in hand-written code, with no

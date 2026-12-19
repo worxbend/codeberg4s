@@ -14,11 +14,11 @@ import com.worxbend.codeberg4s.{PathSegment, TrimmedText, ValidationError}
   *
   * [[LabelName]] is not only joined into a query parameter: [[LabelRef.ByName]] puts one into the `{identifier}`
   * segment of `DELETE /repos/{owner}/{repo}/issues/{index}/labels/{identifier}`. A `/` is allowed there on purpose —
-  * Forgejo's scoped labels are spelled `scope/value` and the transport percent-encodes it — but the traversal segments
-  * `.` and `..` are not: they carry no slash, they survive percent-encoding untouched, and one would reach the request
-  * path as a dot segment rather than as a name, which is the rule [[com.worxbend.codeberg4s.PathSegment]] enforces for
-  * every other identifier. Rejecting them here, for every token, keeps a name valid in each place it can be sent rather
-  * than valid in one and not another.
+  * Forgejo's scoped labels are spelled `scope/value` and the transport percent-encodes it — but `.` and `..` are not,
+  * neither as the whole token nor as a `/`-delimited part such as `../admin` or `scope/..`: bare dot segments survive
+  * percent-encoding untouched, and slash-delimited ones could walk out of the route on any router that decodes `%2F`
+  * before normalizing segments. Rejecting them here, for every token, keeps a name valid in each place it can be sent
+  * rather than valid in one and not another.
   *
   * Only '''input''' types are validated this way. [[Label.name]] is a plain `String`, because the instance may already
   * hold a name this validation refuses and refusing to decode it would cost the caller a whole page of labels.
@@ -28,12 +28,20 @@ private[issues] object FilterToken:
   /** Trims `value` and accepts it only if it can stand alone inside a comma-separated parameter and, should it be sent
     * that way, as one path segment.
     *
-    * Rejects an empty or blank value, a value containing `,`, a value containing any control character, and the
-    * traversal segments `.` and `..`. A non-whitespace control is rejected before trimming, because `String.trim` would
-    * otherwise delete it and accept a different name.
+    * Rejects an empty or blank value, a value containing `,`, a value containing any control character, the bare
+    * traversal segments `.` and `..`, and any value containing a `/`-delimited `.` or `..` part. A non-whitespace
+    * control is rejected before trimming, because `String.trim` would otherwise delete it and accept a different name.
     *
     * @param field
     *   the field name to report in a [[ValidationError]]
     */
   def from(field: String, value: String): Either[ValidationError, String] =
-    TrimmedText.commaFreeToken(field, value).flatMap(PathSegment.rejectTraversal(field, _))
+    TrimmedText
+      .commaFreeToken(field, value)
+      .flatMap(PathSegment.rejectTraversal(field, _))
+      .flatMap(rejectTraversalPart(field, _))
+
+  private def rejectTraversalPart(field: String, token: String): Either[ValidationError, String] =
+    if PathSegment.hasTraversalSegment(token) then
+      Left(ValidationError(field, "must not contain a '.' or '..' part"))
+    else Right(token)

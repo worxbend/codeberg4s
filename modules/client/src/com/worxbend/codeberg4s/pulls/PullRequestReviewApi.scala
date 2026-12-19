@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.pulls
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{empty, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.pulls.PullRequestRequests.{pullPath, reviewPath, reviewsPath}
@@ -49,9 +48,11 @@ import scala.concurrent.Future
   *
   * ==Retries==
   *
-  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]; every write here uses
-  * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because repeating one of them leaves a second review or a
-  * second comment behind and Forgejo has no idempotency key that would let the instance recognise the repeat.
+  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]; every creating or mutating `POST` here
+  * uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], because repeating one of them leaves a second review,
+  * comment or timeline entry behind and Forgejo has no idempotency key that would let the instance recognise the
+  * repeat. [[removeRequests]] and [[delete]] are the two exceptions and use
+  * [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] — see their own notes.
   *
   * ==Paging==
   *
@@ -462,7 +463,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListReviewsOperation, reviewsPath(owner, name, number), PagingQuery.window(params))
+    CodebergRequest.read(ListReviewsOperation, reviewsPath(owner, name, number), PagingQuery.window(params))
 
   private def requestReviewsRequest(
       owner: Owner,
@@ -470,7 +471,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       request: ReviewRequest,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       RequestReviewsOperation,
       HttpMethod.Post,
       reviewersPath(owner, name, number),
@@ -483,7 +484,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       request: ReviewRequest,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       RemoveReviewRequestsOperation,
       HttpMethod.Delete,
       reviewersPath(owner, name, number),
@@ -496,7 +497,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       command: CreateReview,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateReviewOperation,
       HttpMethod.Post,
       reviewsPath(owner, name, number),
@@ -509,7 +510,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       review: ReviewId,
   ): CodebergRequest =
-    read(GetReviewOperation, reviewPath(owner, name, number, review), Nil)
+    CodebergRequest.read(GetReviewOperation, reviewPath(owner, name, number, review), Nil)
 
   private def submitReviewRequest(
       owner: Owner,
@@ -518,7 +519,7 @@ object PullRequestReviewApi:
       review: ReviewId,
       command: SubmitReview,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       SubmitReviewOperation,
       HttpMethod.Post,
       reviewPath(owner, name, number, review),
@@ -531,7 +532,7 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       review: ReviewId,
   ): CodebergRequest =
-    remove(DeleteReviewOperation, reviewPath(owner, name, number, review))
+    CodebergRequest.remove(DeleteReviewOperation, reviewPath(owner, name, number, review))
 
   private def dismissReviewRequest(
       owner: Owner,
@@ -540,7 +541,7 @@ object PullRequestReviewApi:
       review: ReviewId,
       command: DismissReview,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       DismissReviewOperation,
       HttpMethod.Post,
       reviewPath(owner, name, number, review) :+ "dismissals",
@@ -559,7 +560,11 @@ object PullRequestReviewApi:
       number: PullRequestNumber,
       review: ReviewId,
   ): CodebergRequest =
-    empty(UndismissReviewOperation, HttpMethod.Post, reviewPath(owner, name, number, review) :+ "undismissals")
+    CodebergRequest.empty(
+      UndismissReviewOperation,
+      HttpMethod.Post,
+      reviewPath(owner, name, number, review) :+ "undismissals"
+    )
 
   private def reviewersPath(owner: Owner, name: RepoName, number: PullRequestNumber): List[String] =
     pullPath(owner, name, number) :+ "requested_reviewers"

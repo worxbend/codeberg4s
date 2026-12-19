@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.gitdata
 
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, CodebergResponse, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.gitdata.wire.GitDataQueries
@@ -301,7 +300,7 @@ object RepositoryFileApi:
       path: ContentPath,
       ref: Option[RefName],
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetEditorConfigOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "editorconfig" :+ path.value,
       GitDataQueries.atRef(ref),
@@ -313,7 +312,7 @@ object RepositoryFileApi:
       path: ContentPath,
       ref: Option[RefName],
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetRawFileOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "raw" :++ path.segments,
       GitDataQueries.atRef(ref)
@@ -325,7 +324,7 @@ object RepositoryFileApi:
       path: ContentPath,
       ref: Option[RefName],
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetRawFileBytesOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "raw" :++ path.segments,
       GitDataQueries.atRef(ref)
@@ -337,7 +336,7 @@ object RepositoryFileApi:
       path: ContentPath,
       ref: Option[RefName],
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetMediaFileOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "media" :++ path.segments,
       GitDataQueries.atRef(ref)
@@ -349,7 +348,7 @@ object RepositoryFileApi:
       ref: RefName,
       format: ArchiveFormat,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetArchiveOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "archive" :++ archiveSegments(ref, format),
       Nil

@@ -100,9 +100,7 @@ private[codeberg4s] object CreateBranchProtectionOptionDto:
   def render(command: CreateBranchProtection): String =
     val builder = VectorBuilder[(String, JsonValue)]()
     builder.addOne(BranchProtectionWire.RuleName -> JsonValue.Str(command.ruleName.value)).discard
-    command.legacyBranchName match
-      case Some(branch) => builder.addOne(BranchProtectionWire.BranchName -> JsonValue.Str(branch.value)).discard
-      case None         => ()
+    WireValues.appendStrOf(builder, BranchProtectionWire.BranchName, command.legacyBranchName)(_.value)
     BranchProtectionSettingsDto.appendFields(builder, command.settings)
     Json.render(JsonValue.Obj(builder.result()))
 

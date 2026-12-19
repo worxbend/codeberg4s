@@ -86,6 +86,10 @@ final class RefNameSuite extends FunSuite:
   test("a base with a trailing slash is not a ref"):
     assertEquals(field(CompareRange.from("a/...b")), Some("basehead"))
 
+  test("a half bordering '/' or '...' with spaces is rejected just as RefName rejects it"):
+    List("a/ ...b", "a... /b", "main...  /head").foreach: candidate =>
+      assertEquals(field(CompareRange.from(candidate)), Some("basehead"))
+
   test("a slashed head and a fourth dot still parse verbatim"):
     List("main...renovate/deps", "a....b").foreach: value =>
       assertEquals(CompareRange.from(value).toOption.map(_.value), Some(value))

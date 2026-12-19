@@ -102,3 +102,35 @@ final class FailureCausesSuite extends FunSuite:
     assertEquals(outer.reads.get(), 1)
     assertEquals(a.reads.get(), 1)
     assertEquals(b.reads.get(), 1)
+
+  test("leaf and non-leaf throwables read getCause once in both inspect and mustPropagate"):
+    val leafInspect = Node()
+    val leafGraph   = FailureCauses.inspect(leafInspect).getOrElse(fail("leaf node was refused"))
+    assertEquals(leafGraph.primary, List(leafInspect))
+    assertEquals(leafGraph.all, List(leafInspect))
+    assertEquals(leafInspect.reads.get(), 1)
+
+    val leafPropagate = Node()
+    assert(!FailureCauses.mustPropagate(leafPropagate))
+    assertEquals(leafPropagate.reads.get(), 1)
+
+    val root  = Node()
+    val child = Node()
+    root.pointsTo(child)
+    assert(!FailureCauses.mustPropagate(root))
+    assertEquals(root.reads.get(), 1)
+    assertEquals(child.reads.get(), 1)
+
+    val boxed = Node()
+    boxed.pointsTo(InterruptedException("interrupt"))
+    assert(FailureCauses.mustPropagate(boxed))
+    assertEquals(boxed.reads.get(), 1)
+
+    val wide = Node()
+    (0 until 65).foreach(_ => wide.addSuppressed(IOException("cleanup")))
+    assert(FailureCauses.mustPropagate(wide))
+    assertEquals(wide.reads.get(), 1)
+
+    val broken = new IOException("synthetic accessor"):
+      override def getCause: Throwable = throw IllegalStateException("synthetic accessor defect")
+    assert(FailureCauses.mustPropagate(broken))

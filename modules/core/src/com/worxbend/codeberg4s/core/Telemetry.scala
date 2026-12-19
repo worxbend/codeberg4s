@@ -34,7 +34,7 @@ object Telemetry:
   /** A sink that observes nothing and allocates nothing per call. The default for every client. */
   def noOp[F[_]](using exec: Exec[F]): Telemetry[F] = new NoOp[F](exec)
 
-  private[core] def isNoOp(telemetry: Telemetry[?]): Boolean =
+  private[codeberg4s] def isNoOp(telemetry: Telemetry[?]): Boolean =
     telemetry match
       case _: NoOp[?] => true
       case _          => false

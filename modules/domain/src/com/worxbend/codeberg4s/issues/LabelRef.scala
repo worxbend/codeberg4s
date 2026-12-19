@@ -19,8 +19,9 @@ package com.worxbend.codeberg4s.issues
   * [[LabelName]] permits `/` — Forgejo's scoped labels are spelled `scope/value` — and the transport percent-encodes
   * each segment, so such a name is sent as `scope%2Fvalue`. Whether the instance's router accepts that is Forgejo's
   * decision, not this library's; [[LabelRef.ById]] avoids the question entirely. What [[LabelName]] does '''not'''
-  * permit is a bare `.` or `..`: those survive percent-encoding untouched and would reach the path as a dot segment, so
-  * [[FilterToken]] refuses them and a `ByName` can never render one.
+  * permit is a bare `.` or `..`, or any `/`-delimited `.` or `..` part such as `../admin` or `scope/..`: bare dot
+  * segments survive percent-encoding untouched and slash-delimited ones could traverse routes on a router that decodes
+  * `%2F`, so [[FilterToken]] refuses both and a `ByName` can never render one.
   */
 enum LabelRef:
 

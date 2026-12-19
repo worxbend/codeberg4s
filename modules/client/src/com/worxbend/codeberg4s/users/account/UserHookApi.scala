@@ -16,9 +16,9 @@ import scala.concurrent.Future
 
 /** The webhooks the authenticated account owns — `/user/hooks`.
   *
-  * Reached as `client.users.account.hooks`. Both error rails are here (ADR-0005): the methods on this class fail the
-  * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserHookApi.attempt]]
-  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * Reached as `client.users.hooks`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserHookApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
   * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
@@ -172,9 +172,8 @@ object UserHookApi:
 
   /** The typed rail of [[UserHookApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a value.
     *
-    * Obtained as `client.users.account.hooks.attempt`. Each method is the convenience-rail method with its failure
-    * channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing
-    * from both.
+    * Obtained as `client.users.hooks.attempt`. Each method is the convenience-rail method with its failure channel
+    * materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing from both.
     */
   final class Attempt private[codeberg4s] (rail: UserHookApi)(using exec: Exec[Future]):
 

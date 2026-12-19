@@ -2,7 +2,6 @@ package com.worxbend.codeberg4s.users.social
 
 import com.worxbend.codeberg4s.client.StatusProbe
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.TrackedTime
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -553,25 +552,25 @@ object UserSocialApi:
   private val SubscriptionsSegment: String = "subscriptions"
 
   private def followersRequest(params: PageParams): CodebergRequest =
-    read(FollowersOperation, AccountRequests.path("followers"), PagingQuery.window(params))
+    CodebergRequest.read(FollowersOperation, AccountRequests.path("followers"), PagingQuery.window(params))
 
   private def followingRequest(params: PageParams): CodebergRequest =
-    read(FollowingOperation, AccountRequests.path(FollowingSegment), PagingQuery.window(params))
+    CodebergRequest.read(FollowingOperation, AccountRequests.path(FollowingSegment), PagingQuery.window(params))
 
   private def followRequest(username: Username): CodebergRequest =
-    bodiless(FollowOperation, HttpMethod.Put, followingPath(username))
+    CodebergRequest.bodiless(FollowOperation, HttpMethod.Put, followingPath(username))
 
   private def unfollowRequest(username: Username): CodebergRequest =
-    remove(UnfollowOperation, followingPath(username))
+    CodebergRequest.remove(UnfollowOperation, followingPath(username))
 
   private def isFollowingRequest(username: Username): CodebergRequest =
-    read(IsFollowingOperation, followingPath(username), Nil)
+    CodebergRequest.read(IsFollowingOperation, followingPath(username), Nil)
 
   private def followsRequest(username: Username, target: Username): CodebergRequest =
-    read(FollowsOperation, UserRequests.userPath(username, FollowingSegment, target.value), Nil)
+    CodebergRequest.read(FollowsOperation, UserRequests.userPath(username, FollowingSegment, target.value), Nil)
 
   private def followRemoteRequest(target: RemoteFollowTarget): CodebergRequest =
-    write(
+    CodebergRequest.write(
       FollowRemoteOperation,
       HttpMethod.Post,
       AccountRequests.path("activitypub", "follow"),
@@ -579,40 +578,44 @@ object UserSocialApi:
     )
 
   private def starredRequest(params: PageParams): CodebergRequest =
-    read(StarredOperation, AccountRequests.path(StarredSegment), PagingQuery.window(params))
+    CodebergRequest.read(StarredOperation, AccountRequests.path(StarredSegment), PagingQuery.window(params))
 
   private def starredByRequest(username: Username, params: PageParams): CodebergRequest =
-    read(StarredByOperation, UserRequests.userPath(username, StarredSegment), PagingQuery.window(params))
+    CodebergRequest.read(StarredByOperation, UserRequests.userPath(username, StarredSegment), PagingQuery.window(params))
 
   private def starRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(StarOperation, HttpMethod.Put, starredPath(owner, name))
+    CodebergRequest.bodiless(StarOperation, HttpMethod.Put, starredPath(owner, name))
 
   private def unstarRequest(owner: Owner, name: RepoName): CodebergRequest =
-    remove(UnstarOperation, starredPath(owner, name))
+    CodebergRequest.remove(UnstarOperation, starredPath(owner, name))
 
   private def isStarredRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(IsStarredOperation, starredPath(owner, name), Nil)
+    CodebergRequest.read(IsStarredOperation, starredPath(owner, name), Nil)
 
   private def subscriptionsRequest(params: PageParams): CodebergRequest =
-    read(SubscriptionsOperation, AccountRequests.path(SubscriptionsSegment), PagingQuery.window(params))
+    CodebergRequest.read(SubscriptionsOperation, AccountRequests.path(SubscriptionsSegment), PagingQuery.window(params))
 
   private def subscriptionsOfRequest(username: Username, params: PageParams): CodebergRequest =
-    read(SubscriptionsOfOperation, UserRequests.userPath(username, SubscriptionsSegment), PagingQuery.window(params))
+    CodebergRequest.read(
+      SubscriptionsOfOperation,
+      UserRequests.userPath(username, SubscriptionsSegment),
+      PagingQuery.window(params)
+    )
 
   private def blockRequest(username: Username): CodebergRequest =
-    bodiless(BlockOperation, HttpMethod.Put, AccountRequests.path("block", username.value))
+    CodebergRequest.bodiless(BlockOperation, HttpMethod.Put, AccountRequests.path("block", username.value))
 
   private def unblockRequest(username: Username): CodebergRequest =
-    bodiless(UnblockOperation, HttpMethod.Put, AccountRequests.path("unblock", username.value))
+    CodebergRequest.bodiless(UnblockOperation, HttpMethod.Put, AccountRequests.path("unblock", username.value))
 
   private def blockedRequest(params: PageParams): CodebergRequest =
-    read(BlockedOperation, AccountRequests.path("list_blocked"), PagingQuery.window(params))
+    CodebergRequest.read(BlockedOperation, AccountRequests.path("list_blocked"), PagingQuery.window(params))
 
   private def stopWatchesRequest(params: PageParams): CodebergRequest =
-    read(StopWatchesOperation, AccountRequests.path("stopwatches"), PagingQuery.window(params))
+    CodebergRequest.read(StopWatchesOperation, AccountRequests.path("stopwatches"), PagingQuery.window(params))
 
   private def trackedTimesRequest(window: TrackedTimeWindow, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       TrackedTimesOperation,
       AccountRequests.path("times"),
       SocialQueries.trackedTimes(window) ++ PagingQuery.window(params),
@@ -623,14 +626,14 @@ object UserSocialApi:
       query: ActivityFeedQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ActivityFeedsOperation,
       UserRequests.userPath(username, "activities", "feeds"),
       SocialQueries.activityFeeds(query) ++ PagingQuery.window(params),
     )
 
   private def heatmapRequest(username: Username): CodebergRequest =
-    read(HeatmapOperation, UserRequests.userPath(username, "heatmap"), Nil)
+    CodebergRequest.read(HeatmapOperation, UserRequests.userPath(username, "heatmap"), Nil)
 
   private def followingPath(username: Username): List[String] =
     AccountRequests.path(FollowingSegment, username.value)

@@ -24,8 +24,8 @@ import com.worxbend.codeberg4s.repositories.actions.wire.ActionRunDto
   * The instances are stateless and immutable, so they are built as `val`s rather than per call: a decoder is a function
   * from a body to a value, and allocating a new one per request would be waste with no upside.
   *
-  * '''Four of these parse no JSON.''' [[signingKey]], [[sshSigningKey]] and [[markdown]] read a `text/plain` or
-  * `text/html` body through [[PlainText]], which parses nothing, and [[templateNames]] reads a bare array of strings.
+  * '''Three of these parse no JSON.''' [[signingKey]], [[sshSigningKey]] and [[markdown]] read a `text/plain` or
+  * `text/html` body through [[PlainText]], which parses nothing. [[templateNames]] parses a bare JSON array of strings.
   * See [[MiscellaneousApi]] for which endpoint answers what.
   */
 private[miscellaneous] object MiscellaneousDecoders:

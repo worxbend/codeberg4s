@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, upload, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RequestBody, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.{EditAttachmentOptionDto, IssueQueries}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
@@ -453,13 +452,13 @@ object IssueAttachmentApi:
     deleteAssetRequest(DeleteOnCommentOperation, commentAssetsPath(owner, name, comment), id)
 
   private def listAssetsRequest(op: String, assetsPath: List[String]): CodebergRequest =
-    read(op, assetsPath, Nil)
+    CodebergRequest.read(op, assetsPath, Nil)
 
   private def uploadAssetRequest(op: String, assetsPath: List[String], attachment: UploadAttachment): CodebergRequest =
-    upload(op, assetsPath, IssueQueries.attachmentUpload(attachment), multipart(attachment))
+    CodebergRequest.upload(op, assetsPath, IssueQueries.attachmentUpload(attachment), multipart(attachment))
 
   private def getAssetRequest(op: String, assetsPath: List[String], id: AttachmentId): CodebergRequest =
-    read(op, assetsPath :+ id.value.toString, Nil)
+    CodebergRequest.read(op, assetsPath :+ id.value.toString, Nil)
 
   private def editAssetRequest(
       op: String,
@@ -467,10 +466,10 @@ object IssueAttachmentApi:
       id: AttachmentId,
       command: EditAttachment,
   ): CodebergRequest =
-    write(op, HttpMethod.Patch, assetsPath :+ id.value.toString, EditAttachmentOptionDto.render(command))
+    CodebergRequest.write(op, HttpMethod.Patch, assetsPath :+ id.value.toString, EditAttachmentOptionDto.render(command))
 
   private def deleteAssetRequest(op: String, assetsPath: List[String], id: AttachmentId): CodebergRequest =
-    remove(op, assetsPath :+ id.value.toString)
+    CodebergRequest.remove(op, assetsPath :+ id.value.toString)
 
   private def multipart(upload: UploadAttachment): RequestBody =
     RequestBody.Multipart(AttachmentFieldName, upload.fileName, upload.content, upload.mediaType)

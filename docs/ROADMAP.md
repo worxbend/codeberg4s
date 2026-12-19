@@ -8,7 +8,7 @@ Gate names match `PLAN.md` §7.
 
 ## Phase 0 — Bootstrap · **Gate G0**
 
-- [x] Mill 1.1.7 pinned in `.mill-version`; bootstrap `./mill` committed (ADR-0006)
+- [x] Mill 1.4.1 pinned in `.mill-version` (originally bootstrapped at 1.1.7); bootstrap `./mill` committed (ADR-0006)
 - [x] Seven modules under `object modules`: the five published ones — `domain`,
       `core`, `codec`, `transport`, `client` — plus `it` (integration suites)
       and `examples` (compiled by the build so a stale example breaks it)
@@ -27,7 +27,7 @@ Gate names match `PLAN.md` §7.
 ## Phase 1 — Recon and foundation · **Gate G-R**, **Gate G1**
 
 - [x] Swagger spec vendored and checksummed (`spec/swagger.v1.json`, `docs/SPEC_PROVENANCE.md`)
-- [x] `docs/API_INVENTORY.md` — 506 operations listed, in-scope marked
+- [x] `docs/API_INVENTORY.md` — 519 operations listed, in-scope marked (originally 506 before the Forgejo 17.0.0 spec sync)
 - [x] `docs/HAZARDS.md` — all six hazards verified against live probes; two of
       PLAN.md's assumptions turned out to be wrong
 - [x] 54 golden fixtures captured (`modules/codec/test/resources/golden/`)
@@ -46,19 +46,17 @@ Gate names match `PLAN.md` §7.
 - [x] Walking every page is reachable from the public API as
       `com.worxbend.codeberg4s.paging.PageWalk` (`all` / `fold` / `foreach`).
       One helper taking the listing operation as an argument, rather than a
-      `listAll` on each of the thirty-eight API classes — the termination rule
+      `listAll` on each of the fifty-two API classes — the termination rule
       is the subtle part of pagination and belongs in one place.
-- [ ] Property suites (`*Props.scala`, `Property` tag) for codec laws, pagination
-      invariants, retry bounds. **Partially done:** `modules/domain` has
-      `PropertyBase` (pinned ScalaCheck seed, `Property` tag), `IdentifierProps`
-      (13 properties over the opaque identifiers and `BaseUri`), `SecretProps`
-      (9 properties asserting no rendering path emits a credential),
-      `CodebergErrorProps` and `PageProps`. Of the three areas `PLAN.md` §6.3
-      names, two are covered: codec round-trip and totality laws by `JsonProps`
-      and `ApiErrorBodyCodecProps`, retry bounds by `RetryEngineProps`. The
-      pagination driver is the one still open — `PaginationProps` was deleted
-      along with `core.Pagination`, and the walker that replaced it,
-      `paging.PageWalk`, has example-based tests only.
+- [x] Property suites (`*Props.scala`, `Property` tag) for codec laws, pagination
+      invariants, retry bounds. All three areas `PLAN.md` §6.3 names are
+      covered across 20 ScalaCheck suites (`domain` 9, `core` 6, `codec` 4,
+      `client` 1) sharing per-module `PropertyBaseProps` traits (pinned
+      ScalaCheck seed, `Property` tag): domain identifiers, secrets, errors and
+      `PageProps`; codec round-trip, renderer and totality laws (`JsonProps`,
+      `ApiErrorBodyCodecProps`, `OptionRenderersProps`, `WireDtoTotalityProps`);
+      core paging, redaction and retry bounds (`RetryEngineProps`); and
+      `PageWalkProps` over both rails of `paging.PageWalk`.
 
 ## Phase 3 — Endpoint waves · **Gate G3** per wave
 
@@ -84,9 +82,10 @@ the first wave that needs them; later waves consume rather than redefine
 - [x] **The long tail — all 378 remaining in-scope operations**, in three rounds:
       repository Actions, git data and publishing; issues, hooks, access control
       and administration; user account, user social, organizations and
-      miscellaneous. The in-scope surface reached 439 of 439; it is 432 of 432
-      since 2026-09-29, when the seven operations the spec marks
-      `deprecated: true` were dropped (`docs/API_INVENTORY.md` §4).
+      miscellaneous. The in-scope surface reached 439 of 439, stood at 432 of
+      432 after 2026-09-29 when the seven operations the spec marks
+      `deprecated: true` were dropped (`docs/API_INVENTORY.md` §4), and reached
+      445 of 445 after the 2026-12-19 Forgejo 17.0.0 spec sync.
 
 That is **445 of 445 in-scope operations, 100 %** (`docs/API_INVENTORY.md` §0,
 including the 13 in-scope operations added in the Forgejo 17.0.0 spec sync).
@@ -113,16 +112,17 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       figure is still a target and is still **unproven**.
       `docs/CONSTITUTION_MAPPING.md` has the detail.
 - [x] PMD CPD wired, fails above 40 duplicated tokens in production sources —
-      **wired, verified, and green.** PMD 7.26.0's scalameta Scala module
+      **wired, verified, and green.** PMD 7.30.0's scalameta Scala module
       tokenises Scala 3 here without a lexical error, and `scripts/cpd.sh
-      --report` finds **118 duplication groups** at 40+ tokens (down from earlier
-      363 and 151 baselines). Ticked because the tool runs and the gate holds,
-      not because the code is duplication-free: `verify.sh` compares that count
-      against `CPD_BASELINE_GROUPS`, so it fails on an increase and tells you to
-      bank a decrease. `CPD_MIN_TOKENS` is still 40 and every group is still
-      reported. Paying the debt down is `docs/LEDGER.md` §"Promoted helpers".
+      --report` finds **100 duplication groups** at 40+ tokens (down from
+      earlier 363, 151, 118, and 116 baselines). Ticked because the tool runs
+      and the gate holds, not because the code is duplication-free: `verify.sh`
+      compares that count against `CPD_BASELINE_GROUPS`, so it fails on an
+      increase and tells you to bank a decrease. `CPD_MIN_TOKENS` is still 40
+      and every group is still reported. Paying the debt down is
+      `docs/LEDGER.md` §"Promoted helpers".
 - [x] `scripts/crap.sc`, fails on any method with CRAP > 30 — implemented over
-      the scoverage XML, and **run against a fresh report**: 4,068 methods
+      the scoverage XML, and **run against a fresh report**: 4,176 methods
       measured, worst 20.0, limit 30. Note the complexity input is a documented
       proxy (`branch="true"` statement count), not a control-flow analysis; the
       script's header lists the three directions it is known to be wrong in.
@@ -134,8 +134,8 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       `branch-rate`, floors at 90/85 for `domain`+`core`+`codec` and 80/80 for
       `transport`+`client`, and treats a missing report as a failure rather than
       a skip. Called by `verify.sh`, and **asserted against a freshly generated
-      report**: `domain` 99.81 % statement / 99.82 % branch, `core` 99.82 % /
-      99.71 %, `codec` 99.48 % / 97.83 %, `transport` 98.60 % / 96.73 %,
+      report**: `domain` 99.86 % statement / 100.00 % branch, `core` 99.78 % /
+      99.48 %, `codec` 99.52 % / 98.10 %, `transport` 98.99 % / 97.04 %,
       `client` 100.00 % / 100.00 %.
 - [ ] README with compiling examples, `CHANGELOG.md` — `CHANGELOG.md` written
       and corrected against the current sources; README rewritten and every
@@ -171,12 +171,12 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 
 | Definition-of-done clause | State |
 | ------------------------- | ----- |
-| All in-scope endpoints on both rails with documented error contracts | **432 / 432, 100 %** (`docs/API_INVENTORY.md` §0) — every one on both rails with a Scaladoc error contract |
-| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **5,913 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
-| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.81 % / 99.82 %, `core` 99.82 % / 99.71 %, `codec` 99.48 % / 97.83 %, `transport` 98.60 % / 96.73 %, `client` 100.00 % / 100.00 % |
+| All in-scope endpoints on both rails with documented error contracts | **445 / 445, 100 %** (`docs/API_INVENTORY.md` §0) — every one on both rails with a Scaladoc error contract |
+| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **6,018 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
+| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.86 % / 100.00 %, `core` 99.78 % / 99.48 %, `codec` 99.52 % / 98.10 %, `transport` 98.99 % / 97.04 %, `client` 100.00 % / 100.00 % |
 | Mutation ≥ 80 % | Runner proven, **no score produced — the figure is unproven** — see Phase 4 |
-| Zero CRAP > 30 | **Yes:** 4,068 methods measured, worst 20.0. Its complexity input is a documented proxy, so read it as a ranking |
-| CPD clean | **No — 118 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
+| Zero CRAP > 30 | **Yes:** 4,176 methods measured, worst 20.0. Its complexity input is a documented proxy, so read it as a ranking |
+| CPD clean | **No — 100 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
 | Acceptance features + Gherkin mutation clean | Dormant by decision — `docs/CONSTITUTION_MAPPING.md` |
 | Published to Maven Central | **Yes:** `0.1.1` is published on Maven Central, and `Publish.binaryCompatibleWith = Seq("0.1.1")` arms MIMA against it (`0.1.0` was tagged before Central publication was configured) |
 | README quickstart works against live codeberg.org | Samples are checked against the source signatures by hand. `CodebergLiveSmokeSuite` exercises the same calls against codeberg.org under `CODEBERG_IT=1`, but nobody has run the README itself |
@@ -184,7 +184,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 
 The endpoint surface is done. What is left is evidence, not code. Two clauses
 are genuinely unmet — the mutation score does not exist, and the codebase
-carries 118 duplication groups that the gate records rather than forgives — and
+carries 100 duplication groups that the gate records rather than forgives — and
 the README's examples are checked by a person rather than by mdoc. (`0.1.1` is
 published on Maven Central and `Publish.binaryCompatibleWith = Seq("0.1.1")`
 checks binary compatibility against it.)

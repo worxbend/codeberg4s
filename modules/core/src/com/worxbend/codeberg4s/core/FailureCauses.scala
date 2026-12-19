@@ -19,27 +19,48 @@ private[codeberg4s] object FailureCauses:
     * over-budget graph yields None so callers preserve the original failed outcome rather than hide an unseen fatal.
     */
   def inspect(error: Throwable): Option[Graph] =
-    @tailrec def capture(todo: List[Throwable], seen: List[Node]): Option[List[Node]] = todo match
-      case Nil                                           => Some(seen.reverse)
-      case head :: rest if seen.exists(_.error.eq(head)) => capture(rest, seen)
-      case _ if seen.size >= MaxNodes                    => None
-      case head :: rest                                  =>
-        val cause      = Option(head.getCause)
-        val suppressed = head.getSuppressed
-        if suppressed.length > MaxNodes then None
-        else capture(cause.toList ::: suppressed.toList ::: rest, Node(head, cause) :: seen)
-
-    @tailrec def primary(next: Option[Throwable], snapshots: List[Node], seen: List[Throwable]): List[Throwable] =
-      next match
-        case None                                  => seen.reverse
-        case Some(head) if seen.exists(_.eq(head)) => seen.reverse
-        case Some(head) => primary(snapshots.find(_.error.eq(head)).flatMap(_.cause), snapshots, head :: seen)
-
-    try capture(List(error), Nil).map(nodes => Graph(primary(Some(error), nodes, Nil), nodes.map(_.error)))
+    try
+      val rootCause      = Option(error.getCause)
+      val rootSuppressed = error.getSuppressed
+      if rootCause.isEmpty && rootSuppressed.isEmpty then
+        val single = List(error)
+        Some(Graph(single, single))
+      else if rootSuppressed.length > MaxNodes then None
+      else
+        capture(rootCause.toList ::: rootSuppressed.toList, List(Node(error, rootCause)), 1).map: nodes =>
+          Graph(primary(Some(error), nodes, Nil), nodes.map(_.error))
     catch case NonFatal(_) => None
 
   /** Whether `error` must stay a failed effect: a fatal error or interrupt anywhere in its bounded graph (including one
     * boxed in a nonfatal wrapper), or a graph too large or too odd to inspect fully. Interrupts count as fatal here.
     */
   def mustPropagate(error: Throwable): Boolean =
-    !NonFatal(error) || inspect(error).fold(true)(_.all.exists(cause => !NonFatal(cause)))
+    if !NonFatal(error) then true
+    else
+      try
+        val rootCause      = Option(error.getCause)
+        val rootSuppressed = error.getSuppressed
+        if rootCause.isEmpty && rootSuppressed.isEmpty then false
+        else if rootSuppressed.length > MaxNodes then true
+        else
+          capture(rootCause.toList ::: rootSuppressed.toList, List(Node(error, rootCause)), 1)
+            .fold(true)(_.exists(node => !NonFatal(node.error)))
+      catch case NonFatal(_) => true
+
+  @tailrec
+  private def capture(todo: List[Throwable], seen: List[Node], seenCount: Int): Option[List[Node]] = todo match
+    case Nil                                           => Some(seen.reverse)
+    case head :: rest if seen.exists(_.error.eq(head)) => capture(rest, seen, seenCount)
+    case _ if seenCount >= MaxNodes                    => None
+    case head :: rest                                  =>
+      val cause      = Option(head.getCause)
+      val suppressed = head.getSuppressed
+      if suppressed.length > MaxNodes then None
+      else capture(cause.toList ::: suppressed.toList ::: rest, Node(head, cause) :: seen, seenCount + 1)
+
+  @tailrec
+  private def primary(next: Option[Throwable], snapshots: List[Node], seen: List[Throwable]): List[Throwable] =
+    next match
+      case None                                  => seen.reverse
+      case Some(head) if seen.exists(_.eq(head)) => seen.reverse
+      case Some(head) => primary(snapshots.find(_.error.eq(head)).flatMap(_.cause), snapshots, head :: seen)

@@ -10,6 +10,7 @@ import com.worxbend.codeberg4s.PropertyBase
 import com.worxbend.codeberg4s.TransportCause
 import com.worxbend.codeberg4s.TrimmedText
 import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.organizations.{TeamInvite, TeamInviteId, TeamInviteToken}
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId, RunnerRegistrationToken, SecretValue}
 import com.worxbend.codeberg4s.repositories.admin.{RemoteAuth, RemoteCredential}
@@ -79,6 +80,11 @@ final class SecretProps extends PropertyBase:
       case Right(value) => value
       case Left(error)  => fail(s"the generator produced an unusable client secret: ${error.message}")
 
+  private def teamInviteTokenOf(secret: String): TeamInviteToken =
+    TeamInviteToken.from(secret) match
+      case Right(token) => token
+      case Left(error)  => fail(s"the generator produced an unusable team invite token: ${error.message}")
+
   private def isPaddingControl(char: Char): Boolean =
     char match
       case '\t' | '\n' | '\u000b' | '\f' | '\r' => true
@@ -143,6 +149,7 @@ final class SecretProps extends PropertyBase:
     val remoteCredential = remoteCredentialOf(secret)
     val hookSecret       = hookSecretOf(secret)
     val clientSecret     = clientSecretOf(secret)
+    val teamInviteToken  = teamInviteTokenOf(secret)
     val runner           = RegisteredRunner(Some(RunnerId("1")), Some("uuid-1"), runnerToken)
     val oauthAppId       = OAuth2ApplicationId.from(1L) match
       case Right(value) => value
@@ -155,6 +162,21 @@ final class SecretProps extends PropertyBase:
       redirectUris         = Vector.empty,
       isConfidentialClient = true,
       createdAt            = None,
+    )
+    val teamInviteId     = TeamInviteId.from(1L) match
+      case Right(value) => value
+      case Left(error)  => fail(s"unexpected TeamInviteId error: ${error.message}")
+    val teamInvite       = TeamInvite(
+      id        = teamInviteId,
+      orgId     = Some(2L),
+      teamId    = None,
+      inviter   = None,
+      invited   = None,
+      email     = Some("invitee@example.org"),
+      token     = Some(teamInviteToken),
+      isExpired = false,
+      createdAt = None,
+      expiresAt = None,
     )
     Vector(
       "ApiToken.toString"                -> token.toString,
@@ -197,6 +219,11 @@ final class SecretProps extends PropertyBase:
       "ClientSecret.redacted"            -> clientSecret.redacted,
       "Option[ClientSecret]"             -> Option(clientSecret).toString,
       "OAuth2Application"                -> oauthApp.toString,
+      "TeamInviteToken.toString"         -> teamInviteToken.toString,
+      "TeamInviteToken interpolated"     -> s"$teamInviteToken",
+      "TeamInviteToken.redacted"         -> teamInviteToken.redacted,
+      "Option[TeamInviteToken]"          -> Option(teamInviteToken).toString,
+      "TeamInvite"                       -> teamInvite.toString,
     ) ++ errorsAround(token).map((name, error) => s"CodebergError.$name.describe" -> error.describe)
 
   property("no rendering path this library has can emit the secret it was given".tag(Property)):
@@ -222,7 +249,9 @@ final class SecretProps extends PropertyBase:
       (hookSecretOf(secret).toString ?= HookSecret.Redacted) &&
       (s"${hookSecretOf(secret)}" ?= HookSecret.Redacted) &&
       (clientSecretOf(secret).toString ?= ClientSecret.Redacted) &&
-      (s"${clientSecretOf(secret)}" ?= ClientSecret.Redacted)
+      (s"${clientSecretOf(secret)}" ?= ClientSecret.Redacted) &&
+      (teamInviteTokenOf(secret).toString ?= TeamInviteToken.Redacted) &&
+      (s"${teamInviteTokenOf(secret)}" ?= TeamInviteToken.Redacted)
     }
 
   property("reveal is the only way to see the material".tag(Property)):
@@ -233,7 +262,8 @@ final class SecretProps extends PropertyBase:
       (runnerTokenOf(secret).reveal ?= secret) &&
       (remoteCredentialOf(secret).reveal ?= secret) &&
       (hookSecretOf(secret).reveal ?= secret) &&
-      (clientSecretOf(secret).reveal ?= secret)
+      (clientSecretOf(secret).reveal ?= secret) &&
+      (teamInviteTokenOf(secret).reveal ?= secret)
     }
 
   property("a token is accepted exactly when trimming leaves something free of control characters".tag(Property)):
@@ -309,6 +339,17 @@ final class SecretProps extends PropertyBase:
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
     }
 
+  property(
+    "team invite token is accepted exactly when trimming leaves something free of control characters".tag(Property)
+  ):
+    forAll(PropertyBase.hostileText) { raw =>
+      val trimmed  = raw.trim
+      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
+      val parsed   = TeamInviteToken.from(raw)
+      (parsed.isRight ?= accepted).label(s"from '$raw'") &&
+      parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
+    }
+
   property("a rejected secret is never echoed in the message that rejected it".tag(Property)):
     forAll(secrets, PropertyBase.hardControl) { (secret, control) =>
       val hostile  = s"$control$secret"
@@ -317,8 +358,9 @@ final class SecretProps extends PropertyBase:
         Password.from(hostile).swap.toOption.map("password" -> _),
         RunnerRegistrationToken.from(hostile).swap.toOption.map("runnerRegistrationToken" -> _),
         ClientSecret.from(hostile).swap.toOption.map("clientSecret" -> _),
+        TeamInviteToken.from(hostile).swap.toOption.map("teamInviteToken" -> _),
       ).flatten
-      (messages.size ?= 4).label("a leading hard control must be rejected by all four trimmed/control-checked types") &&
+      (messages.size ?= 5).label("a leading hard control must be rejected by all five trimmed/control-checked types") &&
       Prop
         .propBoolean(messages.forall((_, error) => !error.message.contains(secret)))
         .label(s"messages were: ${messages.map((_, error) => error.message).mkString("; ")}")
@@ -335,6 +377,7 @@ final class SecretProps extends PropertyBase:
         remoteCredentialOf(first),
         hookSecretOf(first),
         clientSecretOf(first),
+        teamInviteTokenOf(first),
       )
       val seconds           = Vector[Any](
         tokenOf(second),
@@ -344,6 +387,7 @@ final class SecretProps extends PropertyBase:
         remoteCredentialOf(second),
         hookSecretOf(second),
         clientSecretOf(second),
+        teamInviteTokenOf(second),
       )
       val sameTypeMatches   = firsts.zip(seconds).forall((a, b) => a.equals(b) == first.equals(second))
       val crossTypeDistinct =

@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, remove}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
 
@@ -21,8 +20,9 @@ import scala.concurrent.Future
   * ==Pinning is a property of the repository, not of the issue==
   *
   * The shortlist is a curated ordering a maintainer keeps, which is why [[movePin]] exists at all: an issue's position
-  * is a number in that list rather than anything the issue itself records. Reading the list back is [[IssueApi.list]]
-  * with [[IssueQuery]], since Forgejo has no listing endpoint of its own for it.
+  * is a number in that list rather than anything the issue itself records. Reading the list back is
+  * [[com.worxbend.codeberg4s.repositories.admin.RepositoryInsightApi.pinnedIssues]] (`GET
+  * /repos/{owner}/{repo}/issues/pinned`), reached as `client.repos.admin.insights.pinnedIssues`.
   *
   * ==Failures==
   *
@@ -59,7 +59,8 @@ final class IssuePinApi private[codeberg4s] (pipeline: ApiPipeline[Future])(usin
     * that are retried, and they say why.
     *
     * '''Answers `204`''', so there is nothing to return. Where the pinned issues can be '''read''' is
-    * `GET /repos/{owner}/{repo}/issues/pinned`, which the repository group owns.
+    * [[com.worxbend.codeberg4s.repositories.admin.RepositoryInsightApi.pinnedIssues]] (`GET
+    * /repos/{owner}/{repo}/issues/pinned`), reached as `client.repos.admin.insights.pinnedIssues`.
     *
     * '''Failures.''' The group contract above. A `403` is what exceeding the instance's limit on pinned issues looks
     * like, as well as an under-privileged token.
@@ -135,10 +136,10 @@ object IssuePinApi:
       exec.attempt(rail.movePin(owner, name, number, position))
 
   private def pinRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    bodiless(PinOperation, HttpMethod.Post, pinPath(owner, name, number))
+    CodebergRequest.bodiless(PinOperation, HttpMethod.Post, pinPath(owner, name, number))
 
   private def unpinRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    remove(UnpinOperation, pinPath(owner, name, number))
+    CodebergRequest.remove(UnpinOperation, pinPath(owner, name, number))
 
   private def movePinRequest(
       owner: Owner,
@@ -146,7 +147,7 @@ object IssuePinApi:
       number: IssueNumber,
       position: PinPosition,
   ): CodebergRequest =
-    bodiless(MovePinOperation, HttpMethod.Patch, pinPath(owner, name, number) :+ position.value.toString)
+    CodebergRequest.bodiless(MovePinOperation, HttpMethod.Patch, pinPath(owner, name, number) :+ position.value.toString)
 
   private def pinPath(owner: Owner, name: RepoName, number: IssueNumber): List[String] =
     IssueRequests.issuePath(owner, name, number) :+ "pin"

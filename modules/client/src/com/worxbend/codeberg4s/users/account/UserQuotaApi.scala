@@ -17,9 +17,9 @@ import scala.concurrent.Future
 
 /** What the authenticated account is allowed to store, and what is taking up the room — `/user/quota`.
   *
-  * Reached as `client.users.account.quota`. Both error rails are here (ADR-0005): the methods on this class fail the
-  * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserQuotaApi.attempt]]
-  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * Reached as `client.users.quota`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserQuotaApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
   * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
@@ -157,9 +157,8 @@ object UserQuotaApi:
 
   /** The typed rail of [[UserQuotaApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a value.
     *
-    * Obtained as `client.users.account.quota.attempt`. Each method is the convenience-rail method with its failure
-    * channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing
-    * from both.
+    * Obtained as `client.users.quota.attempt`. Each method is the convenience-rail method with its failure channel
+    * materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing from both.
     */
   final class Attempt private[codeberg4s] (rail: UserQuotaApi)(using exec: Exec[Future]):
 

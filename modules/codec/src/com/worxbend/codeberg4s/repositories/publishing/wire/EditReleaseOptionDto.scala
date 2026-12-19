@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.publishing.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.publishing.EditRelease
 import com.worxbend.codeberg4s.repositories.publishing.wire.CreateReleaseOptionDto.{
   BodyKey,
@@ -11,7 +11,6 @@ import com.worxbend.codeberg4s.repositories.publishing.wire.CreateReleaseOptionD
   TagNameKey,
   TargetCommitishKey
 }
-import com.worxbend.codeberg4s.syntax.discard
 
 import scala.collection.immutable.VectorBuilder
 
@@ -33,12 +32,12 @@ private[codeberg4s] object EditReleaseOptionDto:
 
   /** Renders `command` as the JSON body to `PATCH`. */
   def render(command: EditRelease): String =
-    val builder            = VectorBuilder[(String, JsonValue)]()
-    command.tagName.foreach(tag            => builder.addOne(TagNameKey -> JsonValue.Str(tag.value)).discard)
-    command.target.foreach(commitish       => builder.addOne(TargetCommitishKey -> JsonValue.Str(commitish)).discard)
-    command.name.foreach(title             => builder.addOne(NameKey -> JsonValue.Str(title)).discard)
-    command.body.foreach(notes             => builder.addOne(BodyKey -> JsonValue.Str(notes)).discard)
-    command.isDraft.foreach(flag           => builder.addOne(DraftKey -> JsonValue.Bool(flag)).discard)
-    command.isPrerelease.foreach(flag      => builder.addOne(PrereleaseKey -> JsonValue.Bool(flag)).discard)
-    command.hidesArchiveLinks.foreach(flag => builder.addOne(HideArchiveLinksKey -> JsonValue.Bool(flag)).discard)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, TagNameKey, command.tagName)(_.value)
+    WireValues.appendStr(builder, TargetCommitishKey, command.target)
+    WireValues.appendStr(builder, NameKey, command.name)
+    WireValues.appendStr(builder, BodyKey, command.body)
+    WireValues.appendBool(builder, DraftKey, command.isDraft)
+    WireValues.appendBool(builder, PrereleaseKey, command.isPrerelease)
+    WireValues.appendBool(builder, HideArchiveLinksKey, command.hidesArchiveLinks)
     Json.render(JsonValue.Obj(builder.result()))

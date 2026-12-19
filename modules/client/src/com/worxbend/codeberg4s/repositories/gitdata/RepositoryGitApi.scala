@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.gitdata
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.gitdata.wire.{DiffPatchOptionsDto, GitDataQueries, NoteOptionsDto}
@@ -546,10 +545,10 @@ object RepositoryGitApi:
       exec.attempt(rail.applyDiffPatch(owner, name, command))
 
   private def blobRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
-    read(GetBlobOperation, gitPath(owner, name, "blobs") :+ sha.value, Nil)
+    CodebergRequest.read(GetBlobOperation, gitPath(owner, name, "blobs") :+ sha.value, Nil)
 
   private def blobsRequest(owner: Owner, name: RepoName, shas: Vector[CommitSha]): CodebergRequest =
-    read(GetBlobsOperation, gitPath(owner, name, "blobs"), GitDataQueries.blobs(shas))
+    CodebergRequest.read(GetBlobsOperation, gitPath(owner, name, "blobs"), GitDataQueries.blobs(shas))
 
   private def treeRequest(
       owner: Owner,
@@ -558,7 +557,11 @@ object RepositoryGitApi:
       recursive: Boolean,
       params: PageParams,
   ): CodebergRequest =
-    read(ListTreeOperation, gitPath(owner, name, "trees") :+ sha.value, GitDataQueries.treeWindow(params, recursive))
+    CodebergRequest.read(
+      ListTreeOperation,
+      gitPath(owner, name, "trees") :+ sha.value,
+      GitDataQueries.treeWindow(params, recursive)
+    )
 
   private def commitRequest(
       owner: Owner,
@@ -566,7 +569,11 @@ object RepositoryGitApi:
       sha: CommitSha,
       include: CommitInclude,
   ): CodebergRequest =
-    read(GetCommitOperation, gitPath(owner, name, "commits") :+ sha.value, GitDataQueries.commitInclude(include))
+    CodebergRequest.read(
+      GetCommitOperation,
+      gitPath(owner, name, "commits") :+ sha.value,
+      GitDataQueries.commitInclude(include)
+    )
 
   private def commitDiffRequest(
       owner: Owner,
@@ -574,25 +581,29 @@ object RepositoryGitApi:
       sha: CommitSha,
       diffType: DiffType,
   ): CodebergRequest =
-    read(GetCommitDiffOperation, gitPath(owner, name, "commits") :+ s"${sha.value}.${diffType.suffix}", Nil)
+    CodebergRequest.read(
+      GetCommitDiffOperation,
+      gitPath(owner, name, "commits") :+ s"${sha.value}.${diffType.suffix}",
+      Nil
+    )
 
   private def noteRequest(owner: Owner, name: RepoName, sha: CommitSha, include: CommitInclude): CodebergRequest =
-    read(GetNoteOperation, notePath(owner, name, sha), GitDataQueries.noteInclude(include))
+    CodebergRequest.read(GetNoteOperation, notePath(owner, name, sha), GitDataQueries.noteInclude(include))
 
   private def setNoteRequest(owner: Owner, name: RepoName, sha: CommitSha, message: String): CodebergRequest =
-    write(SetNoteOperation, HttpMethod.Post, notePath(owner, name, sha), NoteOptionsDto.render(message))
+    CodebergRequest.write(SetNoteOperation, HttpMethod.Post, notePath(owner, name, sha), NoteOptionsDto.render(message))
 
   private def removeNoteRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
-    remove(RemoveNoteOperation, notePath(owner, name, sha))
+    CodebergRequest.remove(RemoveNoteOperation, notePath(owner, name, sha))
 
   private def refsRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListRefsOperation, gitPath(owner, name, "refs"), Nil)
+    CodebergRequest.read(ListRefsOperation, gitPath(owner, name, "refs"), Nil)
 
   private def matchingRefsRequest(owner: Owner, name: RepoName, ref: RefName): CodebergRequest =
-    read(ListMatchingRefsOperation, gitPath(owner, name, "refs") ++ ref.segments, Nil)
+    CodebergRequest.read(ListMatchingRefsOperation, gitPath(owner, name, "refs") ++ ref.segments, Nil)
 
   private def annotatedTagRequest(owner: Owner, name: RepoName, sha: CommitSha): CodebergRequest =
-    read(GetAnnotatedTagOperation, gitPath(owner, name, "tags") :+ sha.value, Nil)
+    CodebergRequest.read(GetAnnotatedTagOperation, gitPath(owner, name, "tags") :+ sha.value, Nil)
 
   private def compareRequest(
       owner: Owner,
@@ -600,14 +611,14 @@ object RepositoryGitApi:
       range: CompareRange,
       include: CommitInclude,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       CompareOperation,
       RepositoryRequests.repositoryPath(owner, name) :+ "compare" :++ range.segments,
       GitDataQueries.compareInclude(include),
     )
 
   private def diffPatchRequest(owner: Owner, name: RepoName, command: ApplyDiffPatch): CodebergRequest =
-    write(
+    CodebergRequest.write(
       ApplyDiffPatchOperation,
       HttpMethod.Post,
       RepositoryRequests.repositoryPath(owner, name) :+ "diffpatch",

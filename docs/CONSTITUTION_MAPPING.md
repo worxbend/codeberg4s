@@ -27,10 +27,10 @@ aspirational, and it distinguishes four things:
 | Linter / semantic rules             | Scalafix, `mill modules.__.fix`, rules in `.scalafix.conf`                       | Wired  |
 | Coverage                            | scoverage via `mill-contrib-scoverage`; thresholds in `scripts/coverage-gate.sc`, called by `verify.sh` | Wired (report + gate script) |
 | Mutation tool (`mutate4*`)          | **Stryker4s 1.1.1** command runner over `domain` + `core` + `codec`, wrapped by `scripts/mutate.sh` | **Runner proven, result not** |
-| DRY tool (`dry4*`)                  | **PMD 7.26.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`118` in `verify.sh`); raw `--gate` mode red above 0 |
+| DRY tool (`dry4*`)                  | **PMD 7.30.0 CPD**, scalameta-based Scala module, wrapped by `scripts/cpd.sh`    | Wired against recorded baseline (`100` in `verify.sh`); raw `--gate` mode red above 0 |
 | CRAP tool (`crap4*`)                | `scripts/crap.sc` — CRAP = `comp² × (1 − cov)³ + comp`, from the scoverage XML  | Wired; **complexity is a documented proxy, not a CFG analysis** |
 | Integration / environmentally unsuitable boundary | `modules/it`, Testcontainers-Forgejo plus an opt-in live smoke suite, excluded from the default run | Wired  |
-| Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 19 suites across `domain`, `core` and `codec` |
+| Property tests separated            | `Property` munit tag; excluded from every other mode, run by `verify.sh --properties` | Wired; 20 suites across `domain`, `core`, `codec` and `client` |
 | Acceptance Pipeline (APS, Gherkin)  | `gherkin-parser` / `gherkin-mutator` from unclebob/Acceptance-Pipeline-Specification | **Not scaffolded** |
 | Speclj / Clojure defaults           | n/a — Clojure-only rules                                                        | n/a    |
 | "Avoid Maven for Java tests"        | Analogue: acceptance work would get a dedicated runner module, not `mill modules.__.test` | n/a while APS is dormant |
@@ -44,7 +44,7 @@ deleted or renamed checker cannot turn its gate off.
 
 ### PMD CPD — wired against a recorded baseline
 
-This one is settled. PMD 7.26.0 ships `pmd-scala_2.13`, a scalameta-based
+This one is settled. PMD 7.30.0 ships `pmd-scala_2.13`, a scalameta-based
 tokenizer, and `pmd cpd -l` lists `scala`. Run against `modules/*/src` on this
 repository it tokenises Scala 3 indentation syntax, `given`/`using`, `enum`,
 `extension` and end markers without a single lexical error, and the duplications
@@ -53,11 +53,13 @@ it reports are genuine. It is a real gate, not a stub.
 Because tracked duplication remains above zero, `scripts/cpd.sh` in raw gate
 mode exits 1 today. `./verify.sh --with-slow` runs `scripts/cpd.sh --report` and
 compares against `CPD_BASELINE_GROUPS` in `verify.sh`, which was lowered to
-**118 groups at the 40-token threshold** on 2026-12-12 (down from 151 on
-2026-09-30 after switching to `groupedImports = Merge`, promoting `ArrayElements`,
-`PagingQuery`, and `PathSegment` in `docs/LEDGER.md`, collapsing duplicated
-domain models, and extracting shared codec request/projection helpers, down
-from an earlier 378-group measurement under exploded imports). The gate fails
+**100 groups at the 40-token threshold** on 2026-12-19 (down from 116 earlier on
+2026-12-19, 118 on 2026-12-12, and 151 on 2026-09-30 after switching to
+`groupedImports = Merge`, promoting `ArrayElements`, `PagingQuery`, and
+`PathSegment` in `docs/LEDGER.md`, collapsing duplicated domain models,
+extracting shared codec request/projection helpers, and standardizing qualified
+`CodebergRequest.*` builders across `modules/client/src`, down from an earlier
+378-group measurement under exploded imports). The gate fails
 only when the count rises above that recorded baseline. The recorded number is
 debt written down, not debt forgiven, and nobody should lower `CPD_MIN_TOKENS`
 instead — that is a threshold change and needs an ADR per `PLAN.md` §8.
@@ -67,10 +69,10 @@ instead — that is a threshold change and needs an ADR per `PLAN.md` §8.
 Two non-sbt paths exist and neither needs a shim:
 
 - The **Mill plugin** `io.stryker-mutator::mill-stryker4s::1.1.1` is published
-  as `mill-stryker4s_mill1_3`, compiled against `mill-libs-scalalib 1.1.7` —
-  exactly the Mill in `.mill-version` — and derives its scalameta dialect from
-  `scalaVersion`. It needs two lines in `build.mill`, which have not been added,
-  and it has not been run.
+  as `mill-stryker4s_mill1_3`, compiled against `mill-libs-scalalib 1.1.7` (the
+  Mill 1.x binary series; `.mill-version` currently pins `1.4.1`) — and derives
+  its scalameta dialect from `scalaVersion`. It needs two lines in `build.mill`,
+  which have not been added, and it has not been run.
 - The **command runner** `io.stryker-mutator::stryker4s-command-runner:1.1.1`
   has been exercised end to end on these sources: 444 mutants generated from
   `modules/domain/src`, 216 from `modules/core/src`; scalameta 4.17.3 parsed all
@@ -133,20 +135,20 @@ wrap); and manifests are tool-managed — never hand-edited.
 - **Property tests kept out of routine verification.** `verify.sh` passes
   `--exclude-tags=Property`, so the suites run on request rather than in the
   default gate and mutation and coverage numbers stay comparable
-  build-to-build. There are 19 ScalaCheck property suites across `domain` (9),
-  `core` (6) and `codec` (4), built on per-module `PropertyBaseProps` traits
-  that pin the ScalaCheck seed so a counterexample is reproducible rather than
-  a flake. Nothing enforces the tag mechanically: a property written without
-  `.tag(Property)` silently rejoins the default gate, which is a review item,
-  not a build one. Codec round-trip/totality laws, renderer laws, pagination
-  value types and retry bounds are covered; `PageWalk` still relies on
-  example-based tests — see `docs/ROADMAP.md` §"Phase 2".
+  build-to-build. There are 20 ScalaCheck property suites across `domain` (9),
+  `core` (6), `codec` (4) and `client` (1), built on per-module
+  `PropertyBaseProps` traits that pin the ScalaCheck seed so a counterexample is
+  reproducible rather than a flake. Nothing enforces the tag mechanically: a
+  property written without `.tag(Property)` silently rejoins the default gate,
+  which is a review item, not a build one. Codec round-trip/totality laws,
+  renderer laws, pagination value types, `PageWalk` laws (`PageWalkProps`), and
+  retry bounds are all covered — see `docs/ROADMAP.md` §"Phase 2".
 - **Project-local caches.** `out/` and `.cache/` live inside the worktree and are
   gitignored; nothing the build does writes outside the project.
 - **Inspect `--help` or the docs before relying on an unfamiliar command.**
 - **Run `./verify.sh` before every handoff.** The ordered gate is §6.6 of
   `PLAN.md`; the script is the executable copy of it. Acceptance is dormant,
-  while CPD (against baseline `118`) and CRAP (limit `30`) run under
+  while CPD (against baseline `100`) and CRAP (limit `30`) run under
   `./verify.sh --with-slow`; a green `./verify.sh` certifies formatting, lint, a
   zero-warning compile, the unit suite, the architecture boundaries, and the
   coverage gate.
@@ -160,6 +162,6 @@ wrap); and manifests are tool-managed — never hand-edited.
 | `upickle` over `circe`/`jsoniter` | jsoniter-scala                                                              | ADR-0003    |
 | `softwaremill/retry` first       | Disqualified at resolution; retry implemented in `core`              | ADR-0004    |
 | `Future` API vs style guide's Ox | `Future`, per the owner's decision                                   | ADR-0005    |
-| Mill 0.12.x                      | Mill 1.1.7                                                           | ADR-0006    |
+| Mill 0.12.x                      | Mill 1.4.1 (originally bootstrapped at 1.1.7)                        | ADR-0006    |
 | Gherkin acceptance pipeline      | Dormant, not scaffolded                                              | this file   |
 | Stryker4s / CPD / CRAP gate the build | CPD and CRAP run under `./verify.sh --with-slow`; Stryker4s runner proven, score pending | this file |

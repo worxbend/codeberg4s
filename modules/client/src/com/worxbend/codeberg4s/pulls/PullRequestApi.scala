@@ -2,7 +2,6 @@ package com.worxbend.codeberg4s.pulls
 
 import com.worxbend.codeberg4s.client.{PlainText, StatusProbe}
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.pulls.PullRequestRequests.{pullPath, pullsPath}
@@ -48,7 +47,8 @@ import scala.concurrent.Future
   *
   * ==Retries==
   *
-  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Every write here uses
+  * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Every write here except
+  * [[cancelScheduledMerge]] (which uses [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]]) uses
   * [[com.worxbend.codeberg4s.core.RetryEligibility.Never]], and for [[merge]] that is the most consequential decision
   * in this class — see its own note.
   *
@@ -242,8 +242,8 @@ final class PullRequestApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
 
   /** Lists the files a pull request changes — `GET /repos/{owner}/{repo}/pulls/{index}/files`.
     *
-    * Counts and URLs, never diff text: the patch is a separate, non-JSON document (`GET
-    * /repos/{owner}/{repo}/pulls/{index}.diff`) that this library does not fetch. See [[ChangedFile]].
+    * Counts and URLs, never diff text: fetch the diff or patch itself with [[download]] (`GET
+    * /repos/{owner}/{repo}/pulls/{index}.{diffType}`). See [[ChangedFile]].
     *
     * The endpoint also accepts `skip-to` and `whitespace` parameters, which this library does not send. `skip-to`
     * resumes a listing from a named path rather than from a page number, and `whitespace` changes how the instance
@@ -582,13 +582,22 @@ object PullRequestApi:
       query: PullRequestQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(ListOperation, pullsPath(owner, name), PullRequestQueries.pulls(query) ++ PagingQuery.window(params))
+    CodebergRequest.read(
+      ListOperation,
+      pullsPath(owner, name),
+      PullRequestQueries.pulls(query) ++ PagingQuery.window(params)
+    )
 
   private def getRequest(owner: Owner, name: RepoName, number: PullRequestNumber): CodebergRequest =
-    read(GetOperation, pullPath(owner, name, number), Nil)
+    CodebergRequest.read(GetOperation, pullPath(owner, name, number), Nil)
 
   private def createRequest(owner: Owner, name: RepoName, command: CreatePullRequest): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, pullsPath(owner, name), CreatePullRequestOptionDto.render(command))
+    CodebergRequest.write(
+      CreateOperation,
+      HttpMethod.Post,
+      pullsPath(owner, name),
+      CreatePullRequestOptionDto.render(command)
+    )
 
   private def editRequest(
       owner: Owner,
@@ -596,7 +605,7 @@ object PullRequestApi:
       number: PullRequestNumber,
       command: EditPullRequest,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       pullPath(owner, name, number),
@@ -609,7 +618,7 @@ object PullRequestApi:
       number: PullRequestNumber,
       command: MergePullRequest,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       MergeOperation,
       HttpMethod.Post,
       mergePath(owner, name, number),
@@ -622,7 +631,7 @@ object PullRequestApi:
       number: PullRequestNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListCommitsOperation, pullPath(owner, name, number) :+ "commits", PagingQuery.window(params))
+    CodebergRequest.read(ListCommitsOperation, pullPath(owner, name, number) :+ "commits", PagingQuery.window(params))
 
   private def filesRequest(
       owner: Owner,
@@ -630,10 +639,10 @@ object PullRequestApi:
       number: PullRequestNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListFilesOperation, pullPath(owner, name, number) :+ "files", PagingQuery.window(params))
+    CodebergRequest.read(ListFilesOperation, pullPath(owner, name, number) :+ "files", PagingQuery.window(params))
 
   private def pinnedRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListPinnedOperation, pullsPath(owner, name) :+ "pinned", Nil)
+    CodebergRequest.read(ListPinnedOperation, pullsPath(owner, name) :+ "pinned", Nil)
 
   private def baseHeadRequest(
       owner: Owner,
@@ -641,7 +650,7 @@ object PullRequestApi:
       base: BranchName,
       head: PullRequestHead,
   ): CodebergRequest =
-    read(GetByBaseHeadOperation, pullsPath(owner, name) ++ List(base.value, head.value), Nil)
+    CodebergRequest.read(GetByBaseHeadOperation, pullsPath(owner, name) ++ List(base.value, head.value), Nil)
 
   private def downloadRequest(
       owner: Owner,
@@ -649,17 +658,17 @@ object PullRequestApi:
       number: PullRequestNumber,
       request: DiffRequest,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       DownloadOperation,
       pullsPath(owner, name) :+ s"${number.value}.${request.format.wireValue}",
       PullRequestQueries.diff(request),
     )
 
   private def mergeStatusRequest(owner: Owner, name: RepoName, number: PullRequestNumber): CodebergRequest =
-    read(MergeStatusOperation, mergePath(owner, name, number), Nil)
+    CodebergRequest.read(MergeStatusOperation, mergePath(owner, name, number), Nil)
 
   private def cancelMergeRequest(owner: Owner, name: RepoName, number: PullRequestNumber): CodebergRequest =
-    remove(CancelScheduledMergeOperation, mergePath(owner, name, number))
+    CodebergRequest.remove(CancelScheduledMergeOperation, mergePath(owner, name, number))
 
   private def mergePath(owner: Owner, name: RepoName, number: PullRequestNumber): List[String] =
     pullPath(owner, name, number) :+ MergeSegment
@@ -670,7 +679,7 @@ object PullRequestApi:
       number: PullRequestNumber,
       style: UpdateStyle,
   ): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       UpdateBranchOperation,
       HttpMethod.Post,
       pullPath(owner, name, number) :+ "update",

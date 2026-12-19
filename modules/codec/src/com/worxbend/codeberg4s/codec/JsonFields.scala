@@ -143,7 +143,8 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
     if at < 0 then None
     else
       entries(at)._2 match
-        case JsonValue.Bool(value) => Some(value)
+        case JsonValue.Bool(true)  => JsonValue.SomeTrue
+        case JsonValue.Bool(false) => JsonValue.SomeFalse
         case _                     => None
 
   /** The nested object at `name`, as another view. */

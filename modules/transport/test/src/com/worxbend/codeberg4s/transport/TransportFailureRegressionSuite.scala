@@ -8,7 +8,8 @@ import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod, TransportCa
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.testing.{BackendStub, RecordingBackend}
 import sttp.client4.wrappers.DelegateBackend
-import sttp.client4.{Backend, GenericRequest, Response}
+import sttp.client4.{Backend, GenericRequest, Response, SttpClientException, basicRequest}
+import sttp.model.Uri
 
 import munit.FunSuite
 
@@ -18,7 +19,8 @@ import scala.util.control.ControlThrowable
 import scala.util.{Failure, Try}
 
 import java.io.IOException
-import java.net.UnknownHostException
+import java.net.{ConnectException, UnknownHostException}
+import java.nio.channels.UnresolvedAddressException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,9 +37,17 @@ final class TransportFailureRegressionSuite extends FunSuite:
     override def nowMillis: Future[Long]                       = Future.successful(0L)
     override def sleep(duration: FiniteDuration): Future[Unit] = Future.never
 
+  private val sttpProbeRequest: GenericRequest[?, ?] =
+    basicRequest.get(Uri.unsafeParse("https://codeberg.org/api/v1/probe"))
+
   private val specialized: List[(String, () => Throwable, TransportCause)] = List(
     ("TLS", ()       => SSLException("nested TLS"), TransportCause.Tls("nested TLS")),
     ("DNS", ()       => UnknownHostException("nested DNS"), TransportCause.Dns("nested DNS")),
+    (
+      "DNS unresolved",
+      ()             => UnresolvedAddressException(),
+      TransportCause.Dns("java.nio.channels.UnresolvedAddressException")
+    ),
     (
       "size",
       ()             => StreamMaxLengthExceededException(64L),
@@ -57,6 +67,24 @@ final class TransportFailureRegressionSuite extends FunSuite:
         assertEquals(result, Left(TransportFailure(expected)))
 
   for synchronous <- List(false, true) do
+    test(s"${mode(synchronous)} ConnectException wrapping UnresolvedAddressException classifies as Dns"):
+      val error      = ConnectException("connect failed")
+      error.initCause(UnresolvedAddressException()).discard
+      val port       = SttpHttpPort(rawFailure(error, synchronous), config, idle)
+      val invocation = Try(port.send(request, "redacted", 64L))
+      assert(invocation.isSuccess, s"send threw synchronously: $invocation")
+      val result     = Await.result(invocation.get, 3.seconds)
+      assertEquals(result, Left(TransportFailure(TransportCause.Dns("java.nio.channels.UnresolvedAddressException"))))
+
+    test(s"${mode(synchronous)} SttpClientException.TimeoutException wrapping IOException classifies as Timeout"):
+      val error      = SttpClientException.TimeoutException(sttpProbeRequest, IOException("sttp read timed out"))
+      val port       = SttpHttpPort(rawFailure(error, synchronous), config, idle)
+      val invocation = Try(port.send(request, "redacted", 64L))
+      assert(invocation.isSuccess, s"send threw synchronously: $invocation")
+      val result     = Await.result(invocation.get, 3.seconds)
+      assertEquals(result, Left(TransportFailure(TransportCause.Timeout("sttp read timed out"))))
+      assert(!result.toString.contains("codeberg.org"), result.toString)
+
     test(s"${mode(synchronous)} ordinary backend throw uses the same transport rail"):
       val port       = SttpHttpPort(rawFailure(IllegalStateException("backend defect"), synchronous), config, idle)
       val invocation = Try(port.send(request, "redacted", 64L))

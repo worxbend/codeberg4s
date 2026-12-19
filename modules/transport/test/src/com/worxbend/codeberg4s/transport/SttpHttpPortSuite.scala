@@ -55,7 +55,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.http.HttpTimeoutException
-import java.nio.channels.ClosedChannelException
+import java.nio.channels.{ClosedChannelException, UnresolvedAddressException}
 import java.util.concurrent.CancellationException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeoutException
@@ -171,6 +171,7 @@ final class SttpHttpPortSuite extends FunSuite:
 
     send(port, awkwardRequest).map: _ =>
       assertEquals(headerOf(backend, "authorization"), Some("Basic ZGVwZW5kYWJvdDpodW50ZXIy"))
+      assertEquals(port.toString, "SttpHttpPort")
 
   test("an anonymous client sends no Authorization header at all"):
     val backend = recording(respondingOk)
@@ -327,6 +328,29 @@ final class SttpHttpPortSuite extends FunSuite:
   test("an unresolvable host is a DNS failure"):
     causeOf(new UnknownHostException("forge.invalid")).map: cause =>
       assertEquals(cause, TransportCause.Dns("forge.invalid"))
+
+  test("a JDK UnresolvedAddressException is a DNS failure"):
+    causeOf(new UnresolvedAddressException()).map: cause =>
+      assertEquals(cause, TransportCause.Dns("java.nio.channels.UnresolvedAddressException"))
+
+  test("a ConnectException wrapping UnresolvedAddressException is a DNS failure"):
+    val wrapped = new ConnectException("cannot connect")
+    wrapped.initCause(new UnresolvedAddressException()).discard
+    causeOf(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Dns("java.nio.channels.UnresolvedAddressException"))
+
+  test("an SttpClientException.TimeoutException wrapping IOException is a timeout without leaking the URI"):
+    val wrapped = SttpClientException.TimeoutException(sttpRequest, new IOException("connect timed out"))
+    // Use a raw failing backend: BackendStub.thenThrow rewrites SttpClientException via its cause into ReadException.
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Timeout("connect timed out"))
+      assert(!cause.toString.contains("forge.example"), cause.toString)
+
+  test("an SttpClientException.TimeoutException with null cause uses a constant fallback without leaking the URI"):
+    val wrapped = SttpClientException.TimeoutException(sttpRequest, Option.empty[Exception].orNull)
+    causeOfRaw(wrapped).map: cause =>
+      assertEquals(cause, TransportCause.Timeout("request timed out"))
+      assert(!cause.toString.contains("forge.example"), cause.toString)
 
   test("a refused connection is a connection failure"):
     causeOf(new ConnectException("connection refused")).map: cause =>
@@ -624,6 +648,14 @@ final class SttpHttpPortSuite extends FunSuite:
                          "PortOwned Proxy-Authorization with LF"  -> ("Proxy-Authorization" -> "Basic x\ny"),
                          "PortOwned User-Agent with control char" -> ("User-Agent"          -> "ua\u001f"),
                          "PortOwned Authorization with colon"     -> ("Authorization:"      -> "token x"),
+                         "slash in header name"                   -> ("X/Bad"               -> "value"),
+                         "equals in header name"                  -> ("X=Bad"               -> "value"),
+                         "paren in header name"                   -> ("X(Bad)"              -> "value"),
+                         "at-sign in header name"                 -> ("X@Bad"               -> "value"),
+                         "non-ASCII in header name"               -> ("X-CafÉ"              -> "value"),
+                         "char > 0xFF in header value"            -> ("X-Custom"            -> "a\u0100b"),
+                         "Cookie header with > 0xFF value"        -> ("Cookie"              -> "session=secret-\u0100"),
+                         "Sudo header with > 0xFF value"          -> ("Sudo"                -> "admin-\u2603"),
                        )
   do
     test(s"unsafe request header ($label) is refused before reaching backend or arming timers"):
@@ -634,10 +666,23 @@ final class SttpHttpPortSuite extends FunSuite:
 
       send(port, request).map: result =>
         assertEquals(result, Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafeHeader))))
+        assert(!result.toString.contains("secret-"), result.toString)
+        assert(!result.toString.contains("admin-"), result.toString)
         assertEquals(backend.allInteractions.size, 0)
         assertEquals(timer.requested, Nil)
         assertEquals(timer.pendingCount, 0)
         assertEquals(timer.cancelCount, 0)
+
+  test("valid RFC 9110 tchar header names and <= 0xFF non-control values pass preflight"):
+    val name    = "X-!#$%&'*+-.^_`|~09AZaz"
+    val value   = "plain \u00A0\u00FF"
+    val backend = recording(respondingOk)
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+    val request = awkwardRequest.copy(headers = List(name -> value))
+
+    send(port, request).map: result =>
+      assertEquals(result.map(_.status), Right(200))
+      assertEquals(headerOf(backend, name), Some(value))
 
   test("a synchronous fatal throw from backend.send cancels armed CancelableTimer and propagates"):
     val primary  = LinkageError("sync fatal send")
@@ -658,6 +703,86 @@ final class SttpHttpPortSuite extends FunSuite:
     assertEquals(timer.requested, List(configFor(Auth.Anonymous).readTimeout))
     assertEquals(timer.pendingCount, 0)
     assertEquals(timer.cancelCount, 1)
+
+  for (label, cancelError, expectsInterrupt) <- List(
+                                                  (
+                                                    "RuntimeException",
+                                                    () => IllegalStateException("cancel failed"),
+                                                    false
+                                                  ),
+                                                  (
+                                                    "InterruptedException",
+                                                    () => InterruptedException("cancel interrupted"),
+                                                    true
+                                                  ),
+                                                  ("secondary LinkageError", () => LinkageError("cancel fatal"), false),
+                                                )
+  do
+    test(s"throwing $label from CancelableTimer.cancel does not mask a synchronous fatal throw from backend.send"):
+      val primary     = LinkageError("sync fatal send")
+      val cancelCalls = AtomicInteger(0)
+      val timer       = throwingCancelTimer(cancelCalls, () => throw cancelError(), Future.never)
+      val backend     = new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+        override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+          throw primary
+      val port        = SttpHttpPort(backend, configFor(Auth.Anonymous), timer)
+      val caught      =
+        try
+          send(port, awkwardRequest).discard
+          None
+        catch
+          case error: Throwable => Some(error)
+
+      assert(caught.exists(_.eq(primary)), s"expected primary fatal error, got $caught")
+      assertEquals(cancelCalls.get(), 1)
+      assertEquals(Thread.interrupted(), expectsInterrupt)
+
+  for (label, cancelError, expectsInterrupt) <-
+      List(
+        ("RuntimeException", ()     => IllegalStateException("cancel failed"), false),
+        ("InterruptedException", () => InterruptedException("cancel interrupted"), true),
+      )
+  do
+    test(s"throwing $label from CancelableTimer.cancel after settlement does not escape"):
+      val cancelCalls = AtomicInteger(0)
+      val timer       = throwingCancelTimer(cancelCalls, () => throw cancelError(), Future.never)
+      val port        = SttpHttpPort(respondingOk, configFor(Auth.Anonymous), timer)
+
+      val result = Await.result(send(port, awkwardRequest), 5.seconds)
+      assertEquals(result.map(_.status), Right(200))
+      assertEquals(cancelCalls.get(), 1)
+      assertEquals(Thread.interrupted(), expectsInterrupt)
+
+  test("throwing RuntimeException from CancelableTimer.cancel on already-refused deadline does not escape"):
+    val refused     = RejectedExecutionException("timer closed")
+    val cancelCalls = AtomicInteger(0)
+    val timer       =
+      throwingCancelTimer(cancelCalls, () => throw IllegalStateException("cancel failed"), Future.failed(refused))
+    val backend     = recording(respondingOk)
+    val port        = SttpHttpPort(backend, configFor(Auth.Anonymous), timer)
+
+    send(port, awkwardRequest).failed.map: error =>
+      assert(error.eq(refused), s"expected deadline refusal, got $error")
+      assertEquals(backend.allInteractions.size, 0)
+      assertEquals(cancelCalls.get(), 1)
+
+  private def throwingCancelTimer(
+      cancelCalls: AtomicInteger,
+      onCancel: () => Unit,
+      effect: Future[Unit],
+  ): CancelableTimer[Future] =
+    new CancelableTimer[Future]:
+      override def nowMillis: Future[Long]                       = Future.successful(0L)
+      override def sleep(duration: FiniteDuration): Future[Unit] = effect
+
+      override private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[Future] =
+        CancelableTimer.Armed(
+          effect,
+          () =>
+            cancelCalls.incrementAndGet().discard
+            onCancel()
+          ,
+        )
 
   // --- fixtures -------------------------------------------------------------
 
@@ -688,7 +813,13 @@ final class SttpHttpPortSuite extends FunSuite:
       case Left(failure)   => fail(s"expected a response, got $failure")
 
   private def causeOf(error: Throwable): Future[TransportCause] =
-    val port = SttpHttpPort(failingWith(error), configFor(Auth.Anonymous), Idle)
+    causeOfBackend(failingWith(error))
+
+  private def causeOfRaw(error: Throwable): Future[TransportCause] =
+    causeOfBackend(failingRawWith(error))
+
+  private def causeOfBackend(backend: Backend[Future]): Future[TransportCause] =
+    val port = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
 
     send(port, awkwardRequest).map:
       case Left(failure) => failure.cause
@@ -713,6 +844,12 @@ final class SttpHttpPortSuite extends FunSuite:
 
   private def failingWith(error: Throwable): BackendStub[Future] =
     BackendStub.asynchronousFuture.whenAnyRequest.thenThrow(error)
+
+  /** Fails the returned Future with `error` verbatim, without `BackendStub`'s exception rewriting. */
+  private def failingRawWith(error: Throwable): Backend[Future] =
+    new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        Future.failed(error)
 
   /** A backend whose `send` throws an interrupt before returning a Future, as a blocking client does. */
   private def interruptingSend(message: String): Backend[Future] =

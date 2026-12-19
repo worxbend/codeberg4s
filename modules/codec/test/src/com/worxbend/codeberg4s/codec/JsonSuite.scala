@@ -190,6 +190,17 @@ final class JsonSuite extends FunSuite:
     // carrying an "id" is what a page looks like.
     assertEquals(Json.parse("""[{"id":1},{"id":2}]""").map(Json.render), Right("""[{"id":1},{"id":2}]"""))
 
+  test("a repeated field with an oversized key is pre-bounded and fails at root"):
+    val hugeKey = "k" * 100_000
+    val body    = s"""{"$hugeKey":1,"$hugeKey":2}"""
+
+    Json.parse(body) match
+      case Left(failure) =>
+        assertEquals(failure.path, JsonPath.Root)
+        assert(failure.message.startsWith("""duplicated field "kkk"""), failure.message)
+        assert(failure.message.length <= Json.MaxReasonLength + 3, failure.message.length)
+      case Right(value)  => fail(s"expected a failure, got $value")
+
   test("a repeated field is caught in a wide object, where the check hashes instead of comparing"):
     // Objects this wide are checked by a different branch than the narrow ones
     // above — a repository response has 64 keys, so both branches carry real
@@ -219,14 +230,33 @@ final class JsonSuite extends FunSuite:
 
   test("a whole number parses into the Long case and nothing else does"):
     // The split is what keeps a BigDecimal off the path every row id takes.
-    // Which case a number lands in follows the text on the wire, so that render
-    // can write back what it read.
+    // Both parse and Num.apply normalize scale-zero Long-range values to Int64,
+    // while non-zero scales and out-of-range values remain Decimal.
     assertEquals(Json.parse("7"), Right(JsonValue.Int64(7L)))
     assertEquals(Json.parse("-7"), Right(JsonValue.Int64(-7L)))
     assertEquals(Json.parse("9223372036854775807"), Right(JsonValue.Int64(Long.MaxValue)))
     assertEquals(Json.parse("2.5"), Right(JsonValue.Decimal(BigDecimal("2.5"))))
     assertEquals(Json.parse("7.0"), Right(JsonValue.Decimal(BigDecimal("7.0"))))
     assertEquals(Json.parse("7e2"), Right(JsonValue.Decimal(BigDecimal("7E+2"))))
+
+  test("scale-zero exponent numbers normalize to Int64 when in Long range and round-trip identically"):
+    val inRange = Vector(
+      "1.2e1"                    -> 12L,
+      "0.0e1"                    -> 0L,
+      "9.223372036854775807e18"  -> Long.MaxValue,
+      "-9.223372036854775808e18" -> Long.MinValue,
+    )
+    inRange.foreach: (raw, expected) =>
+      val parsed = Json.parse(raw)
+      assertEquals(parsed, Right(JsonValue.Int64(expected)), raw)
+      assertEquals(parsed, Right(JsonValue.Num(BigDecimal(raw))), raw)
+      assertEquals(parsed.flatMap(value => Json.parse(Json.render(value))), parsed, raw)
+
+    val outOfRange = "9.223372036854775808e18"
+    val parsedBig  = Json.parse(outOfRange)
+    assertEquals(parsedBig, Right(JsonValue.Decimal(BigDecimal("9223372036854775808"))))
+    assertEquals(parsedBig, Right(JsonValue.Num(BigDecimal(outOfRange))))
+    assertEquals(parsedBig.flatMap(value => Json.parse(Json.render(value))), parsedBig)
 
   test("a whole number past the Long range is exact rather than rounded"):
     // One past Long.MaxValue, so the Long case cannot hold it. jsoniter hands
@@ -344,15 +374,33 @@ final class JsonSuite extends FunSuite:
     assertEquals(Json.decode[Long]("1e2"), Right(100L))
     assertEquals(Json.decode[Long]("9.223372036854775807e18"), Right(Long.MaxValue))
 
-  test("the hash index is at least twice the field count at every width, and a power of two"):
-    // The earlier sizing, highestOneBit(size) * 2, held that only at an exact
-    // power of two: 15 fields got 16 slots and 31 got 32, tables over 90% full
-    // on which a probe walked nearly the whole array.
-    Vector(1, 15, 16, 31, 500).foreach: fields =>
+  test("the hash index is the smallest power of two at least twice the field count at every width"):
+    assertEquals(JsonValue.indexSize(1), 2)
+    assertEquals(JsonValue.indexSize(15), 32)
+    assertEquals(JsonValue.indexSize(16), 32)
+    assertEquals(JsonValue.indexSize(31), 64)
+    assertEquals(JsonValue.indexSize(32), 64)
+    assertEquals(JsonValue.indexSize(64), 128)
+    assertEquals(JsonValue.indexSize(0x20000000), 0x40000000)
+
+    Vector(1, 2, 8, 15, 16, 17, 31, 32, 33, 64, 500).foreach: fields =>
       val slots = JsonValue.indexSize(fields)
 
       assert(slots >= 2 * fields, s"$fields fields got $slots slots")
+      assert(slots / 2 < 2 * fields || fields <= 1, s"$fields fields over-allocated $slots slots")
       assertEquals(Integer.bitCount(slots), 1, s"$slots slots is not a power of two")
+
+  test("parsed empty containers, empty strings, and booleans reuse cached singletons"):
+    assert(Json.parse("true").exists(_ eq JsonValue.True))
+    assert(Json.parse("false").exists(_ eq JsonValue.False))
+    assert(Json.parse("\"\"").exists(_ eq JsonValue.EmptyStr))
+    assert(Json.parse("[]").exists(_ eq JsonValue.EmptyArr))
+    assert(Json.parse("{}").exists(_ eq JsonValue.EmptyObj))
+    assert(JsonValue.True.boolOpt eq JsonValue.SomeTrue)
+    assert(JsonValue.False.boolOpt eq JsonValue.SomeFalse)
+    val fields = JsonFields(Vector("t" -> JsonValue.True, "f" -> JsonValue.False))
+    assert(fields.boolean("t") eq JsonValue.SomeTrue)
+    assert(fields.boolean("f") eq JsonValue.SomeFalse)
 
   test("a string of five million characters decodes, because the transport's body bound is what limits size"):
     // jsoniter's own default caps one string at 4,194,304 characters, which a

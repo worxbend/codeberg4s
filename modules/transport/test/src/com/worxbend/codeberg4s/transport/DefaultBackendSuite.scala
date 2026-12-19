@@ -9,8 +9,8 @@ import munit.FunSuite
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.ExecutionContextExecutorService
-import scala.concurrent.duration.DurationInt
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
+import scala.jdk.CollectionConverters.SetHasAsScala
 import scala.jdk.DurationConverters.ScalaDurationOps
 import scala.jdk.OptionConverters.RichOptional
 
@@ -151,6 +151,24 @@ final class DefaultBackendSuite extends FunSuite:
   test("zero-arg defaultBackend builds a closeable backend"):
     val backend = SttpHttpPort.defaultBackend()
     Await.result(backend.close(), DefaultBackendSuite.TerminationLimit)
+
+  test("defaultBackend rejects a zero connect timeout and shuts down its owned executor without leaking threads"):
+    withExecutor: executor =>
+      val before = liveIoThreads()
+      val error  = intercept[IllegalArgumentException]:
+        SttpHttpPort.defaultBackend(Duration.Zero, executor).discard
+      assert(Option(error.getMessage).exists(_.nonEmpty), s"expected diagnostic message, got $error")
+      assert(!executor.isShutdown, "failed defaultBackend construction shut down the caller executor")
+      assertEquals(
+        liveIoThreads().diff(before),
+        Set.empty[Long],
+        "failed defaultBackend construction leaked an I/O thread",
+      )
+
+  private def liveIoThreads(): Set[Long] =
+    Thread.getAllStackTraces.keySet().asScala.collect {
+      case thread if thread.getName.startsWith("codeberg4s-http-io-") => thread.threadId()
+    }.toSet
 
   /** Runs `use` against an execution context that is also an `ExecutorService`, and shuts that service down afterwards.
     *

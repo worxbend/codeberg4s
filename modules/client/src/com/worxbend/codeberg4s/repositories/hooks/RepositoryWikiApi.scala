@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.hooks.wire.WikiPageOptionsDto
@@ -116,7 +115,7 @@ final class RepositoryWikiApi private[codeberg4s] (pipeline: ApiPipeline[Future]
   /** Edits a wiki page — `PATCH /repos/{owner}/{repo}/wiki/page/{pageName}`.
     *
     * '''Never retried, and this one deserves its reasons stated in full''', because a `PATCH` that assigns a stated
-    * content to a stated page looks exactly like the idempotent writes [[RepositoryHookApi.edit]] does retry. Two
+    * content to a stated page looks exactly like the idempotent write [[RepositoryHookApi.editGitHook]] does retry. Two
     * things break the resemblance:
     *
     *   - '''it commits'''. Every edit writes a revision into the wiki's Git repository, and a revision is created
@@ -263,13 +262,13 @@ object RepositoryWikiApi:
       exec.attempt(rail.revisions(owner, name, pageName, params))
 
   private def pagesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListPagesOperation, wikiPath(owner, name) :+ "pages", PagingQuery.window(params))
+    CodebergRequest.read(ListPagesOperation, wikiPath(owner, name) :+ "pages", PagingQuery.window(params))
 
   private def pageRequest(owner: Owner, name: RepoName, pageName: WikiPageName): CodebergRequest =
-    read(GetPageOperation, pagePath(owner, name, pageName), Nil)
+    CodebergRequest.read(GetPageOperation, pagePath(owner, name, pageName), Nil)
 
   private def createPageRequest(owner: Owner, name: RepoName, command: CreateWikiPage): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreatePageOperation,
       HttpMethod.Post,
       wikiPath(owner, name) :+ "new",
@@ -282,7 +281,7 @@ object RepositoryWikiApi:
       pageName: WikiPageName,
       command: EditWikiPage,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditPageOperation,
       HttpMethod.Patch,
       pagePath(owner, name, pageName),
@@ -290,7 +289,7 @@ object RepositoryWikiApi:
     )
 
   private def deletePageRequest(owner: Owner, name: RepoName, pageName: WikiPageName): CodebergRequest =
-    remove(DeletePageOperation, pagePath(owner, name, pageName))
+    CodebergRequest.remove(DeletePageOperation, pagePath(owner, name, pageName))
 
   private def revisionsRequest(
       owner: Owner,
@@ -298,7 +297,7 @@ object RepositoryWikiApi:
       pageName: WikiPageName,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListRevisionsOperation,
       wikiPath(owner, name) ++ List("revisions", pageName.value),
       PagingQuery.pageOnly(params),

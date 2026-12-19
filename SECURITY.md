@@ -126,11 +126,11 @@ a smuggled query parameter, a CRLF injected into a header — is in scope.
   not a guarantee of immediate physical stream cancellation. A payload that
   exhausts memory while staying *inside* that
   bound is a report.
-- A `Link` header that defeats bounded pagination. `PageWalk.collect` and
-  `fold` follow advertised metadata and fail if another page remains at their
-  validated `maxPages` bound; `exists` may return earlier on a match. Manual
-  walkers must impose their own bound. Empty linked pages alone are not a
-  termination promise.
+- A `Link` header that defeats bounded pagination. `PageWalk.all`, `fold`,
+  and `foreach` (and their `.attempt` mirrors) follow advertised paging
+  metadata and fail with `CodebergError.WalkTruncated` if another page remains
+  after `PageWalk.MaxPages` (10,000) pages. Manual walkers must impose their
+  own bound. Empty linked pages alone are not a termination promise.
 
 ### Dependencies
 

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.users.social
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.account.AccountRequests
@@ -304,25 +303,30 @@ object UserKeyApi:
   private val GpgKeysSegment: String = "gpg_keys"
 
   private def createKeyRequest(command: CreateSshKey): CodebergRequest =
-    write(CreateKeyOperation, HttpMethod.Post, AccountRequests.path(SshKeysSegment), CreateKeyOptionDto.render(command))
+    CodebergRequest.write(
+      CreateKeyOperation,
+      HttpMethod.Post,
+      AccountRequests.path(SshKeysSegment),
+      CreateKeyOptionDto.render(command)
+    )
 
   private def keyRequest(id: SshKeyId): CodebergRequest =
-    read(KeyOperation, keyPath(id), Nil)
+    CodebergRequest.read(KeyOperation, keyPath(id), Nil)
 
   private def deleteKeyRequest(id: SshKeyId): CodebergRequest =
-    remove(DeleteKeyOperation, keyPath(id))
+    CodebergRequest.remove(DeleteKeyOperation, keyPath(id))
 
   private def gpgKeysRequest(params: PageParams): CodebergRequest =
-    read(GpgKeysOperation, AccountRequests.path(GpgKeysSegment), PagingQuery.window(params))
+    CodebergRequest.read(GpgKeysOperation, AccountRequests.path(GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeysOfRequest(username: Username, params: PageParams): CodebergRequest =
-    read(GpgKeysOfOperation, UserRequests.userPath(username, GpgKeysSegment), PagingQuery.window(params))
+    CodebergRequest.read(GpgKeysOfOperation, UserRequests.userPath(username, GpgKeysSegment), PagingQuery.window(params))
 
   private def gpgKeyRequest(id: GpgKeyId): CodebergRequest =
-    read(GpgKeyOperation, gpgKeyPath(id), Nil)
+    CodebergRequest.read(GpgKeyOperation, gpgKeyPath(id), Nil)
 
   private def createGpgKeyRequest(command: CreateGpgKey): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateGpgKeyOperation,
       HttpMethod.Post,
       AccountRequests.path(GpgKeysSegment),
@@ -330,13 +334,13 @@ object UserKeyApi:
     )
 
   private def deleteGpgKeyRequest(id: GpgKeyId): CodebergRequest =
-    remove(DeleteGpgKeyOperation, gpgKeyPath(id))
+    CodebergRequest.remove(DeleteGpgKeyOperation, gpgKeyPath(id))
 
   private def verificationTokenRequest: CodebergRequest =
-    read(VerificationTokenOperation, AccountRequests.path("gpg_key_token"), Nil)
+    CodebergRequest.read(VerificationTokenOperation, AccountRequests.path("gpg_key_token"), Nil)
 
   private def verifyGpgKeyRequest(command: VerifyGpgKey): CodebergRequest =
-    write(
+    CodebergRequest.write(
       VerifyGpgKeyOperation,
       HttpMethod.Post,
       AccountRequests.path("gpg_key_verify"),

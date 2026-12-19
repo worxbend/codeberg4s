@@ -2,7 +2,6 @@ package com.worxbend.codeberg4s.users.social
 
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.social.wire.CreateAccessTokenOptionDto
@@ -22,8 +21,10 @@ import scala.concurrent.Future
   * ==This is the most dangerous surface in the library, and the rules are not conventions==
   *
   * [[create]] is the only operation in codeberg4s whose success carries a working personal access token. (The other
-  * credential-bearing results are a runner registration token and an OAuth2 application client secret.) Everything
-  * about how that value is modelled is a defence rather than a style choice:
+  * credential-bearing results are a runner registration token, an OAuth2 application client secret, and a
+  * [[com.worxbend.codeberg4s.organizations.TeamInviteToken]] returned by
+  * [[com.worxbend.codeberg4s.organizations.TeamInvitationApi]].) Everything about how that value is modelled is a
+  * defence rather than a style choice:
   *
   *   - the material comes back as [[com.worxbend.codeberg4s.auth.ApiToken]], which renders itself as `***` from
   *     `toString`, from string interpolation, and therefore from the generated `toString` of [[CreatedAccessToken]] and
@@ -250,13 +251,18 @@ object UserTokenApi:
       exec.attempt(rail.delete(username, token))
 
   private def listRequest(username: Username, params: PageParams): CodebergRequest =
-    read(ListOperation, tokensPath(username), PagingQuery.window(params))
+    CodebergRequest.read(ListOperation, tokensPath(username), PagingQuery.window(params))
 
   private def createRequest(username: Username, command: CreateAccessToken): CodebergRequest =
-    write(CreateOperation, HttpMethod.Post, tokensPath(username), CreateAccessTokenOptionDto.render(command))
+    CodebergRequest.write(
+      CreateOperation,
+      HttpMethod.Post,
+      tokensPath(username),
+      CreateAccessTokenOptionDto.render(command)
+    )
 
   private def deleteRequest(username: Username, token: AccessTokenRef): CodebergRequest =
-    remove(DeleteOperation, tokensPath(username) :+ token.pathSegment)
+    CodebergRequest.remove(DeleteOperation, tokensPath(username) :+ token.pathSegment)
 
   private def tokensPath(username: Username): List[String] =
     UserRequests.userPath(username, "tokens")

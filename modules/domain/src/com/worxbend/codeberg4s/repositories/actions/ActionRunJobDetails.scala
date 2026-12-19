@@ -20,7 +20,7 @@ import java.time.Instant
   *   when the step finished, if it has stopped
   */
 final case class ActionRunJobStep private[codeberg4s] (
-    number: Long,
+    number: JobStepNumber,
     name: Option[String],
     status: Option[ActionStatus],
     startedAt: Option[Instant],

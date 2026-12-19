@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.DiagnosticText
+
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
 
 import scala.annotation.tailrec
@@ -27,13 +29,15 @@ import scala.annotation.tailrec
   *
   * So a number is now one of two cases:
   *
-  *   - [[JsonValue.Int64]] holds a `Long`, and is what a number written without a fractional part or an exponent
-  *     becomes when it fits in 64 bits — which is every identifier, count and offset a Forgejo response carries;
-  *   - [[JsonValue.Decimal]] holds a `BigDecimal`, and is what everything else becomes: a fractional value, an exponent
-  *     form, or a whole number too large for a `Long`. Still exact, still never a `Double`.
+  *   - [[JsonValue.Int64]] holds a `Long`, and is what every scale-zero number in the 64-bit signed range becomes —
+  *     every identifier, count and offset a Forgejo response carries, as well as exponent forms such as `1.2e1` whose
+  *     exact `BigDecimal` has scale zero and fits in 64 bits;
+  *   - [[JsonValue.Decimal]] holds a `BigDecimal`, and is what everything else becomes: any number with a non-zero
+  *     scale (`12.0`, `2.5`, `7e2`) or a whole number outside the `Long` range. Still exact, still never a `Double`.
   *
-  * Which case a parsed number lands in follows the text that was on the wire and nothing else, so [[Json.render]]
-  * writes back what it read. [[JsonValue.Num]] builds and reads either one without a caller having to know which.
+  * Both [[Json.parse]] and [[JsonValue.Num]] apply this same scale-zero `Long`-range split, so rendering and parsing a
+  * number agree on which case it lands in. [[JsonValue.Num]] builds and reads either one without a caller having to
+  * know which.
   */
 sealed trait JsonValue:
 
@@ -79,7 +83,8 @@ sealed trait JsonValue:
 
   /** The boolean, when this is one. */
   def boolOpt: Option[Boolean] = this match
-    case JsonValue.Bool(value) => Some(value)
+    case JsonValue.Bool(true)  => JsonValue.SomeTrue
+    case JsonValue.Bool(false) => JsonValue.SomeFalse
     case _                     => None
 
   /** The object's fields in document order, when this is an object. */
@@ -126,11 +131,12 @@ object JsonValue:
 
   final case class Bool(value: Boolean) extends JsonValue
 
-  /** A whole number that fits in 64 bits — the case nearly every number in a Forgejo response lands in.
+  /** A scale-zero whole number that fits in 64 bits — the case nearly every number in a Forgejo response lands in.
     *
-    * A parsed document puts a number here when it was written on the wire without a fractional part and without an
-    * exponent, and its digits fit a `Long`. `12` is one of these; `12.0` and `1.2e1` are [[Decimal]], because that is
-    * what they were written as and [[Json.render]] has to be able to write them back.
+    * Both [[Json.parse]] and [[Num.apply]] place every `BigDecimal` of scale zero whose unscaled value fits in a `Long`
+    * here. Plain integers such as `12` and scale-zero exponent forms such as `1.2e1` (whose `BigDecimal` has scale zero
+    * and renders as `12`) become [[Int64]]; non-zero scales such as `12.0`, `2.5` and `7e2`, and scale-zero numbers
+    * outside the `Long` range, stay [[Decimal]].
     *
     * '''Build one through [[Num]] rather than directly.''' [[Num.apply]] is what decides which of the two cases a value
     * belongs in, and the two are only ever distinguishable if that decision is made in one place:
@@ -140,13 +146,14 @@ object JsonValue:
     */
   final case class Int64(value: Long) extends JsonValue
 
-  /** Every number that is not an [[Int64]]: a fractional value, an exponent form, or a whole number past 64 bits.
+  /** Every number that is not an [[Int64]]: any non-zero scale (`12.0`, `2.5`, `7e2`) or a scale-zero value outside the
+    * `Long` range.
     *
     * Exact, and deliberately not a `Double` — the model this replaced parsed `9007199254740993` into a `Double` and
     * gave back `9007199254740992` without saying so.
     *
     * The note on [[Int64]] about building through [[Num]] applies here too, and matters more: handing this constructor
-    * a value that is a whole number inside the `Long` range produces a document that does not compare equal to the one
+    * a scale-zero value inside the `Long` range produces a document that does not compare equal to the one
     * [[Json.parse]] reads back from its own rendering.
     */
   final case class Decimal(value: BigDecimal) extends JsonValue
@@ -154,6 +161,14 @@ object JsonValue:
   final case class Str(value: String) extends JsonValue
 
   final case class Arr(values: Vector[JsonValue]) extends JsonValue
+
+  private[codec] val True: Bool                 = Bool(true)
+  private[codec] val False: Bool                = Bool(false)
+  private[codec] val EmptyStr: Str              = Str("")
+  private[codec] val EmptyArr: Arr              = Arr(Vector.empty)
+  private[codec] val EmptyObj: Obj              = Obj(Vector.empty)
+  private[codec] val SomeTrue: Option[Boolean]  = Some(true)
+  private[codec] val SomeFalse: Option[Boolean] = Some(false)
 
   /** An object, keeping its fields in document order.
     *
@@ -211,8 +226,11 @@ object JsonValue:
       */
     def apply(value: BigDecimal): JsonValue =
       value.scale match
-        case 0 if value.isValidLong => Int64(value.toLong)
-        case _                      => Decimal(value)
+        case 0 =>
+          val unscaled = value.bigDecimal.unscaledValue
+          if unscaled.bitLength <= 63 then Int64(unscaled.longValue)
+          else Decimal(value)
+        case _ => Decimal(value)
 
     /** The number, whichever case it is, as an exact decimal.
       *
@@ -248,17 +266,27 @@ object JsonValue:
   private val MaxLongDigits: Long   = 19L
   private val MaxFastLongScale: Int = 18
 
+  /** Converts an integer-valued `java.math.BigDecimal` to `Some(long)` when it fits a signed 64-bit `Long`, without
+    * throwing `ArithmeticException` on out-of-range values.
+    */
+  private def exactLong(bd: java.math.BigDecimal): Option[Long] =
+    val unscaled = bd.scale match
+      case 0 => bd.unscaledValue
+      case _ => bd.toBigInteger
+    if unscaled.bitLength <= 63 then Some(unscaled.longValue)
+    else None
+
   /** The whole part of `value` as a `Long`, or `None` when it does not fit one.
     *
     * Truncation first, then the range check, in that order: `9223372036854775807.5` has a whole part that fits and
-    * answers `Long.MaxValue`, while `9223372036854775808` does not and answers `None`. `isValidLong` on the truncated
-    * value is the whole of the check — it is what stops `toLong` keeping the low 64 bits of a number that has more.
+    * answers `Long.MaxValue`, while `9223372036854775808` does not and answers `None`. Checking `bitLength <= 63` via
+    * [[exactLong]] stops `toLong` keeping the low 64 bits of an out-of-range value without raising
+    * `ArithmeticException`.
     *
-    * Scale <= 0 is already whole (`isValidLong` avoids `setScale`), scales `1..18` use `java.math.BigDecimal`'s
-    * precomputed `long` powers of ten, and larger positive scales slice the <= 19 integer digits directly from
-    * `unscaledValue` so inputs like `1.` + 500,000 zeros + `1` never compute `10^scale`. Shared by
-    * [[JsonValue.longOpt]] and [[JsonDecoder.long]], so the two readers of a wire `int64` cannot disagree about what
-    * fits.
+    * Scale <= 0 is already whole, scales `1..18` use `java.math.BigDecimal`'s precomputed `long` powers of ten, and
+    * larger positive scales slice the <= 19 integer digits directly from `unscaledValue` so inputs like `1.` + 500,000
+    * zeros + `1` never compute `10^scale`. Shared by [[JsonValue.longOpt]] and [[JsonDecoder.long]], so the two readers
+    * of a wire `int64` cannot disagree about what fits.
     */
   private[codec] def wholePartAsLong(value: BigDecimal): Option[Long] =
     val intDigits = value.precision.toLong - value.scale.toLong
@@ -266,24 +294,24 @@ object JsonValue:
       case 0                                    => Some(0L)
       case _ if intDigits <= 0L                 => Some(0L)
       case _ if intDigits > MaxLongDigits       => None
-      case _ if value.scale <= 0                => Option.when(value.isValidLong)(value.toLong)
+      case _ if value.scale <= 0                => exactLong(value.bigDecimal)
       case _ if value.scale <= MaxFastLongScale =>
-        val whole = value.setScale(0, BigDecimal.RoundingMode.DOWN)
-        Option.when(whole.isValidLong)(whole.toLong)
+        exactLong(value.bigDecimal.setScale(0, java.math.RoundingMode.DOWN))
       case sign                                 =>
         val digits = value.bigDecimal.unscaledValue.abs.toString.substring(0, intDigits.toInt)
         if sign < 0 then s"-$digits".toLongOption else digits.toLongOption
 
   /** How many slots the hash index over an object of `fields` fields gets, for `fields` of at least one.
     *
-    * A power of two, so that a probe wraps with a mask; and at least twice the field count, so that the table stays
-    * under half full and a linear probe stays short. `highestOneBit(fields) * 4` is the smallest power of two with that
-    * property at every width. The earlier `* 2` had it only at an exact power of two: fifteen fields got sixteen slots
-    * — a table 94% full, on which a probe walks nearly the whole array — and thirty-one got thirty-two. Used by
-    * [[FieldIndex]], the one index behind both DTO field lookup and the parser's repeated-key check.
+    * The smallest power of two at least twice the field count, capped at `0x40000000`, so that a probe wraps with a
+    * mask and the table stays at or under 50% load without over-allocating at exact power-of-two widths (16 fields get
+    * 32 slots, 32 get 64, 64 get 128). Used by [[FieldIndex]], the one index behind both DTO field lookup and the
+    * parser's repeated-key check.
     */
   private[codec] def indexSize(fields: Int): Int =
-    Integer.highestOneBit(fields) * 4
+    if fields <= 1 then 2
+    else if fields >= 0x20000000 then 0x40000000
+    else Integer.highestOneBit((fields * 2) - 1) << 1
 
   /** How deep a document may nest before it is rejected.
     *
@@ -331,29 +359,37 @@ object JsonValue:
   private def read(in: JsonReader, depth: Int): JsonValue =
     if depth > MaxDepth then in.decodeError(s"the document nests deeper than $MaxDepth levels")
     else
-      // `null` is the one token jsoniter wants left consumed: readNullOrError
-      // reads the remaining "ull" and errors otherwise. Every other reader
-      // below re-reads the token itself and so needs it put back.
+      // `null`, `[` and `{` stay consumed: readNullOrError reads the remaining
+      // "ull", and readArray/readObject start after the opening delimiter.
+      // Strings, booleans and numbers re-read the leading token via jsoniter
+      // and so roll it back first.
       in.nextToken() match
         case 'n' => in.readNullOrError(Null, "expected the literal null")
         // The argument to readString and readNumber is what jsoniter returns
         // for a JSON null. Generated codecs pass null there; these defaults are
         // unreachable instead, because the 'n' branch above has already taken
         // every null — which keeps a null literal out of the codebase.
-        case '"' => in.rollbackToken(); Str(in.readString(UnreachableString))
-        case 't' | 'f' => in.rollbackToken(); Bool(in.readBoolean())
-        case '[' => in.rollbackToken(); readArray(in, depth)
-        case '{' => in.rollbackToken(); readObject(in, depth)
+        case '"' =>
+          in.rollbackToken()
+          val text = in.readString(UnreachableString)
+          if text.isEmpty then EmptyStr else Str(text)
+        case 't' | 'f' =>
+          in.rollbackToken()
+          if in.readBoolean() then True else False
+        case '[' => readArray(in, depth)
+        case '{' => readObject(in, depth)
         case _   => in.rollbackToken(); readNumber(in)
 
-  /** Reads a number into whichever of the two number cases matches how it was written.
+  /** Reads a number into whichever of the two number cases matches the canonical scale-zero `Long`-range split.
     *
-    * `readNumber` is jsoniter's own answer to this question and does the hard part: it returns a `java.lang.Long` for a
-    * number written without a fractional part or an exponent that fits in 64 bits, a `java.math.BigInteger` for one
-    * that does not, and a `java.math.BigDecimal` for everything else. Reading a `BigDecimal` unconditionally, which is
-    * what this used to do, is what made every row id cost one.
+    * `readNumber` is jsoniter's own answer to fast number parsing: it returns a `java.lang.Long` for a number written
+    * without a fractional part or an exponent that fits in 64 bits, a `java.math.BigInteger` for one that does not, and
+    * a `java.math.BigDecimal` for everything else. Reading a `BigDecimal` unconditionally, which is what this used to
+    * do, is what made every row id cost one. A `java.math.BigDecimal` whose scale is zero and whose unscaled value fits
+    * a signed 64-bit `Long` (for example `1.2e1`) is normalised to [[Int64]] so parsing agrees with [[Num.apply]] and
+    * round-trips identically through [[Json.render]].
     *
-    * Those three classes are the whole of what 2.40.1 returns — checked against the library rather than recalled. The
+    * Those three classes are the whole of what 2.45.0 returns — checked against the library rather than recalled. The
     * fourth branch is there because `java.lang.Number` is a plain abstract class that anyone may extend, so the match
     * has to be total; reaching it would mean jsoniter had grown a return type this reader does not know how to keep
     * exactly, and answering with an approximation is the one thing this type must not do.
@@ -366,13 +402,18 @@ object JsonValue:
   private def readNumber(in: JsonReader): JsonValue =
     in.readNumber(UnreachableNumber) match
       case whole: java.lang.Long       => Int64(whole.longValue)
-      case exact: java.math.BigDecimal => Decimal(BigDecimal(exact))
+      case exact: java.math.BigDecimal =>
+        exact.scale match
+          case 0 =>
+            val unscaled = exact.unscaledValue
+            if unscaled.bitLength <= 63 then Int64(unscaled.longValue)
+            else Decimal(BigDecimal(exact))
+          case _ => Decimal(BigDecimal(exact))
       case big: java.math.BigInteger   => Decimal(BigDecimal(new java.math.BigDecimal(big)))
       case other                       => in.decodeError(s"read a number as an unsupported ${other.getClass.getName}")
 
   private def readArray(in: JsonReader, depth: Int): JsonValue =
-    if !in.isNextToken('[') then in.decodeError("expected an array")
-    else if in.isNextToken(']') then Arr(Vector.empty)
+    if in.isNextToken(']') then EmptyArr
     else
       in.rollbackToken()
       val values = Vector.newBuilder[JsonValue]
@@ -386,8 +427,7 @@ object JsonValue:
       Arr(values.result())
 
   private def readObject(in: JsonReader, depth: Int): JsonValue =
-    if !in.isNextToken('{') then in.decodeError("expected an object")
-    else if in.isNextToken('}') then Obj(Vector.empty)
+    if in.isNextToken('}') then EmptyObj
     else
       in.rollbackToken()
       val fields = Vector.newBuilder[(String, JsonValue)]
@@ -414,11 +454,13 @@ object JsonValue:
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *
     * That method is not called here because it formats the name out of the reader's character buffer, which by the time
-    * an object is complete holds the last string the reader saw rather than the offending key. `Json.parse` bounds the
-    * message at `Json.MaxReasonLength`, so a pathologically long key cannot turn this into a payload dump.
+    * an object is complete holds the last string the reader saw rather than the offending key. `name` is pre-bounded at
+    * `Json.MaxReasonLength` before building the message so an oversized repeated key never allocates an unbounded
+    * exception string before `Json.parse` bounds the failure reason.
     */
   private def repeatedKeyError(in: JsonReader, name: String): Nothing =
-    in.decodeError(s"""duplicated field "$name"""")
+    val bounded = DiagnosticText.prefix(name, Json.MaxReasonLength)
+    in.decodeError(s"""duplicated field "$bounded"""")
 
   /** `text` with every unpaired UTF-16 surrogate replaced by U+FFFD, which is what Go's `encoding/json` writes for
     * invalid text; jsoniter instead throws. Returns `text` itself, unallocated, when it is already well formed.

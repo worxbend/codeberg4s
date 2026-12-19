@@ -27,9 +27,9 @@ import scala.concurrent.Future
 
 /** The authenticated account's own Actions configuration: its runners, its secrets and its variables.
   *
-  * Reached as `client.users.account.actions`. Both error rails are here (ADR-0005): the methods on this class fail the
-  * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserActionApi.attempt]]
-  * return library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
+  * Reached as `client.users.actions`. Both error rails are here (ADR-0005): the methods on this class fail the `Future`
+  * with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on [[UserActionApi.attempt]] return
+  * library failures as an `Either` instead; defects and lifecycle failures still fail the `Future`, see
   * [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
   *
@@ -188,7 +188,8 @@ final class UserActionApi private[codeberg4s] (pipeline: ApiPipeline[Future])(us
     * '''One method for both, because the API has one endpoint for both.''' Forgejo answers `201` when the secret was
     * created and `204` when it was replaced, and both are success as far as
     * [[com.worxbend.codeberg4s.core.StatusMapping]] is concerned. Neither carries a body, so there is nothing to return
-    * and — since this surface has no secret listing at all — no way to tell the two apart.
+    * and — since [[secrets]] lists only names and creation timestamps, never values — no way to tell whether a secret
+    * was created or replaced from this response alone.
     *
     * '''Retried''', because the call is an assignment: it names one secret and states the value it should hold, so
     * applying it twice leaves the account exactly as applying it once would and creates nothing. A secret name is
@@ -335,9 +336,8 @@ object UserActionApi:
 
   /** The typed rail of [[UserActionApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a value.
     *
-    * Obtained as `client.users.account.actions.attempt`. Each method is the convenience-rail method with its failure
-    * channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing
-    * from both.
+    * Obtained as `client.users.actions.attempt`. Each method is the convenience-rail method with its failure channel
+    * materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing from both.
     */
   final class Attempt private[codeberg4s] (rail: UserActionApi)(using exec: Exec[Future]):
 

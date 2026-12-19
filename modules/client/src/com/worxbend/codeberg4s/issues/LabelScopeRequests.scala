@@ -2,7 +2,6 @@ package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.core.CodebergRequest
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.issues.wire.{CreateLabelOptionDto, EditLabelOptionDto}
 
 /** The label CRUD requests that repository and organisation label APIs share.
@@ -20,13 +19,13 @@ private[codeberg4s] object LabelScopeRequests:
     labelsPath :+ id.value.toString
 
   def get(op: String, labelsPath: List[String], id: LabelId): CodebergRequest =
-    read(op, labelPath(labelsPath, id), Nil)
+    CodebergRequest.read(op, labelPath(labelsPath, id), Nil)
 
   def create(op: String, labelsPath: List[String], command: CreateLabel): CodebergRequest =
-    write(op, HttpMethod.Post, labelsPath, CreateLabelOptionDto.render(command))
+    CodebergRequest.write(op, HttpMethod.Post, labelsPath, CreateLabelOptionDto.render(command))
 
   def edit(op: String, labelsPath: List[String], id: LabelId, command: EditLabel): CodebergRequest =
-    write(op, HttpMethod.Patch, labelPath(labelsPath, id), EditLabelOptionDto.render(command))
+    CodebergRequest.write(op, HttpMethod.Patch, labelPath(labelsPath, id), EditLabelOptionDto.render(command))
 
   def delete(op: String, labelsPath: List[String], id: LabelId): CodebergRequest =
-    remove(op, labelPath(labelsPath, id))
+    CodebergRequest.remove(op, labelPath(labelsPath, id))

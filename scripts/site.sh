@@ -297,10 +297,13 @@ done
 # token set` becomes `_401-with-a-token-set` here and `401-with-a-token-set` on
 # Codeberg and GitHub. Same problem, same remedy: fix the staged copy so both
 # renderings work, and leave the prose written the way its readers will type it.
-find "$STAGED" -name '*.md' -exec sed -i -E \
-  -e 's/\]\(\.\//](/g' \
-  -e 's/\]\(#([0-9])/](#_\1/g' \
-  {} +
+while IFS= read -r -d '' file; do
+  sed -E \
+    -e 's/\]\(\.\//](/g' \
+    -e 's/\]\(#([0-9])/](#_\1/g' \
+    "$file" > "$file.tmp"
+  mv "$file.tmp" "$file"
+done < <(find "$STAGED" -name '*.md' -print0)
 
 # Laika's title document for a directory is README.md, and it is what a link to
 # `<dir>/README.md` resolves to. The guides and reference pages are written by a

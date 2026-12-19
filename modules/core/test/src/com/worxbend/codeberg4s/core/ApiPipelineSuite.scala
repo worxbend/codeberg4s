@@ -873,6 +873,89 @@ final class ApiPipelineSuite extends FunSuite:
     assertEquals(telemetryPort.uris, Vector("https://codeberg.org/api/v1/repos/owner/name/issues?page=1&token=***"))
     assertEquals(telemetry.events, Vector("request issues.list", "response 200"))
 
+  test("silent successes skip the post-send Timer.nowMillis read while failures and active telemetry still read it"):
+    given Decode[String] = body =>
+      if body.text == "bad" then Left(DecodeFailure(JsonPath.Root, "bad")) else Right(body.text)
+
+    val okTimer = CountingTimer()
+    val okRes   = pipelineOf(FakeHttpPort.always(responseOf(200, "ok")), okTimer, silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.Never)
+    assertEquals(okRes, Right("ok"))
+    assertEquals(okTimer.reads, 1L)
+
+    val statusTimer = CountingTimer()
+    val statusRes   = pipelineOf(FakeHttpPort.always(responseOf(404, "")), statusTimer, silent, stubErrorBody)
+      .callStatus(listing, RetryEligibility.Never, true):
+        case 404 => false
+    assertEquals(statusRes, Right(false))
+    assertEquals(statusTimer.reads, 1L)
+
+    val decodeErrTimer = CountingTimer()
+    val decodeErrRes   = pipelineOf(FakeHttpPort.always(responseOf(200, "bad")), decodeErrTimer, silent, stubErrorBody)
+      .call[String](listing, RetryEligibility.Never)
+    assert(decodeErrRes.isLeft)
+    assertEquals(decodeErrTimer.reads, 2L)
+
+    val apiErrTimer = CountingTimer()
+    val apiErrRes   =
+      pipelineOf(FakeHttpPort.always(responseOf(404, forgejoErrorBody)), apiErrTimer, silent, stubErrorBody)
+        .call[String](listing, RetryEligibility.Never)
+    assert(apiErrRes.isLeft)
+    assertEquals(apiErrTimer.reads, 2L)
+
+    val transportErrTimer = CountingTimer()
+    val transportErrRes   = pipelineOf(
+      FakeHttpPort.broken(TransportFailure(TransportCause.Tls("tls"))),
+      transportErrTimer,
+      silent,
+      stubErrorBody,
+    ).call[String](listing, RetryEligibility.Never)
+    assert(transportErrRes.isLeft)
+    assertEquals(transportErrTimer.reads, 2L)
+
+    val observedTimer = CountingTimer()
+    val observedRes   = pipelineOf(
+      FakeHttpPort.always(responseOf(200, "ok")),
+      observedTimer,
+      RecordingTelemetry(failing = false),
+      stubErrorBody,
+    ).call[String](listing, RetryEligibility.Never)
+    assertEquals(observedRes, Right("ok"))
+    assertEquals(observedTimer.reads, 2L)
+
+  test("parsedErrorBody propagates boxed InterruptedException and fatal causes thrown by errorBody"):
+    given Decode[String] = body => Right(body.text)
+    val http             = FakeHttpPort.always(responseOf(422, """{"message":"bad"}"""))
+
+    val boxedInterrupt = IllegalStateException("wrapper", InterruptedException("interrupted"))
+    val interruptPipe  = pipelineOf(http, FakeTimer(0L), silent, _ => throw boxedInterrupt)
+    val caughtInt      = intercept[IllegalStateException]:
+      interruptPipe.call[String](listing, RetryEligibility.Never).discard
+    assert(caughtInt.eq(boxedInterrupt))
+
+    val suppressedInterrupt = IllegalStateException("suppressed-wrapper")
+    suppressedInterrupt.addSuppressed(InterruptedException("cleanup"))
+    val supPipe             = pipelineOf(http, FakeTimer(0L), silent, _ => throw suppressedInterrupt)
+    val caughtSup           = intercept[IllegalStateException]:
+      supPipe.call[String](listing, RetryEligibility.Never).discard
+    assert(caughtSup.eq(suppressedInterrupt))
+
+    val boxedFatal = IllegalStateException("fatal-wrapper", OutOfMemoryError("oom"))
+    val fatalPipe  = pipelineOf(http, FakeTimer(0L), silent, _ => throw boxedFatal)
+    val caughtFat  = intercept[IllegalStateException]:
+      fatalPipe.call[String](listing, RetryEligibility.Never).discard
+    assert(caughtFat.eq(boxedFatal))
+
+private final class CountingTimer extends Timer[Exec.Result]:
+
+  private val nowReads = AtomicLong(0L)
+
+  def reads: Long = nowReads.get()
+
+  override def nowMillis: Exec.Result[Long] = Right(nowReads.incrementAndGet())
+
+  override def sleep(duration: FiniteDuration): Exec.Result[Unit] = Right(())
+
 private final class SilentUriFakeHttpPort(outcomes: Vector[Either[TransportFailure, CodebergResponse]])
     extends HttpPort[Exec.Result],
       IgnoresRedactedUri:

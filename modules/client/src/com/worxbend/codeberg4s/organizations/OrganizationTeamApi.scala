@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.wire.{OrganizationQueries, TeamOptionDto}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -451,7 +450,7 @@ object OrganizationTeamApi:
       exec.attempt(rail.removeRepository(id, org, name))
 
   private def createRequest(org: OrgName, command: CreateTeam): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateOperation,
       HttpMethod.Post,
       OrganizationRequests.organizationPath(org) :+ OrganizationRequests.TeamsSegment,
@@ -464,14 +463,14 @@ object OrganizationTeamApi:
       includeDescription: Option[Boolean],
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       SearchOperation,
       OrganizationRequests.organizationPath(org) ++ List(OrganizationRequests.TeamsSegment, "search"),
       OrganizationQueries.teamSearch(text, includeDescription, params),
     )
 
   private def editRequest(id: TeamId, command: EditTeam): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       OrganizationRequests.teamPath(id),
@@ -479,32 +478,32 @@ object OrganizationTeamApi:
     )
 
   private def deleteRequest(id: TeamId): CodebergRequest =
-    remove(DeleteOperation, OrganizationRequests.teamPath(id))
+    CodebergRequest.remove(DeleteOperation, OrganizationRequests.teamPath(id))
 
   private def activitiesRequest(id: TeamId, date: Option[LocalDate], params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ActivitiesOperation,
       OrganizationRequests.teamPath(id) ++ List("activities", "feeds"),
       OrganizationQueries.activities(date, params),
     )
 
   private def memberRequest(id: TeamId, username: Username): CodebergRequest =
-    read(MemberOperation, memberPath(id, username), Nil)
+    CodebergRequest.read(MemberOperation, memberPath(id, username), Nil)
 
   private def addMemberRequest(id: TeamId, username: Username): CodebergRequest =
-    bodiless(AddMemberOperation, HttpMethod.Put, memberPath(id, username))
+    CodebergRequest.bodiless(AddMemberOperation, HttpMethod.Put, memberPath(id, username))
 
   private def removeMemberRequest(id: TeamId, username: Username): CodebergRequest =
-    remove(RemoveMemberOperation, memberPath(id, username))
+    CodebergRequest.remove(RemoveMemberOperation, memberPath(id, username))
 
   private def repositoryRequest(id: TeamId, org: OrgName, name: RepoName): CodebergRequest =
-    read(RepositoryOperation, repositoryPath(id, org, name), Nil)
+    CodebergRequest.read(RepositoryOperation, repositoryPath(id, org, name), Nil)
 
   private def addRepositoryRequest(id: TeamId, org: OrgName, name: RepoName): CodebergRequest =
-    bodiless(AddRepositoryOperation, HttpMethod.Put, repositoryPath(id, org, name))
+    CodebergRequest.bodiless(AddRepositoryOperation, HttpMethod.Put, repositoryPath(id, org, name))
 
   private def removeRepositoryRequest(id: TeamId, org: OrgName, name: RepoName): CodebergRequest =
-    remove(RemoveRepositoryOperation, repositoryPath(id, org, name))
+    CodebergRequest.remove(RemoveRepositoryOperation, repositoryPath(id, org, name))
 
   private def memberPath(id: TeamId, username: Username): List[String] =
     OrganizationRequests.teamPath(id) ++ List(MembersSegment, username.value)

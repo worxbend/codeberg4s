@@ -21,7 +21,7 @@ REST API v1.
   another page exists.
 - **Small dependency footprint** — sttp client4 and jsoniter-scala. That is the list.
 
-> Status: release `v0.1.1`. **All 432 in-scope operations are
+> Status: release `v0.1.1`. **All 445 in-scope operations are
 > implemented** on both rails — the whole Forgejo v1 API except `admin`,
 > `activitypub` and `package`, which `PLAN.md` puts out of scope for v1, and
 > the seven operations the spec itself marks deprecated.
@@ -71,7 +71,7 @@ write code that *handles* a `CodebergError` without linking a HTTP client.
 
 **The target is the API codeberg.org serves, and nothing older.** Every endpoint
 and model follows the Forgejo spec pinned in `spec/swagger.v1.json` — currently
-`16.0.0-dev-753-6bcc6da0+gitea-1.22.0`, re-pinned 2026-09-29 — and a nightly job
+`17.0.0-178-4e13368+gitea-1.22.0`, re-pinned 2026-12-19 — and a nightly job
 compares that pin against the live document, so drift is noticed within a day.
 Two consequences follow:
 
@@ -273,7 +273,7 @@ anonymous `GET /users/{username}/followers` — measured, not guessed
 
 ### `client.issues`
 
-Fourteen operations. Filters are a value, not a pile of `Option` parameters:
+Sixteen operations. Filters are a value, not a pile of `Option` parameters:
 
 ```scala
 import com.worxbend.codeberg4s.issues.IssueQuery
@@ -826,7 +826,7 @@ unconfigured client is completely silent.
 
 ```bash
 ./mill modules.__.compile      # warnings are errors
-./mill modules.__.test         # unit tests (5760 today)
+./mill modules.__.test         # unit tests (6018 today)
 ./mill modules.__.reformat     # scalafmt
 ./mill modules.__.fix          # scalafix
 ./verify.sh                    # the pre-handoff gate
@@ -841,9 +841,10 @@ build enforces it is a Phase 4 line in
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 `verify.sh` runs format check, lint, a zero-warning compile, the unit suite, an
-architecture-boundary check and coverage, in that order. Its slow and nightly
-steps skip with a printed notice when their runner script is absent, so read
-the step output rather than trusting the exit code — see
+architecture-boundary check and coverage, in that order. Every gated step fails
+loudly if its runner script (`scripts/coverage-gate.sc`, `scripts/cpd.sh`,
+`scripts/crap.sc`, `scripts/mutate.sh`) is missing or non-executable rather
+than skipping quietly — see
 [`docs/CONSTITUTION_MAPPING.md`](docs/CONSTITUTION_MAPPING.md) for what is
 actually proven today.
 

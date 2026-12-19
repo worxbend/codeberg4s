@@ -43,7 +43,7 @@ object Json:
     * '''This is coupled to `maxResponseBodyBytes`, and the coupling runs one way.''' The transport refuses a response
     * past that bound before any of it reaches this parser, so under the default configuration nothing this size is ever
     * parsed and the parser's own bound never fires. It exists because jsoniter has its own, smaller default —
-    * `maxCharBufSize` is 4,194,304 characters in 2.40.1 — and a body well inside the transport's bound could carry one
+    * `maxCharBufSize` is 4,194,304 characters in 2.45.0 — and a body well inside the transport's bound could carry one
     * string past it: a `contents` or `blob` response holds a whole file as one base64 string, so a file of about three
     * mebibytes was answered with a `DecodeFailure` that said nothing about size. A string can never hold more
     * characters than the body held bytes, so a character bound equal to the byte bound covers every string the
@@ -64,7 +64,7 @@ object Json:
     * `maxCharBufSize` is the bound that matters for size — see [[MaxParsedBytes]]. `maxBufSize` is set to the same
     * figure for the record rather than for effect: it bounds the byte buffer jsoniter '''grows''' while reading from an
     * `InputStream`, and both entry points below hand it a complete array — `readFromString` encodes to one first —
-    * which it adopts as the buffer without consulting the bound at all. Checked against the 2.40.1 bytecode: the only
+    * which it adopts as the buffer without consulting the bound at all. Checked against the 2.45.0 bytecode: the only
     * caller of `maxBufSize` is the reader's private `growBuf`, which the array path never reaches.
     */
   private val Config: ReaderConfig =

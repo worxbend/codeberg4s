@@ -40,6 +40,11 @@ final class FilterTokenSuite extends FunSuite:
   test("a label name of two dots is rejected, even padded, because it would walk out of the route"):
     assertEquals(LabelName.from(" .. ").left.map(_.message), Left("must not be '.' or '..'"))
 
+  test("a label name containing a slash-delimited '.' or '..' part is rejected"):
+    List("../admin", "bug/../../admin", "./bug", "scope/..", "/..").foreach: candidate =>
+      assertEquals(LabelName.from(candidate).left.map(_.message), Left("must not contain a '.' or '..' part"))
+      assertEquals(LabelName.from(candidate).left.map(_.field), Left("labelName"))
+
   test("a label name that merely contains dots is accepted, since only the two traversal segments are dot segments"):
     assertEquals(LabelName.from(".hidden").map(_.value), Right(".hidden"))
     assertEquals(LabelName.from("v1.2.3").map(_.value), Right("v1.2.3"))
@@ -47,6 +52,11 @@ final class FilterTokenSuite extends FunSuite:
 
   test("a milestone title shares the traversal rule, because the token rule is written once"):
     assertEquals(MilestoneTitle.from("..").left.map(_.field), Left("milestoneTitle"))
+    assertEquals(
+      MilestoneTitle.from("../admin").left.map(_.message),
+      Left("must not contain a '.' or '..' part"),
+    )
+    assertEquals(MilestoneTitle.from("../admin").left.map(_.field), Left("milestoneTitle"))
 
   test("a milestone title follows the same rule and reports its own field name"):
     assertEquals(MilestoneTitle.from("Forgejo v1.18.0-0").map(_.value), Right("Forgejo v1.18.0-0"))

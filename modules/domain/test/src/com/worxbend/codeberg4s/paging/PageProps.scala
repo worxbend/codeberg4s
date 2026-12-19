@@ -19,10 +19,10 @@ import org.scalacheck.Prop.forAll
 final class PageProps extends PropertyBase:
 
   private def pageNumber(value: Int): PageNumber =
-    PageNumber.from(value).getOrElse(PageNumber.First)
+    PageNumber.from(value).fold(error => fail(s"invalid test page number $value: ${error.message}"), identity)
 
   private def pageSize(value: Int): PageSize =
-    PageSize.from(value).getOrElse(PageSize.Default)
+    PageSize.from(value).fold(error => fail(s"invalid test page size $value: ${error.message}"), identity)
 
   private val pageNumbers: Gen[PageNumber] = Gen.choose(1, 500).map(pageNumber)
 

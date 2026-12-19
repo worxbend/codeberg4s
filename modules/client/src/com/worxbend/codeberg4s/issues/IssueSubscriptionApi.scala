@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{empty, read}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.User
@@ -195,10 +194,10 @@ object IssueSubscriptionApi:
       number: IssueNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListOperation, subscriptionsPath(owner, name, number), PagingQuery.window(params))
+    CodebergRequest.read(ListOperation, subscriptionsPath(owner, name, number), PagingQuery.window(params))
 
   private def checkRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    read(CheckOperation, subscriptionsPath(owner, name, number) :+ "check", Nil)
+    CodebergRequest.read(CheckOperation, subscriptionsPath(owner, name, number) :+ "check", Nil)
 
   private def subscribeRequest(
       owner: Owner,
@@ -206,7 +205,7 @@ object IssueSubscriptionApi:
       number: IssueNumber,
       login: Owner,
   ): CodebergRequest =
-    empty(SubscribeOperation, HttpMethod.Put, subscriptionsPath(owner, name, number) :+ login.value)
+    CodebergRequest.empty(SubscribeOperation, HttpMethod.Put, subscriptionsPath(owner, name, number) :+ login.value)
 
   private def unsubscribeRequest(
       owner: Owner,
@@ -214,7 +213,7 @@ object IssueSubscriptionApi:
       number: IssueNumber,
       login: Owner,
   ): CodebergRequest =
-    empty(UnsubscribeOperation, HttpMethod.Delete, subscriptionsPath(owner, name, number) :+ login.value)
+    CodebergRequest.empty(UnsubscribeOperation, HttpMethod.Delete, subscriptionsPath(owner, name, number) :+ login.value)
 
   private def subscriptionsPath(owner: Owner, name: RepoName, number: IssueNumber): List[String] =
     IssueRequests.issuePath(owner, name, number) :+ "subscriptions"

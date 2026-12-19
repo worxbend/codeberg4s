@@ -64,7 +64,7 @@ object TeamInviteToken:
     * The returned [[ValidationError]] reports on `"teamInviteToken"` and never echoes the rejected input.
     */
   def from(value: String): Either[ValidationError, TeamInviteToken] =
-    TrimmedText.nonBlank("teamInviteToken", value).map(new TeamInviteToken(_))
+    TrimmedText.from("teamInviteToken", value).map(new TeamInviteToken(_))
 
 /** An invitation of a user (or email address) to join a team — Forgejo's `TeamInvite` model.
   *

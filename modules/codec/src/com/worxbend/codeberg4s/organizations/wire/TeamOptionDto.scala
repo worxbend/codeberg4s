@@ -77,8 +77,8 @@ private[codeberg4s] object TeamOptionDto:
       canCreateOrgRepo: Option[Boolean],
       includesAllRepositories: Option[Boolean],
   ): Unit =
-    canCreateOrgRepo.foreach(flag        => builder.addOne(CanCreateOrgRepoKey -> JsonValue.Bool(flag)).discard)
-    includesAllRepositories.foreach(flag => builder.addOne(IncludesAllRepositoriesKey -> JsonValue.Bool(flag)).discard)
+    WireValues.appendBool(builder, CanCreateOrgRepoKey, canCreateOrgRepo)
+    WireValues.appendBool(builder, IncludesAllRepositoriesKey, includesAllRepositories)
 
   private def appendSettings(
       builder: VectorBuilder[(String, JsonValue)],
@@ -87,9 +87,9 @@ private[codeberg4s] object TeamOptionDto:
       units: Vector[String],
       unitPermissions: Map[String, TeamPermission],
   ): Unit =
-    description.foreach(text => builder.addOne(DescriptionKey -> JsonValue.Str(text)).discard)
-    permission.foreach(level => builder.addOne(PermissionKey -> JsonValue.Str(level.wireName)).discard)
-    if units.nonEmpty then builder.addOne(UnitsKey -> WireValues.strings(units)).discard
+    WireValues.appendStr(builder, DescriptionKey, description)
+    WireValues.appendStrOf(builder, PermissionKey, permission)(_.wireName)
+    WireValues.appendNonEmptyStrings(builder, UnitsKey, units)
     if unitPermissions.nonEmpty then builder.addOne(UnitsMapKey -> unitPermissionsObject(unitPermissions)).discard
 
   /** The `units_map` object, in key order so the body is reproducible. */

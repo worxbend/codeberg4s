@@ -1,10 +1,10 @@
 package com.worxbend.codeberg4s.organizations
 
-import com.worxbend.codeberg4s.client.WireDecode
-import com.worxbend.codeberg4s.codec.{Json, PagingQuery}
-import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Decode, Exec, RetryEligibility}
-import com.worxbend.codeberg4s.organizations.wire.{AcceptTeamInviteOptionDto, TeamInviteDto}
+import com.worxbend.codeberg4s.codec.PagingQuery
+import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
+import com.worxbend.codeberg4s.organizations.wire.AcceptTeamInviteOptionDto
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
+import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
 
 import scala.concurrent.Future
@@ -21,15 +21,21 @@ import scala.concurrent.Future
   *
   * A [[TeamInvite]] can carry a live acceptance credential in [[TeamInvite.token]]. [[TeamInviteToken]] masks itself in
   * `toString`, and the decoders reading single and listed invitations are marked
-  * [[com.worxbend.codeberg4s.core.Decode.sensitive]] so decode failures never include a body excerpt.
+  * [[com.worxbend.codeberg4s.core.Decode.sensitive]] so decode failures never include a body excerpt, and sensitive
+  * reads withhold non-2xx server error fields, response request-ids and transport failure details.
   *
   * ==Failures==
   *
   *   - [[com.worxbend.codeberg4s.CodebergError.Api]] with `401` when unauthenticated, `403` when the token lacks scope,
   *     `404` when the team or invitation does not exist or is invisible, and `422` when accepting/declining an invalid
-  *     or expired invitation.
-  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
-  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model.
+  *     or expired invitation. On reads ([[teamInvitations]], [[teamInvitation]], [[myInvitations]], [[myInvitation]]),
+  *     error body fields and response request-ids are withheld because their decoders are
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]].
+  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance; detail text is withheld
+  *     on sensitive reads.
+  *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path` is
+  *     reported as `$` and the reason is a fixed placeholder, because every decoder in this group is
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * ==Retries==
@@ -54,7 +60,7 @@ final class TeamInvitationApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def teamInvitations(teamId: TeamId, params: PageParams): Future[Page[TeamInvite]] =
     pipeline.callPage(TeamInvitationApi.teamInvitationsRequest(teamId, params), params)(using
-      TeamInvitationApi.teamInvitesDecoder)
+      OrganizationDecoders.teamInvites)
 
   /** Reads one invitation to a team — `GET /teams/{teamid}/invitations/{inviteid}`.
     *
@@ -62,7 +68,7 @@ final class TeamInvitationApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def teamInvitation(teamId: TeamId, inviteId: TeamInviteId): Future[TeamInvite] =
     pipeline.call(TeamInvitationApi.teamInvitationRequest(teamId, inviteId), RetryEligibility.IdempotentOnly)(using
-      TeamInvitationApi.teamInviteDecoder)
+      OrganizationDecoders.teamInvite)
 
   /** Removes a pending invitation to a team — `DELETE /teams/{teamid}/invitations/{inviteid}`.
     *
@@ -85,7 +91,7 @@ final class TeamInvitationApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * '''Failures.''' The group contract above.
     */
   def myInvitations(params: PageParams): Future[Page[TeamInvite]] =
-    pipeline.callPage(TeamInvitationApi.myInvitationsRequest(params), params)(using TeamInvitationApi.teamInvitesDecoder)
+    pipeline.callPage(TeamInvitationApi.myInvitationsRequest(params), params)(using OrganizationDecoders.teamInvites)
 
   /** Reads one team invitation addressed to the authenticated user — `GET /user/team_invitations/{inviteid}`.
     *
@@ -93,7 +99,7 @@ final class TeamInvitationApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     */
   def myInvitation(inviteId: TeamInviteId): Future[TeamInvite] =
     pipeline.call(TeamInvitationApi.myInvitationRequest(inviteId), RetryEligibility.IdempotentOnly)(using
-      TeamInvitationApi.teamInviteDecoder)
+      OrganizationDecoders.teamInvite)
 
   /** Accepts a team invitation for the authenticated user — `POST /user/team_invitations/{inviteid}/accept`.
     *
@@ -172,12 +178,6 @@ object TeamInvitationApi:
     def decline(inviteId: TeamInviteId): Future[Either[CodebergError, Unit]] =
       exec.attempt(rail.decline(inviteId))
 
-  private val teamInviteDecoder: Decode[TeamInvite] =
-    Decode.sensitive(WireDecode.model(Json.decoder[TeamInviteDto]))
-
-  private val teamInvitesDecoder: Decode[Vector[TeamInvite]] =
-    Decode.sensitive(WireDecode.vector(Json.decoder[Vector[TeamInviteDto]]))
-
   private def teamInvitationsRequest(teamId: TeamId, params: PageParams): CodebergRequest =
     CodebergRequest.read(ListTeamInvitationsOperation, teamInvitationsPath(teamId), PagingQuery.window(params))
 
@@ -205,10 +205,10 @@ object TeamInvitationApi:
     CodebergRequest.bodiless(DeclineInvitationOperation, HttpMethod.Post, myInvitationPath(inviteId) :+ "decline")
 
   private def teamInvitationsPath(teamId: TeamId): List[String] =
-    List("teams", teamId.value.toString, "invitations")
+    OrganizationRequests.teamPath(teamId) :+ "invitations"
 
   private val MyInvitationsPath: List[String] =
-    List("user", "team_invitations")
+    AccountRequests.path("team_invitations")
 
   private def myInvitationPath(inviteId: TeamInviteId): List[String] =
     MyInvitationsPath :+ inviteId.value.toString

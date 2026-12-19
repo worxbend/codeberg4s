@@ -28,6 +28,25 @@ final class LinkHeaderSuite extends FunSuite:
   test("an unquoted parameter containing an angle bracket does not swallow rel"):
     assertEquals(LinkHeader.parse("<https://x?page=2>; ext=a<b; rel=\"next\""), Map("next" -> "https://x?page=2"))
 
+  test("an angle bracket inside a Link parameter does not swallow subsequent Link elements"):
+    val header = "<https://x?page=1>; ext=a<b; rel=\"first\", <https://x?page=2>; rel=\"next\""
+    assertEquals(
+      LinkHeader.parse(header),
+      Map("first" -> "https://x?page=1", "next" -> "https://x?page=2"),
+    )
+    assertEquals(
+      LinkHeader.parse("foo; ext=a<b, <https://x?page=2>; rel=\"next\""),
+      Map("next" -> "https://x?page=2"),
+    )
+
+  test("RFC 9110 quoted-pair escapes in rel are unescaped while unclosed trailing escaped quotes stay raw"):
+    assertEquals(LinkHeader.parse("""<https://x?page=2>; rel="\next""""), Map("next" -> "https://x?page=2"))
+    assertEquals(
+      LinkHeader.parse("""<https://x?page=1>; rel="first\ prev""""),
+      Map("first" -> "https://x?page=1", "prev" -> "https://x?page=1"),
+    )
+    assertEquals(LinkHeader.parse("""<https://x?page=2>; rel="next\""""), Map(""""next\"""" -> "https://x?page=2"))
+
   test("an unquoted rel value is read exactly like a quoted one"):
     assertEquals(LinkHeader.parse("<a?page=2>; rel=next"), Map("next" -> "a?page=2"))
 

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.read
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.access.RepositoryAccessApi
@@ -441,42 +440,50 @@ object RepositoryApi:
       exec.attempt(rail.forks(owner, name, params))
 
   private def getRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(GetOperation, RepositoryRequests.repositoryPath(owner, name), Nil)
+    CodebergRequest.read(GetOperation, RepositoryRequests.repositoryPath(owner, name), Nil)
 
   private def searchRequest(query: RepositorySearchQuery, params: PageParams): CodebergRequest =
-    read(SearchOperation, RepositoryRequests.reposPath :+ "search", RepositoryQueries.search(query, params))
+    CodebergRequest.read(
+      SearchOperation,
+      RepositoryRequests.reposPath :+ "search",
+      RepositoryQueries.search(query, params)
+    )
 
   private def branchesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListBranchesOperation, RepositoryRequests.branchesPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListBranchesOperation, RepositoryRequests.branchesPath(owner, name), PagingQuery.window(params))
 
   private def branchRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    read(GetBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments, Nil)
+    CodebergRequest.read(GetBranchOperation, RepositoryRequests.branchesPath(owner, name) ++ branch.segments, Nil)
 
   private def tagsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListTagsOperation, PublishingRequests.tagsPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListTagsOperation, PublishingRequests.tagsPath(owner, name), PagingQuery.window(params))
 
   private def commitsRequest(owner: Owner, name: RepoName, query: CommitQuery, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListCommitsOperation,
       RepositoryRequests.commitsPath(owner, name),
       RepositoryQueries.commits(query.sha, query.path, query.not) ++ PagingQuery.window(params),
     )
 
   private def releasesRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListReleasesOperation, PublishingRequests.releasesPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListReleasesOperation, PublishingRequests.releasesPath(owner, name), PagingQuery.window(params))
 
   private def releaseRequest(owner: Owner, name: RepoName, id: ReleaseId): CodebergRequest =
-    read(GetReleaseOperation, PublishingRequests.releasePath(owner, name, id), Nil)
+    CodebergRequest.read(GetReleaseOperation, PublishingRequests.releasePath(owner, name, id), Nil)
 
   private def topicsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListTopicsOperation, PublishingRequests.topicsPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListTopicsOperation, PublishingRequests.topicsPath(owner, name), PagingQuery.window(params))
 
   private def contentsRequest(owner: Owner, name: RepoName, path: ContentPath, ref: Option[RefName]): CodebergRequest =
-    read(
+    CodebergRequest.read(
       GetContentsOperation,
       RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       GitDataQueries.atRef(ref),
     )
 
   private def forksRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListForksOperation, RepositoryRequests.repositoryPath(owner, name) :+ "forks", PagingQuery.window(params))
+    CodebergRequest.read(
+      ListForksOperation,
+      RepositoryRequests.repositoryPath(owner, name) :+ "forks",
+      PagingQuery.window(params)
+    )

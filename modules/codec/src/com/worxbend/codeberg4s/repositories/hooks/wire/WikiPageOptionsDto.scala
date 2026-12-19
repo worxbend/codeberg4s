@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s.repositories.hooks.wire
 
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.FileContent
 import com.worxbend.codeberg4s.repositories.hooks.{CreateWikiPage, EditWikiPage, WikiPageName}
 import com.worxbend.codeberg4s.syntax.discard
@@ -45,8 +45,8 @@ private[codeberg4s] object WikiPageOptionsDto:
       content: FileContent,
       message: Option[String],
   ): String =
-    val builder   = VectorBuilder[(String, JsonValue)]()
-    title.foreach(page   => builder.addOne(TitleKey -> JsonValue.Str(page.value)).discard)
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStrOf(builder, TitleKey, title)(_.value)
     builder.addOne(ContentKey -> JsonValue.Str(content.raw)).discard
-    message.foreach(text => builder.addOne(MessageKey -> JsonValue.Str(text)).discard)
+    WireValues.appendStr(builder, MessageKey, message)
     Json.render(JsonValue.Obj(builder.result()))

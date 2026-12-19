@@ -72,3 +72,31 @@ final class CodebergResponsePagingSuite extends FunSuite:
 
   test("an unreadable link header is not an error, it is simply no links"):
     assertEquals(responseWith("link" -> List("nonsense")).links, Map.empty[String, String])
+
+  test("a malformed sibling Link header with an unclosed quote or angle bracket does not corrupt a valid sibling"):
+    val unclosedQuote = responseWith(
+      "link" -> List(
+        "<https://x/api?page=1>; title=\"unclosed",
+        "<https://x/api?page=2>; rel=\"next\"",
+      )
+    )
+    assertEquals(unclosedQuote.nextPage, Some(page(2)))
+
+    val unclosedAngle = responseWith(
+      "link" -> List(
+        "<https://x/api?page=1",
+        "<https://x/api?page=3>; rel=\"next\"",
+      )
+    )
+    assertEquals(unclosedAngle.nextPage, Some(page(3)))
+
+  test("multi-line Link headers preserve first-occurrence-wins across lines and ignore blank lines"):
+    val response = responseWith(
+      "link" -> List(
+        "   ",
+        "<https://x/api?page=2>; rel=\"next\"",
+        "<https://x/api?page=9>; rel=\"next\", <https://x/api?page=12>; rel=\"last\"",
+      )
+    )
+    assertEquals(response.nextPage, Some(page(2)))
+    assertEquals(response.lastPage, Some(page(12)))

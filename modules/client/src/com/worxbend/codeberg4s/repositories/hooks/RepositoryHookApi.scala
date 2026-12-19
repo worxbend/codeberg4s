@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.hooks
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.hooks.wire.{HookOptionDto, HookQueries}
@@ -345,13 +344,18 @@ object RepositoryHookApi:
     WebhookScopeRequests.delete(DeleteOperation, hooksPath(owner, name), id)
 
   private def testRequest(owner: Owner, name: RepoName, id: HookId, ref: Option[String]): CodebergRequest =
-    bodiless(TestOperation, HttpMethod.Post, hookPath(owner, name, id) :+ "tests", HookQueries.hookTest(ref))
+    CodebergRequest.bodiless(
+      TestOperation,
+      HttpMethod.Post,
+      hookPath(owner, name, id) :+ "tests",
+      HookQueries.hookTest(ref)
+    )
 
   private def gitHooksRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListGitHooksOperation, gitHooksPath(owner, name), Nil)
+    CodebergRequest.read(ListGitHooksOperation, gitHooksPath(owner, name), Nil)
 
   private def gitHookRequest(owner: Owner, name: RepoName, hook: GitHookName): CodebergRequest =
-    read(GetGitHookOperation, gitHookPath(owner, name, hook), Nil)
+    CodebergRequest.read(GetGitHookOperation, gitHookPath(owner, name, hook), Nil)
 
   private def editGitHookRequest(
       owner: Owner,
@@ -359,7 +363,7 @@ object RepositoryHookApi:
       hook: GitHookName,
       command: EditGitHook,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditGitHookOperation,
       HttpMethod.Patch,
       gitHookPath(owner, name, hook),
@@ -367,7 +371,7 @@ object RepositoryHookApi:
     )
 
   private def deleteGitHookRequest(owner: Owner, name: RepoName, hook: GitHookName): CodebergRequest =
-    remove(DeleteGitHookOperation, gitHookPath(owner, name, hook))
+    CodebergRequest.remove(DeleteGitHookOperation, gitHookPath(owner, name, hook))
 
   private def hooksPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ "hooks"

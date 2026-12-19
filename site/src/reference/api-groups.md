@@ -1,8 +1,8 @@
 # API groups
 
 For anyone looking for where an endpoint lives. Eight accessors hang off
-`CodebergClient`; five of them nest further groups, for **51 API classes** in
-total (8 top-level groups and 43 nested groups).
+`CodebergClient`; five of them nest further groups, for **52 API classes** in
+total (8 top-level groups and 44 nested groups).
 
 Every class listed here has the same two-rail shape: the methods on the class
 itself return `Future[A]` and fail with `CodebergException`, and the identical
@@ -22,9 +22,9 @@ guessable from the HTTP method, so read it before assuming.
 | `client.version` | `com.worxbend.codeberg4s.VersionApi` | 1 | — |
 | `client.repos` | `com.worxbend.codeberg4s.repositories.RepositoryApi` | 11 | 18 |
 | `client.users` | `com.worxbend.codeberg4s.users.UserApi` | 8 | 8 |
-| `client.issues` | `com.worxbend.codeberg4s.issues.IssueApi` | 14 | 9 |
+| `client.issues` | `com.worxbend.codeberg4s.issues.IssueApi` | 16 | 9 |
 | `client.pulls` | `com.worxbend.codeberg4s.pulls.PullRequestApi` | 13 | 2 |
-| `client.organizations` | `com.worxbend.codeberg4s.organizations.OrganizationApi` | 15 | 6 |
+| `client.organizations` | `com.worxbend.codeberg4s.organizations.OrganizationApi` | 15 | 7 |
 | `client.notifications` | `com.worxbend.codeberg4s.notifications.NotificationApi` | 7 | — |
 | `client.misc` | `com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi` | 17 | — |
 
@@ -58,7 +58,7 @@ record full of nullable fields.
 
 | Accessor | Class | Operations | Covers |
 | --- | --- | ---: | --- |
-| `client.repos.actions` | `repositories.actions.RepositoryActionApi` | 14 | a repository's Actions record: runs, jobs, tasks, artifacts, workflow dispatch, and the two ZIP downloads |
+| `client.repos.actions` | `repositories.actions.RepositoryActionApi` | 17 | a repository's Actions record: runs, run cancel/rerun, jobs, job rerun/logs, tasks, artifacts, workflow dispatch, and the two ZIP downloads |
 | `client.repos.actions.config` | `repositories.actions.RepositoryActionConfigApi` | 13 | what those runs run on and with: runners, secrets, variables |
 | `client.repos.git` | `repositories.gitdata.RepositoryGitApi` | 13 | raw Git data and commit-level reads: blobs, trees, refs, notes, annotated tags, comparison, diffpatch |
 | `client.repos.git.statuses` | `repositories.gitdata.CommitStatusApi` | 3 | what CI said about a commit, and which pull request brought it |
@@ -123,7 +123,7 @@ names an account. Do not assume the second family is anonymous — see
 | Accessor | Class | Operations | Covers |
 | --- | --- | ---: | --- |
 | `client.users.account` | `users.account.UserAccountApi` | 10 | the authenticated account itself: settings, avatar, email addresses, its repositories and teams |
-| `client.users.actions` | `users.account.UserActionApi` | 12 | the authenticated account's own Actions configuration: runners, secrets, variables |
+| `client.users.actions` | `users.account.UserActionApi` | 13 | the authenticated account's own Actions configuration and runner job search: runners, runner jobs, secrets, variables |
 | `client.users.applications` | `users.account.UserApplicationApi` | 5 | the OAuth2 applications the account has registered |
 | `client.users.hooks` | `users.account.UserHookApi` | 5 | the webhooks the account owns |
 | `client.users.quota` | `users.account.UserQuotaApi` | 5 | what the account may store, and what is taking up the room |
@@ -131,24 +131,27 @@ names an account. Do not assume the second family is anonymous — see
 | `client.users.keys` | `users.social.UserKeyApi` | 10 | SSH keys, GPG keys, and the handshake that proves a GPG key |
 | `client.users.tokens` | `users.social.UserTokenApi` | 3 | personal access tokens: listing, minting, revoking |
 
-Three endpoint families in the library return a working credential on success:
+Four endpoint families in the library return a working credential on success:
 `UserTokenApi.create` (`client.users.tokens.create`) returns a one-time
 `ApiToken` inside `CreatedAccessToken`; `UserApplicationApi.create` and
 `.update` (`client.users.applications`) return an `OAuth2Application` carrying
-an optional one-time `ClientSecret`; and `registerRunner` on
+an optional one-time `ClientSecret`; `registerRunner` on
 `RepositoryActionConfigApi`, `OrganizationActionApi`, and `UserActionApi`
 (`client.repos.actions.config`, `client.organizations.actions`,
 `client.users.actions`) returns a `RegisteredRunner` carrying a one-time
-`RunnerRegistrationToken`. Each credential type renders as `***` everywhere.
+`RunnerRegistrationToken`; and `TeamInvitationApi` read operations
+(`client.organizations.invitations`: `teamInvitations`, `teamInvitation`,
+`myInvitations`, `myInvitation`) return `TeamInvite` values carrying an optional
+live `TeamInviteToken`. Each credential type renders as `***` everywhere.
 See [Authentication](../guides/02-authentication.md).
 
 ---
 
 ## `client.issues` — issues
 
-**14 operations:** `list`, `get`, `create`, `edit`, `listComments`,
+**16 operations** (17 methods including the `setDeadline` optional-instant overload): `list`, `get`, `create`, `edit`, `listComments`,
 `createComment`, `listLabels`, `createLabel`, `listMilestones`, `getMilestone`,
-`search`, `delete`, `setDeadline`, `timeline`
+`search`, `delete`, `setDeadline`, `lock`, `unlock`, `timeline`
 
 Filters are one `IssueQuery` value rather than eight optional parameters, and an
 issue's `state` is a `LifecycleState` ADT whose `Closed` case carries the closing
@@ -224,6 +227,7 @@ why `getTeam` takes only an id.
 | `client.organizations.teamAdmin` | `organizations.OrganizationTeamApi` | 11 | creating and changing teams, and deciding who and what they reach |
 | `client.organizations.quota` | `organizations.OrganizationQuotaApi` | 5 | the organisation's storage limits, usage, and what is using it |
 | `client.organizations.actions` | `organizations.actions.OrganizationActionApi` | 13 | the runners the organisation owns, and the secrets and variables its repositories inherit |
+| `client.organizations.invitations` | `organizations.TeamInvitationApi` | 7 | pending team invitations: listing, reading, revoking, accepting and declining |
 
 `teamAdmin` is named that way because `client.organizations.teams` is already an
 operation — the listing — on `OrganizationApi`.
@@ -272,7 +276,7 @@ checklist and the honest percentage.
 No group carries its own `listAll`. Walking every page of any listing is
 `com.worxbend.codeberg4s.paging.PageWalk`, which takes the listing operation as
 an argument — see [Pagination](../guides/04-pagination.md) for why the rule lives
-in one place rather than fifty-one.
+in one place rather than fifty-two.
 
 ## Reading the Scaladoc
 

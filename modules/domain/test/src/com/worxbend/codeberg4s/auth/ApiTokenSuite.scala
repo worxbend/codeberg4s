@@ -56,6 +56,12 @@ final class ApiTokenSuite extends FunSuite:
   test("tokens with different material are not equal"):
     assertNotEquals(token(Secret), token("cb-other-secret"))
 
+  test("a token is not equal to values of other types"):
+    val parsed   = token(Secret)
+    val password = Password.from(Secret).fold(e => fail(e.message), identity)
+    assert(!parsed.equals(Secret))
+    assert(!parsed.equals(password))
+
   private def token(value: String): ApiToken =
     ApiToken.from(value) match
       case Right(parsed) => parsed

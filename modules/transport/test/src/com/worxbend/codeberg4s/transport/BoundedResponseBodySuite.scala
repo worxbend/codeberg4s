@@ -197,37 +197,65 @@ final class BoundedResponseBodySuite extends FunSuite:
         case other              => fail(s"boxed fatal close became an ordinary result: $other")
       assertEquals(stream.closes.get(), 1)
 
-  for (label, closing) <- List(
-                            "a nonfatal close IOException" -> (() => IOException("secondary close failure")),
-                            "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
-                            "a raw interrupted close" -> (() => InterruptedException("close")),
-                            "a boxed fatal close"     ->
-                              (() =>
-                                ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
-                              ),
-                            "a secondary fatal close" -> (() => LinkageError("synthetic secondary fatal close")),
-                          )
+  for (label, closing, expectsInterrupt) <- List(
+                                              (
+                                                "a nonfatal close IOException",
+                                                () => IOException("secondary close failure"),
+                                                false
+                                              ),
+                                              (
+                                                "an interrupt-caused close IOException",
+                                                () => IOException("close", InterruptedException()),
+                                                false,
+                                              ),
+                                              ("a raw interrupted close", () => InterruptedException("close"), true),
+                                              (
+                                                "a boxed fatal close",
+                                                ()                           =>
+                                                  ExecutionException(
+                                                    "boxed fatal close",
+                                                    LinkageError("synthetic boxed close failure"),
+                                                  ),
+                                                false,
+                                              ),
+                                              (
+                                                "a secondary fatal close",
+                                                () => LinkageError("synthetic secondary fatal close"),
+                                                false
+                                              ),
+                                            )
   do
     test(s"a fatal primary read throwable wins unmutated over $label"):
       val primary   = LinkageError("synthetic fatal primary read failure")
       val secondary = closing()
       val stream    = ClosingFailureStream(failingRead(primary), secondary)
       assertEscapesUnmutated(stream, primary, secondary)
+      assertEquals(Thread.interrupted(), expectsInterrupt)
 
-  for (label, closing) <- List(
-                            "an interrupt-caused close IOException" -> (() => IOException("close", InterruptedException())),
-                            "a raw interrupted close" -> (() => InterruptedException("close")),
-                            "a boxed fatal close"     ->
-                              (() =>
-                                ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))
-                              ),
-                          )
+  for (label, closing, expectsInterrupt) <- List(
+                                              (
+                                                "an interrupt-caused close IOException",
+                                                () => IOException("close", InterruptedException()),
+                                                false,
+                                              ),
+                                              ("a raw interrupted close", () => InterruptedException("close"), true),
+                                              (
+                                                "a boxed fatal close",
+                                                ()                           =>
+                                                  ExecutionException(
+                                                    "boxed fatal close",
+                                                    LinkageError("synthetic boxed close failure"),
+                                                  ),
+                                                false,
+                                              ),
+                                            )
   do
     test(s"a boxed fatal primary retains precedence unmutated over $label"):
       val primary   = ExecutionException("boxed fatal primary", LinkageError("synthetic boxed primary failure"))
       val secondary = closing()
       val stream    = ClosingFailureStream(failingRead(primary), secondary)
       assertEscapesUnmutated(stream, primary, secondary)
+      assertEquals(Thread.interrupted(), expectsInterrupt)
 
   test("an over-budget primary cause chain retains precedence unmutated over a boxed fatal close"):
     val primary   = List.fill(65)(IOException("chain")).reduceLeft((inner, _) => IOException("wrap", inner))
@@ -243,6 +271,16 @@ final class BoundedResponseBodySuite extends FunSuite:
       interruptPrimary,
       interruptClose
     )
+    assert(!Thread.interrupted())
+
+    val interruptPrimaryRaw = IOException("read", InterruptedException("read interrupted"))
+    val rawInterruptClose   = InterruptedException("close interrupted")
+    assertEscapesUnmutated(
+      ClosingFailureStream(failingRead(interruptPrimaryRaw), rawInterruptClose),
+      interruptPrimaryRaw,
+      rawInterruptClose
+    )
+    assert(Thread.interrupted(), "discarding a raw secondary InterruptedException must restore interrupt status")
 
     val interruptPrimary2 = IOException("read", InterruptedException("read interrupted"))
     val boxedFatalClose   = ExecutionException("boxed fatal close", LinkageError("synthetic boxed close failure"))

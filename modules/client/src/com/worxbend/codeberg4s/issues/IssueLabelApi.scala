@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.IssueLabelsOptionDto
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
@@ -325,7 +324,7 @@ object IssueLabelApi:
     LabelScopeRequests.delete(DeleteOperation, IssueRequests.labelsPath(owner, name), id)
 
   private def listOnIssueRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    read(ListOnIssueOperation, issueLabelsPath(owner, name, number), Nil)
+    CodebergRequest.read(ListOnIssueOperation, issueLabelsPath(owner, name, number), Nil)
 
   private def addToIssueRequest(
       owner: Owner,
@@ -333,7 +332,7 @@ object IssueLabelApi:
       number: IssueNumber,
       command: LabelUpdate,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddToIssueOperation,
       HttpMethod.Post,
       issueLabelsPath(owner, name, number),
@@ -346,7 +345,7 @@ object IssueLabelApi:
       number: IssueNumber,
       command: LabelUpdate,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       ReplaceOnIssueOperation,
       HttpMethod.Put,
       issueLabelsPath(owner, name, number),
@@ -365,7 +364,7 @@ object IssueLabelApi:
       label: LabelRef,
       command: LabelRemoval,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       RemoveFromIssueOperation,
       issueLabelsPath(owner, name, number) :+ label.pathSegment,
       IssueLabelsOptionDto.renderRemoval(command),
@@ -377,7 +376,7 @@ object IssueLabelApi:
       number: IssueNumber,
       command: LabelRemoval,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       ClearOnIssueOperation,
       issueLabelsPath(owner, name, number),
       IssueLabelsOptionDto.renderRemoval(command),

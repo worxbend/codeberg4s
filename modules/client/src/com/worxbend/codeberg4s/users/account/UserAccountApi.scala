@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.Team
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -363,10 +362,10 @@ object UserAccountApi:
       exec.attempt(rail.teams(params))
 
   private def settingsRequest: CodebergRequest =
-    read(SettingsOperation, settingsPath, Nil)
+    CodebergRequest.read(SettingsOperation, settingsPath, Nil)
 
   private def updateSettingsRequest(command: UpdateUserSettings): CodebergRequest =
-    write(
+    CodebergRequest.write(
       UpdateSettingsOperation,
       HttpMethod.Patch,
       settingsPath,
@@ -374,7 +373,7 @@ object UserAccountApi:
     )
 
   private def updateAvatarRequest(image: AvatarImage): CodebergRequest =
-    write(
+    CodebergRequest.write(
       UpdateAvatarOperation,
       HttpMethod.Post,
       avatarPath,
@@ -382,13 +381,13 @@ object UserAccountApi:
     )
 
   private def deleteAvatarRequest: CodebergRequest =
-    remove(DeleteAvatarOperation, avatarPath)
+    CodebergRequest.remove(DeleteAvatarOperation, avatarPath)
 
   private def emailsRequest: CodebergRequest =
-    read(EmailsOperation, emailsPath, Nil)
+    CodebergRequest.read(EmailsOperation, emailsPath, Nil)
 
   private def addEmailsRequest(addresses: Vector[EmailAddress]): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddEmailsOperation,
       HttpMethod.Post,
       emailsPath,
@@ -396,17 +395,17 @@ object UserAccountApi:
     )
 
   private def deleteEmailsRequest(addresses: Vector[EmailAddress]): CodebergRequest =
-    removeWithBody(DeleteEmailsOperation, emailsPath, AccountOptionDto.renderEmails(addresses))
+    CodebergRequest.removeWithBody(DeleteEmailsOperation, emailsPath, AccountOptionDto.renderEmails(addresses))
 
   private def repositoriesRequest(order: RepositoryOrder, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       RepositoriesOperation,
       repositoriesPath,
       PagingQuery.window(params) ++ AccountQueries.repositoryOrder(order),
     )
 
   private def createRepositoryRequest(command: CreateRepository): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateRepositoryOperation,
       HttpMethod.Post,
       repositoriesPath,
@@ -414,7 +413,7 @@ object UserAccountApi:
     )
 
   private def teamsRequest(params: PageParams): CodebergRequest =
-    read(TeamsOperation, AccountRequests.path("teams"), PagingQuery.window(params))
+    CodebergRequest.read(TeamsOperation, AccountRequests.path("teams"), PagingQuery.window(params))
 
   private def settingsPath: List[String] =
     AccountRequests.path("settings")

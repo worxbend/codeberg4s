@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.{ApiErrorBody, CallContext, CodebergConfig, Codeb
 
 import scala.annotation.tailrec
 import scala.concurrent.duration.FiniteDuration
-import scala.util.Try
+import scala.util.control.NonFatal
 
 import java.lang.StringBuilder as JStringBuilder
 
@@ -310,58 +310,84 @@ final class ApiPipeline[F[_]](
   private def sendAndSettle[A](plan: ApiPipeline.Plan[A], started: Long): F[AttemptOutcome[A]] =
     val uri = if !hasTelemetry && ignoresRedactedUri then "" else plan.uri
     http.send(plan.request, uri, plan.maxBodyBytes).flatMap: sent =>
-      timer.nowMillis.flatMap: finished =>
-        settle(plan, ApiPipeline.elapsedMillis(started, finished), sent)
+      if hasTelemetry then
+        timer.nowMillis.flatMap: finished =>
+          settleObserved(plan, ApiPipeline.elapsedMillis(started, finished), sent)
+      else settleSilent(plan, started, sent)
 
-  private def settle[A](
+  private def settleObserved[A](
       plan: ApiPipeline.Plan[A],
       elapsedMs: Long,
       sent: Either[TransportFailure, CodebergResponse],
   ): F[AttemptOutcome[A]] =
     sent match
-      case Left(failure)   =>
-        val ctx   = contextOf(plan, None, elapsedMs)
-        val cause = plan.disclosure match
-          case ApiPipeline.Disclosure.Ordinary => diagnostics.cause(failure.cause)
-          case ApiPipeline.Disclosure.Withheld => diagnostics.withheldCause(failure.cause)
-        failedWith(ctx, CodebergError.Transport(ctx, cause), None)
+      case Left(failure)   => settleTransportFailure(plan, elapsedMs, failure)
       case Right(response) =>
-        if hasTelemetry then
-          val ctx = contextOf(plan, response.rawRequestId, elapsedMs)
-          observe(telemetry.onResponse(ctx, response.status)).flatMap: _ =>
-            settleResponse(plan, response, elapsedMs, Some(ctx))
-        else settleResponse(plan, response, elapsedMs, None)
+        val ctx = contextOf(plan, response.rawRequestId, elapsedMs)
+        observe(telemetry.onResponse(ctx, response.status)).flatMap: _ =>
+          settleObservedResponse(plan, response, ctx)
 
-  private def settleResponse[A](
+  private def settleObservedResponse[A](
       plan: ApiPipeline.Plan[A],
       response: CodebergResponse,
-      elapsedMs: Long,
-      observedCtx: Option[CallContext],
+      ctx: CallContext,
   ): F[AttemptOutcome[A]] =
     val status = response.status
     plan.answered(status) match
       case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
-      case None if StatusMapping.isSuccess(status) => succeed(plan, response, elapsedMs, observedCtx)
-      case None                                    =>
-        val ctx        = observedCtx.getOrElse(contextOf(plan, response.rawRequestId, elapsedMs))
-        val retryAfter = response.retryAfter
-        val body       = plan.disclosure match
-          case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
-          case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
-        val error      = StatusMapping.toError(ctx, status, body, retryAfter)
-        failedWith(ctx, error, retryAfter)
+      case None if StatusMapping.isSuccess(status) =>
+        plan.onSuccess(response) match
+          case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
+          case Left(buildErr) => failedWith(ctx, buildErr(ctx), None)
+      case None                                    => settleApiFailure(plan, response, ctx)
 
-  private def succeed[A](
+  private def settleSilent[A](
+      plan: ApiPipeline.Plan[A],
+      started: Long,
+      sent: Either[TransportFailure, CodebergResponse],
+  ): F[AttemptOutcome[A]] =
+    sent match
+      case Left(failure)   =>
+        timer.nowMillis.flatMap: finished =>
+          settleTransportFailure(plan, ApiPipeline.elapsedMillis(started, finished), failure)
+      case Right(response) =>
+        val status = response.status
+        plan.answered(status) match
+          case Some(value)                             => exec.pure(AttemptOutcome.succeeded(value))
+          case None if StatusMapping.isSuccess(status) =>
+            plan.onSuccess(response) match
+              case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
+              case Left(buildErr) =>
+                timer.nowMillis.flatMap: finished =>
+                  val ctx = contextOf(plan, response.rawRequestId, ApiPipeline.elapsedMillis(started, finished))
+                  failedWith(ctx, buildErr(ctx), None)
+          case None                                    =>
+            timer.nowMillis.flatMap: finished =>
+              val ctx = contextOf(plan, response.rawRequestId, ApiPipeline.elapsedMillis(started, finished))
+              settleApiFailure(plan, response, ctx)
+
+  private def settleTransportFailure[A](
+      plan: ApiPipeline.Plan[A],
+      elapsedMs: Long,
+      failure: TransportFailure,
+  ): F[AttemptOutcome[A]] =
+    val ctx   = contextOf(plan, None, elapsedMs)
+    val cause = plan.disclosure match
+      case ApiPipeline.Disclosure.Ordinary => diagnostics.cause(failure.cause)
+      case ApiPipeline.Disclosure.Withheld => diagnostics.withheldCause(failure.cause)
+    failedWith(ctx, CodebergError.Transport(ctx, cause), None)
+
+  private def settleApiFailure[A](
       plan: ApiPipeline.Plan[A],
       response: CodebergResponse,
-      elapsedMs: Long,
-      observedCtx: Option[CallContext],
+      ctx: CallContext,
   ): F[AttemptOutcome[A]] =
-    plan.onSuccess(response) match
-      case Right(value)   => exec.pure(AttemptOutcome.succeeded(value))
-      case Left(buildErr) =>
-        val ctx = observedCtx.getOrElse(contextOf(plan, response.rawRequestId, elapsedMs))
-        failedWith(ctx, buildErr(ctx), None)
+    val retryAfter = response.retryAfter
+    val body       = plan.disclosure match
+      case ApiPipeline.Disclosure.Ordinary => parsedErrorBody(response.body)
+      case ApiPipeline.Disclosure.Withheld => ApiErrorBody.Empty
+    val error      = StatusMapping.toError(ctx, response.status, body, retryAfter)
+    failedWith(ctx, error, retryAfter)
 
   private def failedWith[A](
       ctx: CallContext,
@@ -417,7 +443,9 @@ final class ApiPipeline[F[_]](
   private def parsedErrorBody(body: ResponseBody): ApiErrorBody =
     if body.size > ApiPipeline.MaxErrorBodyBytes || body.isBlank then ApiErrorBody.Empty
     else
-      val parsed = Try(errorBody(body.text)).getOrElse(ApiErrorBody.Empty)
+      val parsed =
+        try errorBody(body.text)
+        catch case NonFatal(error) if !FailureCauses.mustPropagate(error) => ApiErrorBody.Empty
       ApiErrorBody(
         parsed.message.map(value => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),
         parsed.url.map(value     => diagnostics.prefix(value, CodebergError.MaxSnippetLength)),

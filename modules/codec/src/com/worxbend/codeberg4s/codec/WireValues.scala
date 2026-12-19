@@ -16,9 +16,6 @@ import scala.collection.immutable.VectorBuilder
   */
 private[codeberg4s] object WireValues:
 
-  private val EmptyArr: JsonValue = JsonValue.Arr(Vector.empty)
-  private val True: JsonValue     = JsonValue.Bool(true)
-
   /** One identifier as a JSON number. */
   def identifier(value: Long): JsonValue =
     JsonValue.Num(value)
@@ -60,11 +57,14 @@ private[codeberg4s] object WireValues:
 
   /** Appends `key -> JsonValue.Bool(value)` to `builder` when `value` is present. */
   def appendBool(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Boolean]): Unit =
-    appendValue(builder, key, value)(JsonValue.Bool.apply)
+    value match
+      case Some(true)  => builder.addOne(key -> JsonValue.True).discard
+      case Some(false) => builder.addOne(key -> JsonValue.False).discard
+      case None        => ()
 
   /** Appends `key -> JsonValue.Bool(true)` to `builder` when `flag` is `true`. */
   def appendTrue(builder: VectorBuilder[(String, JsonValue)], key: String, flag: Boolean): Unit =
-    if flag then builder.addOne(key -> True).discard
+    if flag then builder.addOne(key -> JsonValue.True).discard
 
   /** Appends `key -> WireValues.whole(value)` to `builder` when `value` is present. */
   def appendWhole(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[Long]): Unit =
@@ -103,7 +103,7 @@ private[codeberg4s] object WireValues:
       case None          => ()
 
   private def arrayOf[A](values: Vector[A])(render: A => JsonValue): JsonValue =
-    if values.isEmpty then EmptyArr
+    if values.isEmpty then JsonValue.EmptyArr
     else
       val builder                         = Vector.newBuilder[JsonValue]
       builder.sizeHint(values.size)

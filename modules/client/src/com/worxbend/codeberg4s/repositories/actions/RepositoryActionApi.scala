@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.actions
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, CodebergResponse, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.actions.ActionRequests.actionsPath
@@ -55,9 +54,9 @@ import scala.concurrent.Future
   * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Writes are decided per endpoint and each
   * decision is justified where it is made:
   *
-  *   - every `POST` ([[cancelRun]], [[dispatchWorkflow]]) uses [[com.worxbend.codeberg4s.core.RetryEligibility.Never]].
-  *     Forgejo offers no idempotency key, so a repeated dispatch produces a second run and repeating a cancellation
-  *     after a lost response can return `400`;
+  *   - every `POST` ([[cancelRun]], [[rerunRun]], [[rerunJob]], [[dispatchWorkflow]]) uses
+  *     [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]. Forgejo offers no idempotency key, so a repeated
+  *     dispatch produces a second run and repeating a cancellation or rerun after a lost response can return `400`;
   *   - a `DELETE` addressed by a server-issued id ([[deleteArtifact]], [[deleteRun]]) uses
   *     [[com.worxbend.codeberg4s.core.RetryEligibility.AlwaysRetry]] because doing it twice leaves the instance in the
   *     state doing it once would have, with one consequence a caller has to know: if the first attempt succeeded and
@@ -562,23 +561,23 @@ object RepositoryActionApi:
       query: ArtifactQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListArtifactsOperation,
       artifactsPath(owner, name),
       ActionQueries.artifacts(query) ++ PagingQuery.window(params),
     )
 
   private def artifactRequest(owner: Owner, name: RepoName, id: ArtifactId): CodebergRequest =
-    read(GetArtifactOperation, artifactPath(owner, name, id), Nil)
+    CodebergRequest.read(GetArtifactOperation, artifactPath(owner, name, id), Nil)
 
   private def deleteArtifactRequest(owner: Owner, name: RepoName, id: ArtifactId): CodebergRequest =
-    remove(DeleteArtifactOperation, artifactPath(owner, name, id))
+    CodebergRequest.remove(DeleteArtifactOperation, artifactPath(owner, name, id))
 
   private def downloadArtifactRequest(owner: Owner, name: RepoName, id: ArtifactId): CodebergRequest =
-    read(DownloadArtifactOperation, artifactPath(owner, name, id) :+ "zip", Nil)
+    CodebergRequest.read(DownloadArtifactOperation, artifactPath(owner, name, id) :+ "zip", Nil)
 
   private def downloadRunLogsRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    read(DownloadRunLogsOperation, runPath(owner, name, id) :+ "logs", Nil)
+    CodebergRequest.read(DownloadRunLogsOperation, runPath(owner, name, id) :+ "logs", Nil)
 
   private def runsRequest(
       owner: Owner,
@@ -586,25 +585,29 @@ object RepositoryActionApi:
       query: ActionRunQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(ListRunsOperation, runsPath(owner, name), ActionQueries.runs(query) ++ PagingQuery.window(params))
+    CodebergRequest.read(
+      ListRunsOperation,
+      runsPath(owner, name),
+      ActionQueries.runs(query) ++ PagingQuery.window(params)
+    )
 
   private def runRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    read(GetRunOperation, runPath(owner, name, id), Nil)
+    CodebergRequest.read(GetRunOperation, runPath(owner, name, id), Nil)
 
   private def deleteRunRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    remove(DeleteRunOperation, runPath(owner, name, id))
+    CodebergRequest.remove(DeleteRunOperation, runPath(owner, name, id))
 
   private def cancelRunRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    bodiless(CancelRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "cancel")
+    CodebergRequest.bodiless(CancelRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "cancel")
 
   private def rerunRunRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    bodiless(RerunRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "rerun")
+    CodebergRequest.bodiless(RerunRunOperation, HttpMethod.Post, runPath(owner, name, id) :+ "rerun")
 
   private def jobRequest(owner: Owner, name: RepoName, id: JobId): CodebergRequest =
-    read(GetJobOperation, jobPath(owner, name, id), Nil)
+    CodebergRequest.read(GetJobOperation, jobPath(owner, name, id), Nil)
 
   private def rerunJobRequest(owner: Owner, name: RepoName, id: JobId): CodebergRequest =
-    bodiless(RerunJobOperation, HttpMethod.Post, jobPath(owner, name, id) :+ "rerun")
+    CodebergRequest.bodiless(RerunJobOperation, HttpMethod.Post, jobPath(owner, name, id) :+ "rerun")
 
   private def runArtifactsRequest(
       owner: Owner,
@@ -613,14 +616,14 @@ object RepositoryActionApi:
       query: ArtifactQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListRunArtifactsOperation,
       runPath(owner, name, id) :+ "artifacts",
       ActionQueries.artifacts(query) ++ PagingQuery.window(params),
     )
 
   private def runJobsRequest(owner: Owner, name: RepoName, id: RunId): CodebergRequest =
-    read(ListRunJobsOperation, runPath(owner, name, id) :+ "jobs", Nil)
+    CodebergRequest.read(ListRunJobsOperation, runPath(owner, name, id) :+ "jobs", Nil)
 
   private def jobLogsRequest(
       owner: Owner,
@@ -628,7 +631,7 @@ object RepositoryActionApi:
       id: JobId,
       query: JobLogQuery,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       JobLogsOperation,
       jobPath(owner, name, id) :+ "logs",
       ActionQueries.jobLogsQuery(query),
@@ -640,7 +643,7 @@ object RepositoryActionApi:
       query: ActionTaskQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListTasksOperation,
       actionsPath(owner, name) :+ "tasks",
       ActionQueries.tasks(query) ++ PagingQuery.window(params),
@@ -652,7 +655,7 @@ object RepositoryActionApi:
       workflow: WorkflowFileName,
       command: DispatchWorkflow,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       DispatchWorkflowOperation,
       HttpMethod.Post,
       actionsPath(owner, name) ++ List("workflows", workflow.value, "dispatches"),

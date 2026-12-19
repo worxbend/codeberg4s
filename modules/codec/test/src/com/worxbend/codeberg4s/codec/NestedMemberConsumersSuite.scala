@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s.codec
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.wire.IssueDto
+import com.worxbend.codeberg4s.organizations.wire.TeamInviteDto
 import com.worxbend.codeberg4s.quota.wire.{QuotaGroupDto, QuotaInfoDto, QuotaRuleDto}
 import com.worxbend.codeberg4s.repositories.access.wire.{
   BranchProtectionDto,
@@ -11,6 +12,7 @@ import com.worxbend.codeberg4s.repositories.access.wire.{
   TagProtectionWire
 }
 import com.worxbend.codeberg4s.repositories.actions.wire.{
+  ActionRunJobDetailsDto,
   ActionRunJobDto,
   ActionRunnerDto,
   DispatchedWorkflowRunDto,
@@ -175,6 +177,28 @@ final class NestedMemberConsumersSuite extends FunSuite:
     assertEquals(
       path[Vector[ActionRunJobDto]]("""[{},{"runs_on":["ubuntu",7]}]"""),
       Some("$[1].runs_on[1]"),
+    )
+
+  Vector("needs", "runs_on").foreach: field =>
+    test(s"action run job details $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[ActionRunJobDetailsDto](field)
+
+  test("action run job details steps reject malformed members and retain container leniency and outer indexes"):
+    Vector("null", "7", "[]", "\"bad\"").foreach: bad =>
+      assertEquals(path[ActionRunJobDetailsDto](s"""{"steps":[{},$bad]}"""), Some("$.steps[1]"))
+    Vector("[]", "null", "\"wrong-kind\"", "{}", "7").foreach: container =>
+      assert(Json.decode[ActionRunJobDetailsDto](s"""{"steps":$container}""").isRight)
+    assert(Json.decode[ActionRunJobDetailsDto]("{}").isRight)
+    assertEquals(
+      path[Vector[ActionRunJobDetailsDto]]("""[{},{"steps":[{},null]}]"""),
+      Some("$[1].steps[1]"),
+    )
+
+  test("team invite expires_at rejects malformed array members and retains container leniency and outer indexes"):
+    stringArrayContract[TeamInviteDto]("expires_at")
+    assertEquals(
+      path[Vector[TeamInviteDto]]("""[{},{"expires_at":["2026-12-10T00:00:00Z",7]}]"""),
+      Some("$[1].expires_at[1]"),
     )
 
   test("dispatched workflow run jobs reject malformed string elements and retain container leniency"):

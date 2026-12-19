@@ -11,10 +11,10 @@ import java.time.Instant
   * this is what the object is. Returning the naked option would make the two indistinguishable at a call site from the
   * `unset_due_date` flag on [[EditIssue]], which is a different mechanism with different semantics.
   *
-  * [[dueDate]] is optional even though the request that produced it required one: Forgejo answers with whatever it
-  * stored, and an instance that echoes nothing is a decoding question, not a domain one.
+  * [[dueDate]] is `None` both when a deadline is cleared via `IssueApi.setDeadline(..., None)` and when the instance
+  * omits or zeroes the field.
   *
   * @param dueDate
-  *   the deadline the instance now holds, absent when it reported none
+  *   the deadline the instance now holds, `None` when cleared or when the instance omits or zeroes the field
   */
 final case class IssueDeadline private[codeberg4s] (dueDate: Option[Instant])

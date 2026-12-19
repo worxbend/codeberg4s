@@ -249,7 +249,14 @@ object CodebergClient:
       owned: Option[Backend[Future]],
       telemetry: Option[Telemetry[Future]],
   )(using ExecutionContext): CodebergClient =
-    buildWith(config, backend, owned, telemetry, () => FutureTimer(), GuardedTelemetry(_))
+    buildWith(
+      config,
+      backend,
+      owned,
+      telemetry,
+      ()   => FutureTimer(),
+      sink => if Telemetry.isNoOp(sink) then sink else GuardedTelemetry(sink),
+    )
 
   /** Internal construction seam allowing tests to exercise cleanup when setup steps fail. */
   private[codeberg4s] def buildWith(
@@ -272,8 +279,9 @@ object CodebergClient:
         // A caller's sink is wrapped so that a callback which throws, or which
         // returns a failed Future, cannot fail the request it was watching; see
         // GuardedTelemetry for why the guard belongs here and not in Exec.attempt.
-        // Telemetry.noOp is this library's own code and cannot fail, so it is left
-        // unwrapped rather than paying for a guard on every unconfigured request.
+        // Telemetry.noOp is this library's own code and cannot fail, so both the
+        // omitted default and an explicit Telemetry.noOp passed to build are left
+        // unwrapped, preserving ApiPipeline's zero-overhead bypass.
         val observer = telemetry.fold(Telemetry.noOp[Future])(guardTelemetry)
 
         // The port shares the retry scheduler: every send races the whole exchange

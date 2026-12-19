@@ -47,7 +47,7 @@ exclusion is `/api`, the Scaladoc, which Laika does not generate and therefore
 cannot see.
 
 Both guarantees are verified by breaking them on purpose:
-`Owner("forgejo")` in a snippet fails step 5, and `[x](does-not-exist.md)` fails
+`Owner("forgejo/forgejo")` in a snippet fails step 5, and `[x](does-not-exist.md)` fails
 step 6.
 
 ## Where the site can be served

@@ -14,6 +14,7 @@ import com.worxbend.codeberg4s.syntax.discard
 import munit.FunSuite
 
 import scala.collection.mutable.ListBuffer
+import scala.concurrent.duration.Duration
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.FiniteDuration
 
@@ -376,18 +377,25 @@ final class RetryEngineSuite extends FunSuite:
     assertEquals(timer.sleeps, Vector(0.millis))
 
   test("out-of-range custom JitterSource values are clamped to [0, bound]"):
-    val timer    = FakeTimer(0L)
-    val policy   = RetryPolicy.Default.copy(maxAttempts = 2, baseDelay = 100.millis, jitter = Jitter.Full)
-    val overflow = new JitterSource:
-      override def upTo(boundInclusive: Long): Long = Long.MaxValue
+    val bounds = Vector(100.millis, 750.micros)
+    val draws  = Vector(Long.MinValue, -1L, Long.MaxValue)
 
-    engine(policy, timer, overflow)
-      .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
-        Right(AttemptOutcome[String](Left(apiFailure(503)), None))
-      )
-      .discard
+    bounds.foreach: bound =>
+      draws.foreach: rawDraw =>
+        val timer    = FakeTimer(0L)
+        val policy   = RetryPolicy.Default.copy(maxAttempts = 2, baseDelay = bound, jitter = Jitter.Full)
+        val custom   = new JitterSource:
+          override def upTo(boundInclusive: Long): Long = rawDraw
+        val expected = if rawDraw < 0L then Duration.Zero else bound
 
-    assertEquals(timer.sleeps, Vector(100.millis))
+        engine(policy, timer, custom)
+          .runWith("issues.list", HttpMethod.Get, RetryEligibility.IdempotentOnly)(_ =>
+            Right(AttemptOutcome[String](Left(apiFailure(503)), None))
+          )
+          .discard
+
+        assertEquals(timer.sleeps, Vector(expected), s"bound=$bound rawDraw=$rawDraw")
+        assert(timer.sleeps.forall(sleep => sleep >= Duration.Zero && sleep <= bound))
 
   test("a DNS failure is worth attempting again"):
     val timer    = FakeTimer(0L)

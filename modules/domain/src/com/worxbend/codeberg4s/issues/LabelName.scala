@@ -7,8 +7,8 @@ import com.worxbend.codeberg4s.ValidationError
   *
   * All three uses are wire-sensitive. [[IssueQuery.withLabels]] joins names with commas into one `labels` parameter, an
   * encoding with no escape, so a name containing a comma quietly becomes two filters; [[LabelRef.ByName]] sends the
-  * name as one URL path segment, where `.` or `..` would be read as a dot segment rather than as a name. See
-  * [[FilterToken]] for both rules.
+  * name as one URL path segment, where bare `.` or `..` or a `/`-delimited `.` or `..` part would risk path traversal.
+  * See [[FilterToken]] for both rules.
   *
   * A label '''read back''' from the instance is a plain `String` on [[Label.name]] and deliberately not this type.
   * Forgejo does not forbid commas in a label name, so an existing label may well carry one, and a decoder that insisted
@@ -22,7 +22,7 @@ object LabelName:
   /** Parses a label name.
     *
     * Trims surrounding whitespace. Rejects an empty or blank value, a value containing `,`, a value containing a
-    * control character, and the traversal segments `.` and `..`.
+    * control character, bare `.` or `..`, and any value containing a `/`-delimited `.` or `..` part.
     *
     * @return
     *   the trimmed name, or a [[ValidationError]] on the `"labelName"` field

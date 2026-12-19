@@ -1,7 +1,16 @@
 package com.worxbend.codeberg4s.organizations.wire
 
 import com.worxbend.codeberg4s.JsonPath
-import com.worxbend.codeberg4s.codec.{Json, JsonDecoder, JsonFields, JsonValue, Timestamps, Wire, WireModel}
+import com.worxbend.codeberg4s.codec.{
+  Json,
+  JsonDecoder,
+  JsonFields,
+  JsonValue,
+  NestedMembers,
+  Timestamps,
+  Wire,
+  WireModel
+}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.organizations.{AcceptTeamInvite, TeamId, TeamInvite, TeamInviteId, TeamInviteToken}
 import com.worxbend.codeberg4s.users.wire.UserDto
@@ -24,7 +33,7 @@ final case class TeamInviteDto(
     invited: Option[UserDto],
     email: Option[String],
     token: Option[String],
-    isExpired: Boolean,
+    isExpired: Option[Boolean],
     createdAt: Option[String],
     expiresAt: Option[String],
 ) extends WireModel[TeamInvite]:
@@ -48,16 +57,20 @@ final case class TeamInviteDto(
       invited   = invitedUser,
       email     = email,
       token     = inviteToken,
-      isExpired = isExpired,
+      isExpired = isExpired.getOrElse(false),
       createdAt = Timestamps.parseOptional(createdAt),
       expiresAt = Timestamps.parseOptional(expiresAt),
     )
 
 object TeamInviteDto:
 
+  /** Validates consumed array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.strings(fields, at, "expires_at")
+
   /** Reads a `TeamInvite` object. Absent and `null` are the same thing for every field. */
   given JsonDecoder[TeamInviteDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): TeamInviteDto =
@@ -69,18 +82,18 @@ object TeamInviteDto:
       invited   = fields.nested("invited").map(UserDto.fromFields),
       email     = fields.text("email"),
       token     = fields.text("token"),
-      isExpired = fields.boolean("is_expired").getOrElse(false),
+      isExpired = fields.boolean("is_expired"),
       createdAt = fields.text("created_at"),
       expiresAt = readExpiresAt(fields),
     )
 
   private def readExpiresAt(fields: JsonFields): Option[String] =
     fields.value("expires_at").flatMap:
-      case JsonValue.Str(text) if text.nonEmpty => Some(text)
-      case JsonValue.Arr(items)                 =>
+      case JsonValue.Str(text) if text.trim.nonEmpty => Some(text)
+      case JsonValue.Arr(items)                      =>
         items.collectFirst:
-          case JsonValue.Str(text) if text.nonEmpty => text
-      case _                                    => None
+          case JsonValue.Str(text) if text.trim.nonEmpty => text
+      case _                                         => None
 
 /** Forgejo's `AcceptTeamInviteOptions` request model — the body of `POST /user/team_invitations/{inviteid}/accept`. */
 private[codeberg4s] object AcceptTeamInviteOptionDto:

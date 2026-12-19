@@ -1,0 +1,284 @@
+package com.worxbend.codeberg4s.paging
+
+import com.worxbend.codeberg4s.core.{CodebergResponse, Pages, ResponseBody}
+import com.worxbend.codeberg4s.syntax.discard
+import com.worxbend.codeberg4s.{CodebergError, CodebergException, PropertyBase}
+
+import org.scalacheck.Prop.forAll
+import org.scalacheck.{Gen, Prop}
+
+import scala.collection.mutable.ListBuffer
+import scala.concurrent.{ExecutionContext, Future}
+import scala.util.{Failure, Success, Try}
+
+/** Property-based laws for [[PageWalk]] across both rails and its composition with [[Pages.from]]. */
+final class PageWalkProps extends PropertyBase:
+
+  private given ExecutionContext = ExecutionContext.parasitic
+
+  private final case class PageSpec(number: PageNumber, items: Vector[Int])
+
+  private final case class ChainFixture(start: PageParams, pages: Vector[PageSpec]):
+
+    private val lookup: Map[Int, (Vector[Int], Option[PageNumber])] =
+      pages.zipWithIndex.map {
+        case (spec, idx) =>
+          val next = pages.lift(idx + 1).map(_.number)
+          spec.number.value -> (spec.items, next)
+      }.toMap
+
+    def pageAt(params: PageParams): Page[Int] =
+      lookup.get(params.page.value) match
+        case Some((items, next)) => Page(items, params, None, next, None)
+        case None                => fail(s"unexpected page requested: ${params.page.value}")
+
+  private def pageNumber(value: Int): PageNumber =
+    PageNumber.from(value).fold(err => fail(s"invalid PageNumber fixture $value: $err"), identity)
+
+  private def pageSize(value: Int): PageSize =
+    PageSize.from(value).fold(err => fail(s"invalid PageSize fixture $value: $err"), identity)
+
+  private val pageSizeGen: Gen[PageSize] =
+    Gen.choose(1, PageSize.Max.value).map(pageSize)
+
+  private val pageItemsGen: Gen[Vector[Int]] =
+    Gen.frequency(
+      2 -> Gen.const(Vector.empty[Int]),
+      5 -> Gen.choose(1, 5).flatMap(n => Gen.containerOfN[Vector, Int](n, Gen.choose(-1000, 1000))),
+      3 -> Gen.choose(6, 20).flatMap(n => Gen.containerOfN[Vector, Int](n, Gen.choose(-1000, 1000))),
+    )
+
+  /** Arbitrary non-empty chain of 1..12 pages with arbitrary start page, non-consecutive jumps, empty pages and
+    * short/clamped pages relative to the requested [[PageSize]].
+    */
+  private val chainGen: Gen[ChainFixture] =
+    for
+      startNum <- Gen.choose(1, 50)
+      size     <- pageSizeGen
+      count    <- Gen.choose(1, 12)
+      steps    <- Gen.containerOfN[Vector, Int](count - 1, Gen.frequency(5 -> Gen.const(1), 3 -> Gen.choose(2, 7)))
+      items    <- Gen.containerOfN[Vector, Vector[Int]](count, pageItemsGen)
+    yield
+      val numbers = steps.scanLeft(startNum)(_ + _).map(pageNumber)
+      val specs   = numbers.zip(items).map { case (num, elems) => PageSpec(num, elems) }
+      ChainFixture(PageParams(numbers.head, size), specs)
+
+  private def settled[A](future: Future[A]): Try[A] =
+    future.value match
+      case Some(outcome) => outcome
+      case None          => fail("Future did not complete synchronously under ExecutionContext.parasitic")
+
+  property("all concatenates items and visits offered pages in order across empty, clamped and non-consecutive pages"):
+    forAll(chainGen) { fixture =>
+      val visited = ListBuffer.empty[PageNumber]
+      val outcome = settled(PageWalk.all(fixture.start) { params =>
+        visited.append(params.page)
+        Future.successful(fixture.pageAt(params))
+      })
+
+      val expectedItems = fixture.pages.flatMap(_.items)
+      val expectedPages = fixture.pages.map(_.number)
+
+      Prop.propBoolean(outcome.equals(Success(expectedItems))).label(s"items: $outcome != $expectedItems") &&
+      Prop.propBoolean(visited.toVector.equals(expectedPages)).label(s"visited: ${visited.toVector} != $expectedPages")
+    }
+
+  property("every fetched page preserves the caller's PageSize unchanged"):
+    forAll(chainGen) { fixture =>
+      val seenSizes = ListBuffer.empty[PageSize]
+      val outcome   = settled(PageWalk.all(fixture.start) { params =>
+        seenSizes.append(params.size)
+        Future.successful(fixture.pageAt(params))
+      })
+
+      Prop.propBoolean(outcome.isSuccess).label(s"walk failed: $outcome") &&
+      Prop
+        .propBoolean(seenSizes.toVector.equals(Vector.fill(fixture.pages.size)(fixture.start.size)))
+        .label(s"sizes drifted: ${seenSizes.toVector} vs ${fixture.start.size}")
+    }
+
+  property("fold, foreach and all agree on visited pages and items on both rails"):
+    forAll(chainGen) { fixture =>
+      val foldVisited    = ListBuffer.empty[PageNumber]
+      val foreachVisited = ListBuffer.empty[PageNumber]
+      val foreachItems   = ListBuffer.empty[Int]
+
+      val allResult     = settled(PageWalk.all(fixture.start)(p => Future.successful(fixture.pageAt(p))))
+      val foldResult    = settled(
+        PageWalk.fold(fixture.start, Vector.empty[Int]) { p =>
+          foldVisited.append(p.page)
+          Future.successful(fixture.pageAt(p))
+        }((acc, page) => acc ++ page.items)
+      )
+      val foreachResult = settled(
+        PageWalk.foreach(fixture.start) { p =>
+          foreachVisited.append(p.page)
+          Future.successful(fixture.pageAt(p))
+        }(page => foreachItems.appendAll(page.items).discard)
+      )
+
+      val attemptFoldItems    = settled(
+        PageWalk.attempt.fold(fixture.start, Vector.empty[Int])(p => Future.successful(Right(fixture.pageAt(p))))(
+          (acc, page) => acc ++ page.items
+        )
+      )
+      val attemptForeachItems = ListBuffer.empty[Int]
+      val attemptForeach      = settled(
+        PageWalk.attempt.foreach(fixture.start)(p => Future.successful(Right(fixture.pageAt(p))))(page =>
+          attemptForeachItems.appendAll(page.items).discard
+        )
+      )
+
+      val expectedItems = fixture.pages.flatMap(_.items)
+      val expectedPages = fixture.pages.map(_.number)
+
+      Prop.propBoolean(allResult.equals(Success(expectedItems))).label("all items") &&
+      Prop.propBoolean(foldResult.equals(Success(expectedItems))).label("fold items") &&
+      Prop.propBoolean(foreachResult.equals(Success(()))).label("foreach unit") &&
+      Prop.propBoolean(foreachItems.toVector.equals(expectedItems)).label("foreach items") &&
+      Prop.propBoolean(foldVisited.toVector.equals(expectedPages)).label("fold visited") &&
+      Prop.propBoolean(foreachVisited.toVector.equals(expectedPages)).label("foreach visited") &&
+      Prop.propBoolean(attemptFoldItems.equals(Success(Right(expectedItems)))).label("attempt.fold items") &&
+      Prop.propBoolean(attemptForeach.equals(Success(Right(())))).label("attempt.foreach unit") &&
+      Prop.propBoolean(attemptForeachItems.toVector.equals(expectedItems)).label("attempt.foreach items")
+    }
+
+  property("Future and Attempt rails agree on success and mid-walk CodebergError failures"):
+    val gen =
+      for
+        fixture <- chainGen
+        failAt  <- Gen.choose(0, fixture.pages.size - 1)
+      yield (fixture, failAt)
+
+    forAll(gen) {
+      case (fixture, failAt) =>
+        val error      = CodebergError.Validation("page", s"failed at index $failAt")
+        val failNumber = fixture.pages(failAt).number.value
+
+        val okFutureVisited  = ListBuffer.empty[PageNumber]
+        val okAttemptVisited = ListBuffer.empty[PageNumber]
+        val okFuture         = settled(PageWalk.all(fixture.start) { p =>
+          okFutureVisited.append(p.page)
+          Future.successful(fixture.pageAt(p))
+        })
+        val okAttempt        = settled(PageWalk.attempt.all(fixture.start) { p =>
+          okAttemptVisited.append(p.page)
+          Future.successful(Right(fixture.pageAt(p)))
+        })
+
+        val errFutureVisited  = ListBuffer.empty[PageNumber]
+        val errAttemptVisited = ListBuffer.empty[PageNumber]
+        val errFuture         = settled(PageWalk.all(fixture.start) { p =>
+          errFutureVisited.append(p.page)
+          if p.page.value == failNumber then Future.failed(CodebergException(error))
+          else Future.successful(fixture.pageAt(p))
+        })
+        val errAttempt        = settled(PageWalk.attempt.all(fixture.start) { p =>
+          errAttemptVisited.append(p.page)
+          if p.page.value == failNumber then Future.successful(Left(error))
+          else Future.successful(Right(fixture.pageAt(p)))
+        })
+
+        val expectedPrefix = fixture.pages.take(failAt + 1).map(_.number)
+        val expectedItems  = fixture.pages.flatMap(_.items)
+
+        Prop.propBoolean(okFuture.equals(Success(expectedItems))).label("ok future") &&
+        Prop.propBoolean(okAttempt.equals(Success(Right(expectedItems)))).label("ok attempt") &&
+        Prop.propBoolean(okFutureVisited.toVector.equals(okAttemptVisited.toVector)).label("ok visited parity") &&
+        Prop.propBoolean(errFuture.equals(Failure(CodebergException(error)))).label(s"err future: $errFuture") &&
+        Prop.propBoolean(errAttempt.equals(Success(Left(error)))).label(s"err attempt: $errAttempt") &&
+        Prop.propBoolean(errFutureVisited.toVector.equals(expectedPrefix)).label("err future prefix") &&
+        Prop.propBoolean(errAttemptVisited.toVector.equals(expectedPrefix)).label("err attempt prefix")
+    }
+
+  property("Future and Attempt rails both fail with the exact defect and stop on sync/async fetch or step throws"):
+    val gen =
+      for
+        fixture    <- chainGen
+        failAt     <- Gen.choose(0, fixture.pages.size - 1)
+        defectKind <- Gen.oneOf("sync-fetch", "async-fetch", "step")
+      yield (fixture, failAt, defectKind)
+
+    forAll(gen) {
+      case (fixture, failAt, defectKind) =>
+        val boom       = IllegalStateException(s"defect $defectKind at $failAt")
+        val failNumber = fixture.pages(failAt).number.value
+
+        val futureVisited  = ListBuffer.empty[PageNumber]
+        val attemptVisited = ListBuffer.empty[PageNumber]
+
+        val futureOutcome =
+          if defectKind.equals("step") then
+            settled(
+              PageWalk.fold(fixture.start, 0) { p =>
+                futureVisited.append(p.page)
+                Future.successful(fixture.pageAt(p))
+              } { (acc, page) =>
+                if page.params.page.value == failNumber then throw boom
+                else acc + page.items.size
+              }
+            )
+          else
+            settled(PageWalk.all(fixture.start) { p =>
+              futureVisited.append(p.page)
+              if p.page.value == failNumber then
+                if defectKind.equals("sync-fetch") then throw boom else Future.failed(boom)
+              else Future.successful(fixture.pageAt(p))
+            })
+
+        val attemptOutcome =
+          if defectKind.equals("step") then
+            settled(
+              PageWalk.attempt.fold(fixture.start, 0) { p =>
+                attemptVisited.append(p.page)
+                Future.successful(Right(fixture.pageAt(p)))
+              } { (acc, page) =>
+                if page.params.page.value == failNumber then throw boom
+                else acc + page.items.size
+              }
+            )
+          else
+            settled(PageWalk.attempt.all(fixture.start) { p =>
+              attemptVisited.append(p.page)
+              if p.page.value == failNumber then
+                if defectKind.equals("sync-fetch") then throw boom else Future.failed(boom)
+              else Future.successful(Right(fixture.pageAt(p)))
+            })
+
+        val expectedPrefix = fixture.pages.take(failAt + 1).map(_.number)
+        val futureMatched  = futureOutcome match
+          case Failure(err) => err.eq(boom)
+          case Success(_)   => false
+        val attemptMatched = attemptOutcome match
+          case Failure(err) => err.eq(boom)
+          case Success(_)   => false
+
+        Prop.propBoolean(futureMatched).label(s"future defect mismatch: $futureOutcome") &&
+        Prop.propBoolean(attemptMatched).label(s"attempt defect mismatch: $attemptOutcome") &&
+        Prop.propBoolean(futureVisited.toVector.equals(expectedPrefix)).label("future defect prefix") &&
+        Prop.propBoolean(attemptVisited.toVector.equals(expectedPrefix)).label("attempt defect prefix")
+    }
+
+  property("PageWalk.all composed with Pages.from over X-Total-Count gathers every item even under server clamping"):
+    forAll(Gen.choose(0, 500), Gen.choose(1, 50), pageSizeGen) { (total, served, requestedSize) =>
+      val visited   = ListBuffer.empty[PageParams]
+      val start     = PageParams(PageNumber.First, requestedSize)
+      val response  = CodebergResponse(200, Map("X-Total-Count" -> List(total.toString)), ResponseBody.utf8("[]"))
+      val outcome   = settled(PageWalk.all(start) { params =>
+        visited.append(params)
+        val from  = (params.page.value - 1) * served
+        val until = math.min(from + served, total)
+        val items = if from >= total then Vector.empty[Int] else Vector.range(from, until)
+        Future.successful(Pages.from(response, params, items))
+      })
+      val needed    = if total == 0 then 1 else (total + served - 1) / served
+      val requested = visited.toVector
+
+      Prop.propBoolean(outcome.equals(Success(Vector.range(0, total)))).label(s"items mismatch for total=$total") &&
+      Prop.propBoolean(requested.size <= needed + 1).label(s"${requested.size} requests for $needed pages") &&
+      Prop.propBoolean(requested.map(_.page.value).equals(Vector.range(
+        1,
+        requested.size + 1
+      ))).label("sequential pages") &&
+      Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved")
+    }

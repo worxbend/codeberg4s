@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.issues
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.MilestoneOptionDto
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod, Owner, RepoName}
@@ -149,7 +148,7 @@ object IssueMilestoneApi:
       exec.attempt(rail.delete(owner, name, id))
 
   private def createRequest(owner: Owner, name: RepoName, command: CreateMilestone): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateOperation,
       HttpMethod.Post,
       IssueRequests.milestonesPath(owner, name),
@@ -162,7 +161,7 @@ object IssueMilestoneApi:
       id: MilestoneId,
       command: EditMilestone,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       EditOperation,
       HttpMethod.Patch,
       IssueRequests.milestonePath(owner, name, id),
@@ -170,4 +169,4 @@ object IssueMilestoneApi:
     )
 
   private def deleteRequest(owner: Owner, name: RepoName, id: MilestoneId): CodebergRequest =
-    remove(DeleteOperation, IssueRequests.milestonePath(owner, name, id))
+    CodebergRequest.remove(DeleteOperation, IssueRequests.milestonePath(owner, name, id))

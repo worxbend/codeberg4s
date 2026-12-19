@@ -2,9 +2,9 @@ package com.worxbend.codeberg4s.organizations
 
 import com.worxbend.codeberg4s.client.StatusProbe
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
+import com.worxbend.codeberg4s.users.account.AccountRequests
 import com.worxbend.codeberg4s.users.social.BlockedUser
 import com.worxbend.codeberg4s.users.{User, Username}
 import com.worxbend.codeberg4s.{CodebergError, HttpMethod}
@@ -507,63 +507,63 @@ object OrganizationMemberApi:
     status >= 300 && status < 400
 
   private def membersRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(MembersOperation, membersPath(org), PagingQuery.window(params))
+    CodebergRequest.read(MembersOperation, membersPath(org), PagingQuery.window(params))
 
   private def isMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    read(IsMemberOperation, memberPath(org, username), Nil)
+    CodebergRequest.read(IsMemberOperation, memberPath(org, username), Nil)
 
   private def removeMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    remove(RemoveMemberOperation, memberPath(org, username))
+    CodebergRequest.remove(RemoveMemberOperation, memberPath(org, username))
 
   private def publicMembersRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(PublicMembersOperation, publicMembersPath(org), PagingQuery.window(params))
+    CodebergRequest.read(PublicMembersOperation, publicMembersPath(org), PagingQuery.window(params))
 
   private def isPublicMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    read(IsPublicMemberOperation, publicMemberPath(org, username), Nil)
+    CodebergRequest.read(IsPublicMemberOperation, publicMemberPath(org, username), Nil)
 
   private def publicizeMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    bodiless(PublicizeMemberOperation, HttpMethod.Put, publicMemberPath(org, username))
+    CodebergRequest.bodiless(PublicizeMemberOperation, HttpMethod.Put, publicMemberPath(org, username))
 
   private def concealMemberRequest(org: OrgName, username: Username): CodebergRequest =
-    remove(ConcealMemberOperation, publicMemberPath(org, username))
+    CodebergRequest.remove(ConcealMemberOperation, publicMemberPath(org, username))
 
   private def blockedUsersRequest(org: OrgName, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       BlockedUsersOperation,
       OrganizationRequests.organizationPath(org) :+ "list_blocked",
       PagingQuery.window(params),
     )
 
   private def blockUserRequest(org: OrgName, username: Username): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       BlockUserOperation,
       HttpMethod.Put,
       OrganizationRequests.organizationPath(org) ++ List("block", username.value),
     )
 
   private def unblockUserRequest(org: OrgName, username: Username): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       UnblockUserOperation,
       HttpMethod.Put,
       OrganizationRequests.organizationPath(org) ++ List("unblock", username.value),
     )
 
   private def userOrganizationsRequest(username: Username, params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       UserOrganizationsOperation,
       OrganizationRequests.userPath(username) :+ OrganizationRequests.OrgsSegment,
       PagingQuery.window(params),
     )
 
   private def currentUserOrganizationsRequest(params: PageParams): CodebergRequest =
-    read(
+    CodebergRequest.read(
       CurrentUserOrganizationsOperation,
-      List("user", OrganizationRequests.OrgsSegment),
+      AccountRequests.path(OrganizationRequests.OrgsSegment),
       PagingQuery.window(params),
     )
 
   private def userPermissionsRequest(username: Username, org: OrgName): CodebergRequest =
-    read(
+    CodebergRequest.read(
       UserPermissionsOperation,
       OrganizationRequests.userPath(username) ++ List(OrganizationRequests.OrgsSegment, org.value, "permissions"),
       Nil,

@@ -59,9 +59,9 @@ object CompareRange:
       else loop(at + 1)
     loop(0)
 
-  /** True when `half` is a valid multi-segment path as given; an empty half is not one. */
+  /** True when `half` is a trimmed, valid multi-segment path as given; an empty half is not one. */
   private def isRefPath(half: String): Boolean =
-    PathSegment.segmentedExact("basehead", half).isRight
+    half.trim.equals(half) && PathSegment.segmentedExact("basehead", half).isRight
 
   extension (range: CompareRange)
 

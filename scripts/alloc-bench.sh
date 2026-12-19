@@ -44,6 +44,42 @@ command -v scala-cli >/dev/null 2>&1 || {
   exit 2
 }
 
+command -v jq >/dev/null 2>&1 || {
+  echo "alloc-bench: jq is not on PATH — needed to parse Mill's runClasspath JSON" >&2
+  exit 2
+}
+
+# Align the JVM with .mill-jvm-version (matching scripts/site.sh). The codec
+# classes are compiled with -java-output-version:25, so scala-cli cannot load
+# them on an older ambient java.
+readonly JVM_PIN_FILE="$PWD/.mill-jvm-version"
+[[ -f "$JVM_PIN_FILE" ]] || {
+  echo "alloc-bench: $JVM_PIN_FILE is missing, and this script takes its JDK from that file" >&2
+  exit 2
+}
+
+jvm_pin=$(tr -d '[:space:]' < "$JVM_PIN_FILE")
+jvm_want=${jvm_pin##*:}
+jvm_want=${jvm_want%%.*}
+
+jvm_raw=$(java -version 2>&1 || true)
+jvm_have=$(printf '%s\n' "$jvm_raw" | sed -nE '1s/.*"([0-9]+).*/\1/p')
+
+if [[ "$jvm_want" =~ ^[0-9]+$ ]] && [[ "$jvm_have" =~ ^[0-9]+$ ]] && (( jvm_have >= jvm_want )); then
+  : # ambient java satisfies the pin; leave PATH alone
+else
+  command -v cs >/dev/null 2>&1 || {
+    echo "alloc-bench: ambient java is ${jvm_have:-none} (need >= $jvm_want from .mill-jvm-version) and 'cs' is not on PATH to resolve $jvm_pin" >&2
+    exit 2
+  }
+  jvm_home=$(cs java-home --jvm "$jvm_pin") || {
+    echo "alloc-bench: could not resolve the JDK pinned in .mill-jvm-version ($jvm_pin), and the ambient java is ${jvm_have:-none}" >&2
+    exit 2
+  }
+  export JAVA_HOME="$jvm_home"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+
 # `show` prints a JSON array whose entries are Mill path references, e.g.
 #   "qref:v1:3cca3705:/home/…/jsoniter-scala-core_3-2.40.1.jar" (Mill 1.1)
 #   "qref:v1:8800334a::$COURSIER/https/…/jsoniter-scala-core_3-2.45.0.jar" (Mill 1.4+)

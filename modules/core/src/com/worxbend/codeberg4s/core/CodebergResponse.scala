@@ -84,7 +84,7 @@ final case class CodebergResponse(status: Int, headers: Map[String, List[String]
     headers.get(LinkHeader.Name) match
       case None | Some(Nil) => Map.empty
       case Some(raw :: Nil) => LinkHeader.parse(raw)
-      case Some(values)     => LinkHeader.parse(values.mkString(","))
+      case Some(values)     => LinkHeader.parseAll(values)
 
   /** The page number of `rel="next"`, and nothing else.
     *

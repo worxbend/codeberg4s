@@ -38,6 +38,8 @@ import org.scalacheck.Gen
 import org.scalacheck.Prop
 import org.scalacheck.Prop.forAll
 
+import java.time.Instant
+
 /** Escaping and valid-JSON round-trip properties for wire option renderers.
   *
   * Every option renderer emits a request body from caller-supplied text. Feeding adversarial strings with quotes,
@@ -61,6 +63,7 @@ final class OptionRenderersProps extends PropertyBase:
   private val sampleColor: LabelColor       = LabelColor.from("ee0701").getOrElse(sys.error("valid color"))
   private val sampleHead: PullRequestHead   = PullRequestHead.branch(sampleBranch)
   private val sampleVar: VariableName       = VariableName.from("MY_VAR").getOrElse(sys.error("valid variable"))
+  private val sampleInstant: Instant        = Instant.parse("2026-12-31T12:00:00Z")
 
   private val nonBlankBody: Gen[String] = PropertyBase.escapingText.map(text => s"x${text}x")
   private val safeTitle: Gen[String]    = PropertyBase.nonBlankText.map(text => s"t${text.filterNot(_.isControl)}t")
@@ -98,6 +101,7 @@ final class OptionRenderersProps extends PropertyBase:
         CreateMilestone.of(titleText).getOrElse(sys.error(s"valid milestone: $titleText")).describedAs(freeText)
       val editMs      = EditMilestone.Empty.renamedTo(freeText).describedAs(freeText)
       val editAttach  = EditAttachment.Empty.renamedTo(freeText).pointingAt(freeText)
+      val lockIssue   = LockIssue.withReason(freeText)
 
       assertStringFields(
         CreateIssueOptionDto.render(createIssue),
@@ -125,6 +129,15 @@ final class OptionRenderersProps extends PropertyBase:
         EditAttachmentOptionDto.render(editAttach),
         "name"                 -> freeText,
         "browser_download_url" -> freeText,
+      ) &&
+      assertStringFields(IssueLockOptionDto.render(lockIssue), "reason" -> freeText) &&
+      assertStringFields(IssueLockOptionDto.render(LockIssue.Empty)) &&
+      assertStringFields(
+        EditDeadlineOptionDto.renderOptional(Some(sampleInstant)),
+        "due_date" -> Timestamps.render(sampleInstant),
+      ) &&
+      Prop.propBoolean(
+        parseObject(EditDeadlineOptionDto.renderOptional(None)).equals(Right(Map("due_date" -> JsonValue.Null)))
       )
     }
 
@@ -273,6 +286,15 @@ final class OptionRenderersProps extends PropertyBase:
       ) &&
       assertStringFields(TeamOptionDto.renderCreate(createTeam), "description" -> freeText) &&
       assertStringFields(TeamOptionDto.renderEdit(editTeam), "description" -> freeText) &&
+      assertStringFields(AcceptTeamInviteOptionDto.render(AcceptTeamInvite.Empty)) &&
+      Prop.propBoolean(
+        parseObject(AcceptTeamInviteOptionDto.render(AcceptTeamInvite.Empty.hidingMembership))
+          .equals(Right(Map("hide_membership" -> JsonValue.True)))
+      ) &&
+      Prop.propBoolean(
+        parseObject(AcceptTeamInviteOptionDto.render(AcceptTeamInvite.Empty.showingMembership))
+          .equals(Right(Map("hide_membership" -> JsonValue.False)))
+      ) &&
       assertStringFields(AccountOptionDto.renderApplication(appDef), "name" -> appDef.name) &&
       assertStringFields(
         AccountOptionDto.renderSettings(settings),

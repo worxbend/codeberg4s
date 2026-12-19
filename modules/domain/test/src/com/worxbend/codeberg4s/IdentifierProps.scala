@@ -8,6 +8,7 @@ import com.worxbend.codeberg4s.issues.LabelId
 import com.worxbend.codeberg4s.issues.LabelName
 import com.worxbend.codeberg4s.issues.MilestoneId
 import com.worxbend.codeberg4s.issues.MilestoneTitle
+import com.worxbend.codeberg4s.issues.PinPosition
 import com.worxbend.codeberg4s.issues.ReactionContent
 import com.worxbend.codeberg4s.issues.TrackedTimeId
 import com.worxbend.codeberg4s.miscellaneous.MarkdownContext
@@ -16,6 +17,7 @@ import com.worxbend.codeberg4s.notifications.NotificationThreadId
 import com.worxbend.codeberg4s.notifications.UnreadCount
 import com.worxbend.codeberg4s.organizations.OrgName
 import com.worxbend.codeberg4s.organizations.TeamId
+import com.worxbend.codeberg4s.organizations.TeamInviteId
 import com.worxbend.codeberg4s.organizations.TeamName
 import com.worxbend.codeberg4s.pulls.PullRequestNumber
 import com.worxbend.codeberg4s.pulls.ReviewCommentId
@@ -27,6 +29,7 @@ import com.worxbend.codeberg4s.repositories.ContentPath
 import com.worxbend.codeberg4s.repositories.ReleaseId
 import com.worxbend.codeberg4s.repositories.RepositoryId
 import com.worxbend.codeberg4s.repositories.TagName
+import com.worxbend.codeberg4s.repositories.access.ApprovalCount
 import com.worxbend.codeberg4s.repositories.access.BranchRuleName
 import com.worxbend.codeberg4s.repositories.access.DeployKeyId
 import com.worxbend.codeberg4s.repositories.access.TagNamePattern
@@ -35,6 +38,7 @@ import com.worxbend.codeberg4s.repositories.access.TeamSlug
 import com.worxbend.codeberg4s.repositories.actions.ArtifactId
 import com.worxbend.codeberg4s.repositories.actions.JobAttempt
 import com.worxbend.codeberg4s.repositories.actions.JobId
+import com.worxbend.codeberg4s.repositories.actions.JobStepNumber
 import com.worxbend.codeberg4s.repositories.actions.RunId
 import com.worxbend.codeberg4s.repositories.actions.RunnerId
 import com.worxbend.codeberg4s.repositories.actions.RunnerLabel
@@ -132,6 +136,23 @@ private object NumericIdentifier:
       parse: Long => Either[ValidationError, Long],
   ): NumericIdentifier =
     NumericIdentifier(name, s"${name.head.toLower}${name.tail}", minimum, parse)
+
+/** One opaque `Int` identifier, erased the same way as [[NumericIdentifier]]. */
+private final case class IntNumericIdentifier(
+    name: String,
+    field: String,
+    minimum: Int,
+    parse: Int => Either[ValidationError, Int],
+)
+
+private object IntNumericIdentifier:
+
+  def apply(
+      name: String,
+      minimum: Int,
+      parse: Int => Either[ValidationError, Int],
+  ): IntNumericIdentifier =
+    IntNumericIdentifier(name, s"${name.head.toLower}${name.tail}", minimum, parse)
 
 /** The smart constructors of every opaque type in `domain`, checked as a family.
   *
@@ -306,28 +327,30 @@ final class IdentifierProps extends PropertyBase:
 
   /** Types joined into a comma-separated query parameter, where a comma would silently become a second filter. */
   private val filterTokens: Vector[StringIdentifier] =
-    val promise: String => Boolean =
+    val basePromise: String => Boolean =
       value => value.nonEmpty && !value.contains(',') && !value.exists(_.isControl) && isTrimmed(value)
+    val traversalFree: String => Boolean =
+      value => basePromise(value) && !PathSegment.hasTraversalSegment(value)
     Vector(
       StringIdentifier(
         "LabelName",
         "labelName",
         PropertyBase.plainSegment,
-        promise,
+        traversalFree,
         text => LabelName.from(text).map(_.value),
       ),
       StringIdentifier(
         "MilestoneTitle",
         "milestoneTitle",
         PropertyBase.plainSegment,
-        promise,
+        traversalFree,
         text => MilestoneTitle.from(text).map(_.value),
       ),
       StringIdentifier(
         "RunnerLabel",
         "runnerLabel",
         PropertyBase.plainSegment,
-        promise,
+        basePromise,
         text => RunnerLabel.from(text).map(_.value),
       ),
     )
@@ -461,16 +484,24 @@ final class IdentifierProps extends PropertyBase:
     NumericIdentifier("ReviewId", 1L, text             => ReviewId.from(text).map(_.value)),
     NumericIdentifier("ReviewCommentId", 1L, text      => ReviewCommentId.from(text).map(_.value)),
     NumericIdentifier("TeamId", 1L, text               => TeamId.from(text).map(_.value)),
+    NumericIdentifier("TeamInviteId", 1L, text         => TeamInviteId.from(text).map(_.value)),
     NumericIdentifier("PullRequestNumber", 1L, text    => PullRequestNumber.from(text).map(_.value)),
     NumericIdentifier("NotificationThreadId", 1L, text => NotificationThreadId.from(text).map(_.value)),
     NumericIdentifier("UnreadCount", 0L, text          => UnreadCount.from(text).map(_.value)),
     NumericIdentifier("RepositoryId", 1L, text         => RepositoryId.from(text).map(_.value)),
     NumericIdentifier("RunId", 1L, text                => RunId.from(text).map(_.value)),
     NumericIdentifier("JobId", 1L, text                => JobId.from(text).map(_.value)),
+    NumericIdentifier("JobStepNumber", 0L, text        => JobStepNumber.from(text).map(_.value)),
     NumericIdentifier("ArtifactId", 1L, text           => ArtifactId.from(text).map(_.value)),
     NumericIdentifier("TaskId", 1L, text               => TaskId.from(text).map(_.value)),
     NumericIdentifier("JobAttempt", 1L, text           => JobAttempt.from(text).map(_.value)),
     NumericIdentifier("TagProtectionId", 1L, text      => TagProtectionId.from(text).map(_.value)),
+    NumericIdentifier(
+      "ApprovalCount",
+      "requiredApprovals",
+      0L,
+      text                                             => ApprovalCount.from(text).map(_.value),
+    ),
     NumericIdentifier("DeployKeyId", 1L, text          => DeployKeyId.from(text).map(_.value)),
     NumericIdentifier("AssetId", 1L, text              => AssetId.from(text).map(_.value)),
     NumericIdentifier("TopicId", 1L, text              => TopicId.from(text).map(_.value)),
@@ -495,6 +526,12 @@ final class IdentifierProps extends PropertyBase:
 
   private val anyNumericType: Gen[NumericIdentifier] = Gen.oneOf(numericTypes)
 
+  private val intNumericTypes: Vector[IntNumericIdentifier] = Vector(
+    IntNumericIdentifier("PinPosition", 1, value => PinPosition.from(value).map(_.value)),
+  )
+
+  private val anyIntNumericType: Gen[IntNumericIdentifier] = Gen.oneOf(intNumericTypes)
+
   /** A type together with a value it must accept unchanged. */
   private val validValue: Gen[(StringIdentifier, String)] =
     for
@@ -516,6 +553,13 @@ final class IdentifierProps extends PropertyBase:
       3 -> Gen.choose(-4L, 4L),
       2 -> Gen.choose(Long.MinValue, Long.MaxValue),
       1 -> Gen.oneOf(0L, 1L, -1L, Long.MinValue, Long.MaxValue),
+    )
+
+  private val anyInt: Gen[Int] =
+    Gen.frequency(
+      3 -> Gen.choose(-4, 4),
+      2 -> Gen.choose(Int.MinValue, Int.MaxValue),
+      1 -> Gen.oneOf(0, 1, -1, Int.MinValue, Int.MaxValue),
     )
 
   property("a value the constructor accepts survives from and value unchanged".tag(Property)):
@@ -588,6 +632,27 @@ final class IdentifierProps extends PropertyBase:
 
   property("a rejected numeric identifier is blamed on its own field".tag(Property)):
     forAll(anyNumericType, Gen.choose(Long.MinValue, 0L)) { (identifier, value) =>
+      identifier.parse(value) match
+        case Left(error) => (error.field ?= identifier.field).label(s"${identifier.name} given $value")
+        case Right(_)    =>
+          Prop
+            .propBoolean(value >= identifier.minimum)
+            .label(s"${identifier.name} accepted $value below its minimum ${identifier.minimum}")
+    }
+
+  property("an Int numeric identifier is accepted exactly when it reaches its minimum".tag(Property)):
+    forAll(anyIntNumericType, anyInt) { (identifier, value) =>
+      (identifier.parse(value).isRight ?= (value >= identifier.minimum))
+        .label(s"${identifier.name} given $value")
+    }
+
+  property("an accepted Int numeric identifier keeps its value exactly".tag(Property)):
+    forAll(anyIntNumericType, Gen.choose(1, Int.MaxValue)) { (identifier, value) =>
+      (identifier.parse(value) ?= Right(value)).label(identifier.name)
+    }
+
+  property("a rejected Int numeric identifier is blamed on its own field".tag(Property)):
+    forAll(anyIntNumericType, Gen.choose(Int.MinValue, 0)) { (identifier, value) =>
       identifier.parse(value) match
         case Left(error) => (error.field ?= identifier.field).label(s"${identifier.name} given $value")
         case Right(_)    =>

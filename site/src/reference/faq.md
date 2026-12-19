@@ -87,7 +87,7 @@ something, the convenience rail in plumbing that forwards results.
 ## Why is there no `listAll` on each group?
 
 There is a walk — `com.worxbend.codeberg4s.paging.PageWalk` — but it is one
-helper rather than a `listAll` on each of the fifty-one API classes, and that
+helper rather than a `listAll` on each of the fifty-two API classes, and that
 is deliberate.
 
 ```scala
@@ -188,7 +188,7 @@ Very likely much of it, and that is a plausible expectation rather than a tested
 claim.
 
 Forgejo forked from Gitea and the v1 API is largely shared — codeberg.org's own
-version string is `16.0.0-dev-753-6bcc6da0+gitea-1.22.0`. But **nothing in this
+version string is `17.0.0-178-4e13368+gitea-1.22.0`. But **nothing in this
 repository runs against Gitea**: the container integration suite starts
 `codeberg.org/forgejo/forgejo:12`, and the live smoke suite talks to
 codeberg.org. Endpoints Forgejo added or renamed after the fork will not exist,
@@ -292,7 +292,7 @@ passed to `usingBackend` is yours to close.
 
 ## What Scala versions are supported?
 
-Scala 3 only, built against 3.8.4. There is no Scala 2 cross-build and no
+Scala 3 only, built against 3.9.0. There is no Scala 2 cross-build and no
 Scala.js or Scala Native build; the last two are explicitly deferred.
 
 The API uses Scala 3 features throughout — opaque types, `enum`, context

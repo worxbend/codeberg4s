@@ -511,6 +511,51 @@ final class FutureTimerSuite extends FunSuite:
       try timer.close()
       finally scheduler.dispose()
 
+  test("canceling or closing an armed sleep uses a stackless CancellationException with the documented message"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    try
+      val cancelled = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+      val closed    = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+
+      cancelled.cancel()
+      timer.close()
+
+      cancelled.effect.value match
+        case Some(Failure(err: CancellationException)) =>
+          assertEquals(err.getMessage, "codeberg4s timer sleep cancelled")
+          assertEquals(err.getStackTrace.length, 0, "cancel should not capture a JVM stack trace")
+        case other                                     =>
+          fail(s"expected stackless CancellationException on cancel, got $other")
+
+      closed.effect.value match
+        case Some(Failure(err: CancellationException)) =>
+          assertEquals(err.getMessage, "codeberg4s timer closed while a retry was still waiting")
+          assertEquals(err.getStackTrace.length, 0, "close should not capture a JVM stack trace")
+        case other                                     =>
+          fail(s"expected stackless CancellationException on close, got $other")
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
+  test("a fatal throw from scheduler.schedule propagates without leaking the registered promise in pending"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    val fatal     = LinkageError("synthetic fatal schedule failure")
+    scheduler.beforeAdmission(() => throw fatal)
+    try
+      val caught =
+        try
+          timer.sleepCancelable(FutureTimerSuite.PositiveDelay).discard
+          None
+        catch case err: LinkageError => Some(err)
+
+      assert(caught.exists(_.eq(fatal)), s"expected fatal error to propagate, got $caught")
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0, "fatal schedule throw leaked a promise in pending")
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
   test("a settled SttpHttpPort send removes its armed read-timeout sleeper from FutureTimer immediately"):
     val scheduler = FutureTimerTestScheduler()
     val timer     = FutureTimerTestScheduler.timer(scheduler)

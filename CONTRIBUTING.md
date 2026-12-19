@@ -84,9 +84,10 @@ them:
 
 - **`--with-slow` gates duplication against a recorded baseline, not against
   zero.** PMD CPD finds duplication in this codebase — recorded at a baseline of
-  118 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
+  100 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
   down from earlier baselines after promoting `ArrayElements`, `PagingQuery`, and
-  `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md)). The step
+  `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md) and qualifying
+  `CodebergRequest.*` builders across `modules/client/src`). The step
   **fails only when duplication rises**, tells you to bank the win when it
   falls, and prints the count either way. The threshold itself (`CPD_MIN_TOKENS`,
   40) is untouched — raising that would hide the finding rather than record it,
@@ -126,7 +127,7 @@ and `-java-output-version:25`. That last one is not about warnings. It is
 Scala 3's spelling of `javac --release`: it stamps the class-file version
 *and* hides every JDK API newer than Java 25, so a call that would not exist
 on a Java 25 runtime fails here rather than at a consumer's link time. Without
-it the compiler emits its default — Java 17 bytecode for Scala 3.8.4 —
+it the compiler emits its default — Java 17 bytecode for Scala 3.9.0 —
 whatever JDK ran the build. `.mill-jvm-version` pins the JDK that has to
 understand `25`; the Scaladoc on `scalacOptions` in `build.mill` says the same
 thing next to the code. Do not weaken any of these to make a warning go away;
@@ -270,7 +271,7 @@ in somebody else's pull request. `git add` new files before running the gate;
 
 ## Adding an operation, end to end
 
-The library covers all 432 in-scope operations, so this is mostly for the ones
+The library covers all 445 in-scope operations, so this is mostly for the ones
 `PLAN.md` puts out of scope, for a new upstream endpoint, or for one the
 inventory shows as out of scope and you want reconsidered. It is also the
 clearest description of how the layers fit together.

@@ -25,7 +25,7 @@ import scala.util.{Failure, Success, Try}
 
 import java.io.IOException
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
-import java.util.concurrent.{Callable, ExecutionException, Executors, ThreadFactory, TimeUnit}
+import java.util.concurrent.{Callable, ConcurrentLinkedQueue, ExecutionException, Executors, ThreadFactory, TimeUnit}
 
 /** Failed callback effects, not actual VM exhaustion; every potentially recursive classifier runs on owned daemon
   * workers.
@@ -157,6 +157,34 @@ final class GuardedTelemetrySuite extends FunSuite:
       workers.shutdownNow().discard
       val terminated = workers.awaitTermination(5L, TimeUnit.SECONDS)
       assert(terminated, "owned daemon regression workers did not terminate")
+
+  test("Future.unit callbacks return Future.unit immediately without enqueueing tasks on the ExecutionContext"):
+    val queued  = ConcurrentLinkedQueue[Runnable]()
+    val ec      = new ExecutionContext:
+      override def execute(runnable: Runnable): Unit     = queued.add(runnable).discard
+      override def reportFailure(cause: Throwable): Unit = cause.discard
+    val calls   = AtomicInteger(0)
+    val noOp    = new Telemetry[Future]:
+      override def onRequest(ctx: CallContext): Future[Unit]                     =
+        calls.incrementAndGet().discard
+        Future.unit
+      override def onResponse(ctx: CallContext, status: Int): Future[Unit]       =
+        calls.incrementAndGet().discard
+        Future.unit
+      override def onError(ctx: CallContext, error: CodebergError): Future[Unit] =
+        calls.incrementAndGet().discard
+        Future.unit
+    val guarded = GuardedTelemetry(noOp)(using ec)
+
+    val req  = guarded.onRequest(context)
+    val resp = guarded.onResponse(context, 200)
+    val err  = guarded.onError(context, apiError)
+
+    assert(req.eq(Future.unit))
+    assert(resp.eq(Future.unit))
+    assert(err.eq(Future.unit))
+    assertEquals(calls.get(), 3)
+    assertEquals(queued.size(), 0, "Future.unit telemetry callbacks must not enqueue transform hops")
 
   Vector[() => Throwable](
     () => LinkageError("synthetic suppressed observer cleanup"),

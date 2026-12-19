@@ -6,6 +6,7 @@ import com.worxbend.codeberg4s.syntax.discard
 import scala.collection.mutable
 import scala.concurrent.duration.{Duration, FiniteDuration}
 import scala.concurrent.{Future, Promise}
+import scala.util.control.NoStackTrace
 import scala.util.{Failure, Success, Try}
 
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
@@ -87,10 +88,17 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
         val cancel: () => Unit   = () =>
           if cancelled.compareAndSet(false, true) then
             taskRef.getAndSet(None).foreach(_.cancel(false).discard)
-            finish(promise, Failure(CancellationException("codeberg4s timer sleep cancelled")))
-        Try(scheduler.schedule(completing, duration.toNanos, TimeUnit.NANOSECONDS)) match
-          case Success(task)   => attachScheduledTask(task, taskRef, cancelled, completed)
-          case Failure(reason) => finish(promise, Failure(reason))
+            finish(promise, Failure(FutureTimer.SleepCancelledException("codeberg4s timer sleep cancelled")))
+        val handled              = AtomicBoolean(false)
+        try
+          Try(scheduler.schedule(completing, duration.toNanos, TimeUnit.NANOSECONDS)) match
+            case Success(task)   =>
+              handled.set(true)
+              attachScheduledTask(task, taskRef, cancelled, completed)
+            case Failure(reason) =>
+              handled.set(true)
+              finish(promise, Failure(reason))
+        finally if !handled.get() then pending.synchronized(pending.remove(promise)).discard
         CancelableTimer.Armed(promise.future, cancel)
 
   /** Publishes `task` into `taskRef` and reconciles any close, cancellation, or completion that raced admission.
@@ -131,7 +139,9 @@ final class FutureTimer private (scheduler: ScheduledThreadPoolExecutor) extends
     try scheduler.shutdownNow().discard
     finally
       waiting.foreach: promise =>
-        promise.tryFailure(CancellationException("codeberg4s timer closed while a retry was still waiting")).discard
+        promise
+          .tryFailure(FutureTimer.SleepCancelledException("codeberg4s timer closed while a retry was still waiting"))
+          .discard
 
   /** Claim an outcome under the monitor, then publish it without holding the monitor. Close uses the same ownership
     * boundary, so late completion or rejection cannot change a sleep it already claimed.
@@ -154,3 +164,7 @@ object FutureTimer:
     val thread = Thread(runnable, ThreadName)
     thread.setDaemon(true)
     thread
+
+  private final class SleepCancelledException(message: String)
+      extends CancellationException(message)
+        with NoStackTrace

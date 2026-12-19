@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.access
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.organizations.Team
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -482,10 +481,10 @@ object RepositoryAccessApi:
       exec.attempt(rail.deleteTeam(owner, name, team))
 
   private def collaboratorsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListCollaboratorsOperation, collaboratorsPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListCollaboratorsOperation, collaboratorsPath(owner, name), PagingQuery.window(params))
 
   private def checkCollaboratorRequest(owner: Owner, name: RepoName, collaborator: Username): CodebergRequest =
-    read(CheckCollaboratorOperation, collaboratorPath(owner, name, collaborator), Nil)
+    CodebergRequest.read(CheckCollaboratorOperation, collaboratorPath(owner, name, collaborator), Nil)
 
   private def addCollaboratorRequest(
       owner: Owner,
@@ -493,7 +492,7 @@ object RepositoryAccessApi:
       collaborator: Username,
       permission: CollaboratorPermission,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddCollaboratorOperation,
       HttpMethod.Put,
       collaboratorPath(owner, name, collaborator),
@@ -501,10 +500,14 @@ object RepositoryAccessApi:
     )
 
   private def deleteCollaboratorRequest(owner: Owner, name: RepoName, collaborator: Username): CodebergRequest =
-    remove(DeleteCollaboratorOperation, collaboratorPath(owner, name, collaborator))
+    CodebergRequest.remove(DeleteCollaboratorOperation, collaboratorPath(owner, name, collaborator))
 
   private def collaboratorAccessRequest(owner: Owner, name: RepoName, collaborator: Username): CodebergRequest =
-    read(CollaboratorPermissionOperation, collaboratorPath(owner, name, collaborator) :+ "permission", Nil)
+    CodebergRequest.read(
+      CollaboratorPermissionOperation,
+      collaboratorPath(owner, name, collaborator) :+ "permission",
+      Nil
+    )
 
   private def deployKeysRequest(
       owner: Owner,
@@ -512,17 +515,17 @@ object RepositoryAccessApi:
       query: DeployKeyQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListDeployKeysOperation,
       deployKeysPath(owner, name),
       AccessQueries.deployKeys(query) ++ PagingQuery.window(params),
     )
 
   private def deployKeyRequest(owner: Owner, name: RepoName, id: DeployKeyId): CodebergRequest =
-    read(GetDeployKeyOperation, deployKeyPath(owner, name, id), Nil)
+    CodebergRequest.read(GetDeployKeyOperation, deployKeyPath(owner, name, id), Nil)
 
   private def createDeployKeyRequest(owner: Owner, name: RepoName, command: CreateDeployKey): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateDeployKeyOperation,
       HttpMethod.Post,
       deployKeysPath(owner, name),
@@ -530,20 +533,20 @@ object RepositoryAccessApi:
     )
 
   private def deleteDeployKeyRequest(owner: Owner, name: RepoName, id: DeployKeyId): CodebergRequest =
-    remove(DeleteDeployKeyOperation, deployKeyPath(owner, name, id))
+    CodebergRequest.remove(DeleteDeployKeyOperation, deployKeyPath(owner, name, id))
 
   private def teamsRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ListTeamsOperation, teamsPath(owner, name), Nil)
+    CodebergRequest.read(ListTeamsOperation, teamsPath(owner, name), Nil)
 
   private def checkTeamRequest(owner: Owner, name: RepoName, team: TeamSlug): CodebergRequest =
-    read(CheckTeamOperation, teamPath(owner, name, team), Nil)
+    CodebergRequest.read(CheckTeamOperation, teamPath(owner, name, team), Nil)
 
   /** The team grant, which carries no body at all; see [[RepositoryAccessApi.addTeam]]. */
   private def addTeamRequest(owner: Owner, name: RepoName, team: TeamSlug): CodebergRequest =
-    bodiless(AddTeamOperation, HttpMethod.Put, teamPath(owner, name, team))
+    CodebergRequest.bodiless(AddTeamOperation, HttpMethod.Put, teamPath(owner, name, team))
 
   private def deleteTeamRequest(owner: Owner, name: RepoName, team: TeamSlug): CodebergRequest =
-    remove(DeleteTeamOperation, teamPath(owner, name, team))
+    CodebergRequest.remove(DeleteTeamOperation, teamPath(owner, name, team))
 
   private def collaboratorsPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ "collaborators"

@@ -58,8 +58,7 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     else
       val windowChars = math.min(Int.MaxValue.toLong, maxChars.toLong + maxSecretLength.toLong).toInt
       val window      = body.excerpt(windowChars)
-      if window.length < windowChars then prefix(window, maxChars)
-      else DiagnosticText.prefix(scrub(window, secrets, maxChars), maxChars)
+      DiagnosticText.prefix(scrub(window, secrets, maxChars), maxChars)
 
   /** Keeps the transport category while scrubbing and bounding its free-form detail. */
   def cause(value: TransportCause): TransportCause =
@@ -95,12 +94,12 @@ private[codeberg4s] object DiagnosticRedaction:
       (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
     )
 
+  // Non-empty elements are guaranteed by `DiagnosticRedaction.apply`.
   private def nextMatchStart(value: String, matches: Vector[String], from: Int, limit: Int): Int =
     @tailrec def loop(matchIndex: Int, earliest: Int): Int =
       if matchIndex >= matches.size || (earliest >= 0 && earliest <= from) then earliest
       else
-        val secret       = matches(matchIndex)
-        val found        = if secret.isEmpty then -1 else value.indexOf(secret, from)
+        val found        = value.indexOf(matches(matchIndex), from)
         val nextEarliest =
           if found >= 0 && found < limit && (earliest < 0 || found < earliest) then found
           else earliest

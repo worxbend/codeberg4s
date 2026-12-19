@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.repositories.admin.wire
 
 import com.worxbend.codeberg4s.AvatarImage
-import com.worxbend.codeberg4s.codec.{Json, JsonValue}
+import com.worxbend.codeberg4s.codec.{Json, JsonValue, WireValues}
 import com.worxbend.codeberg4s.repositories.admin.{CreateBranch, RenameBranch}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.users.account.wire.AccountOptionDto
@@ -38,7 +38,7 @@ private[codeberg4s] object BranchOptionDto:
   def renderCreate(command: CreateBranch): String =
     val builder = VectorBuilder[(String, JsonValue)]()
     builder.addOne(NewBranchNameKey -> JsonValue.Str(command.newBranchName.value)).discard
-    command.fromRef.foreach(ref => builder.addOne(OldRefNameKey -> JsonValue.Str(ref)).discard)
+    WireValues.appendStr(builder, OldRefNameKey, command.fromRef)
     Json.render(JsonValue.Obj(builder.result()))
 
   /** Renders `command` as the JSON body to `PATCH`. `name` is the model's only property and is always emitted. */

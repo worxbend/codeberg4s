@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.IssueMetaDto
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -269,7 +268,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListBlocksOperation, blocksPath(owner, name, number), PagingQuery.window(params))
+    CodebergRequest.read(ListBlocksOperation, blocksPath(owner, name, number), PagingQuery.window(params))
 
   private def addBlockRequest(
       owner: Owner,
@@ -277,7 +276,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       blocked: IssueRef,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddBlockOperation,
       HttpMethod.Post,
       blocksPath(owner, name, number),
@@ -290,7 +289,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       blocked: IssueRef,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       RemoveBlockOperation,
       blocksPath(owner, name, number),
       IssueMetaDto.render(blocked),
@@ -302,7 +301,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListDependenciesOperation, dependenciesPath(owner, name, number), PagingQuery.window(params))
+    CodebergRequest.read(ListDependenciesOperation, dependenciesPath(owner, name, number), PagingQuery.window(params))
 
   private def addDependencyRequest(
       owner: Owner,
@@ -310,7 +309,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       blocker: IssueRef,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddDependencyOperation,
       HttpMethod.Post,
       dependenciesPath(owner, name, number),
@@ -323,7 +322,7 @@ object IssueDependencyApi:
       number: IssueNumber,
       blocker: IssueRef,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       RemoveDependencyOperation,
       dependenciesPath(owner, name, number),
       IssueMetaDto.render(blocker),

@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.users.account
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.users.account.wire.AccountOptionDto
@@ -11,8 +10,8 @@ import scala.concurrent.Future
 
 /** The OAuth2 applications the authenticated account has registered — `/user/applications/oauth2`.
   *
-  * Reached as `client.users.account.applications`. Both error rails are here (ADR-0005): the methods on this class fail
-  * the `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
+  * Reached as `client.users.applications`. Both error rails are here (ADR-0005): the methods on this class fail the
+  * `Future` with [[com.worxbend.codeberg4s.CodebergException]], and the same operations on
   * [[UserApplicationApi.attempt]] return library failures as an `Either` instead; defects and lifecycle failures still
   * fail the `Future`, see [[com.worxbend.codeberg4s.CodebergClient]]. The typed rail is derived from this one by
   * [[com.worxbend.codeberg4s.core.Exec.attempt]], so the two cannot disagree about what an operation does.
@@ -25,13 +24,15 @@ import scala.concurrent.Future
   * secret hashed, so [[get]] and [[list]] return the same application with no secret at all. '''A caller who does not
   * persist the value returned by [[create]] cannot recover it.''' The only ways forward are to register another
   * application, or to accept whatever [[update]] issues — which is precisely why [[update]] is never retried. (The
-  * other two credential-bearing response families in the library are
+  * other three credential-bearing response families in the library are
   * [[com.worxbend.codeberg4s.users.social.UserTokenApi.create]], returning a one-time
-  * [[com.worxbend.codeberg4s.auth.ApiToken]] in [[com.worxbend.codeberg4s.users.social.CreatedAccessToken]], and
+  * [[com.worxbend.codeberg4s.auth.ApiToken]] in [[com.worxbend.codeberg4s.users.social.CreatedAccessToken]],
   * `registerRunner` on [[com.worxbend.codeberg4s.repositories.actions.RepositoryActionConfigApi]],
   * [[com.worxbend.codeberg4s.organizations.actions.OrganizationActionApi]], and [[UserActionApi]], returning a one-time
   * [[com.worxbend.codeberg4s.repositories.actions.RunnerRegistrationToken]] in
-  * [[com.worxbend.codeberg4s.repositories.actions.RegisteredRunner]].)
+  * [[com.worxbend.codeberg4s.repositories.actions.RegisteredRunner]], and
+  * [[com.worxbend.codeberg4s.organizations.TeamInvitationApi]], returning a
+  * [[com.worxbend.codeberg4s.organizations.TeamInviteToken]] in [[com.worxbend.codeberg4s.organizations.TeamInvite]].)
   *
   * The value is a [[ClientSecret]], which masks itself in `toString`, in interpolation and in the generated `toString`
   * of the application holding it, so it cannot leak into a log or into a [[com.worxbend.codeberg4s.CodebergError]] on
@@ -186,9 +187,9 @@ object UserApplicationApi:
   /** The typed rail of [[UserApplicationApi]]: every operation, with [[com.worxbend.codeberg4s.CodebergError]] as a
     * value.
     *
-    * Obtained as `client.users.account.applications.attempt`. Each method is the convenience-rail method with its
-    * failure channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is
-    * missing from both.
+    * Obtained as `client.users.applications.attempt`. Each method is the convenience-rail method with its failure
+    * channel materialised and nothing else, so an operation exists on exactly one of the rails only if it is missing
+    * from both.
     */
   final class Attempt private[codeberg4s] (rail: UserApplicationApi)(using exec: Exec[Future]):
 
@@ -216,13 +217,13 @@ object UserApplicationApi:
       exec.attempt(rail.delete(id))
 
   private def listRequest(params: PageParams): CodebergRequest =
-    read(ListOperation, applicationsPath, PagingQuery.window(params))
+    CodebergRequest.read(ListOperation, applicationsPath, PagingQuery.window(params))
 
   private def getRequest(id: OAuth2ApplicationId): CodebergRequest =
-    read(GetOperation, applicationPath(id), Nil)
+    CodebergRequest.read(GetOperation, applicationPath(id), Nil)
 
   private def createRequest(definition: OAuth2ApplicationDefinition): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateOperation,
       HttpMethod.Post,
       applicationsPath,
@@ -230,7 +231,7 @@ object UserApplicationApi:
     )
 
   private def updateRequest(id: OAuth2ApplicationId, definition: OAuth2ApplicationDefinition): CodebergRequest =
-    write(
+    CodebergRequest.write(
       UpdateOperation,
       HttpMethod.Patch,
       applicationPath(id),
@@ -238,7 +239,7 @@ object UserApplicationApi:
     )
 
   private def deleteRequest(id: OAuth2ApplicationId): CodebergRequest =
-    remove(DeleteOperation, applicationPath(id))
+    CodebergRequest.remove(DeleteOperation, applicationPath(id))
 
   private def applicationsPath: List[String] =
     AccountRequests.path("applications", "oauth2")

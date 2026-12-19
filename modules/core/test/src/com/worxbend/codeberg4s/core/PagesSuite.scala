@@ -33,6 +33,13 @@ final class PagesSuite extends FunSuite:
     assertEquals(built.nextPage, Some(page(4)))
     assertEquals(built.isLast, false)
 
+  test("an angle bracket inside a Link parameter does not hide the following next relation"):
+    val header = "<https://x?page=1>; ext=a<b; rel=\"first\", <https://x?page=2>; rel=\"next\""
+    val built  = Pages.from(responseWith(linkHeader(header)), PageParams.First, Vector(1))
+
+    assertEquals(built.nextPage, Some(page(2)))
+    assertEquals(built.isLast, false)
+
   test("a full page with no next relation is the last page"):
     val params = PageParams(PageNumber.First, size(50))
     val built  = Pages.from(responseWith(), params, Vector.fill(50)(1))

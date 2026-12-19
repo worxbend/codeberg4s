@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.{AddTimeOptionDto, IssueQueries}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -291,7 +290,7 @@ object IssueTimeApi:
       number: IssueNumber,
       action: String,
   ): CodebergRequest =
-    bodiless(operation, method, IssueRequests.issuePath(owner, name, number) ++ List("stopwatch", action))
+    CodebergRequest.bodiless(operation, method, IssueRequests.issuePath(owner, name, number) ++ List("stopwatch", action))
 
   private def listRequest(
       owner: Owner,
@@ -300,7 +299,7 @@ object IssueTimeApi:
       query: TrackedTimeQuery,
       params: PageParams,
   ): CodebergRequest =
-    read(
+    CodebergRequest.read(
       ListOperation,
       timesPath(owner, name, number),
       IssueQueries.trackedTimes(query) ++ PagingQuery.window(params),
@@ -312,7 +311,7 @@ object IssueTimeApi:
       number: IssueNumber,
       command: AddTrackedTime,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddOperation,
       HttpMethod.Post,
       timesPath(owner, name, number),
@@ -325,10 +324,10 @@ object IssueTimeApi:
       number: IssueNumber,
       id: TrackedTimeId,
   ): CodebergRequest =
-    remove(DeleteOperation, timesPath(owner, name, number) :+ id.value.toString)
+    CodebergRequest.remove(DeleteOperation, timesPath(owner, name, number) :+ id.value.toString)
 
   private def resetRequest(owner: Owner, name: RepoName, number: IssueNumber): CodebergRequest =
-    remove(ResetOperation, timesPath(owner, name, number))
+    CodebergRequest.remove(ResetOperation, timesPath(owner, name, number))
 
   private def timesPath(owner: Owner, name: RepoName, number: IssueNumber): List[String] =
     IssueRequests.issuePath(owner, name, number) :+ "times"

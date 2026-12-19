@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.core
 
 import com.worxbend.codeberg4s.auth.{ApiToken, Auth, Password}
-import com.worxbend.codeberg4s.{TransportCause, ValidationError}
+import com.worxbend.codeberg4s.{CodebergError, TransportCause, ValidationError}
 
 import munit.FunSuite
 
@@ -183,3 +183,24 @@ final class DiagnosticRedactionSuite extends FunSuite:
     assertEquals(tok.excerpt(ResponseBody.utf8("xaabatail"), 3), "xa*")
     assertEquals(tok.excerpt(ResponseBody.utf8("xxabatail"), 5), s"xx${Redaction.Mask}")
     assertEquals(tok.excerpt(ResponseBody.utf8("xaaabatail"), 3), "xaa")
+
+  test("excerpt never leaks a truncated credential prefix on surrogate-shortened window boundaries"):
+    val secret    = "secret12😀"
+    val encoded   = Redaction.percentEncode(secret)
+    val redaction = token(secret)
+
+    Vector(25, CodebergError.MaxSnippetLength).foreach: maxChars =>
+      val windowChars = maxChars + encoded.length
+      val padLen      = windowChars - (secret.length - 1) - encoded.length
+      val shiftedBody = ResponseBody.utf8(encoded + "x".repeat(padLen) + secret + "tail")
+      assertEquals(shiftedBody.excerpt(windowChars).length, windowChars - 1)
+
+      val shiftedExcerpt = redaction.excerpt(shiftedBody, maxChars)
+      assertEquals(shiftedExcerpt, Redaction.Mask + "x".repeat(maxChars - encoded.length))
+      assert(!shiftedExcerpt.contains("secret"), s"credential prefix leaked at maxChars=$maxChars: $shiftedExcerpt")
+
+      val boundaryBody    = ResponseBody.utf8("x".repeat(maxChars - 1) + encoded + "😀tail")
+      assertEquals(boundaryBody.excerpt(windowChars).length, windowChars - 1)
+      val boundaryExcerpt = redaction.excerpt(boundaryBody, maxChars)
+      assertEquals(boundaryExcerpt, "x".repeat(maxChars - 1) + "*")
+      assert(!boundaryExcerpt.contains("secret"), s"boundary secret leaked at maxChars=$maxChars: $boundaryExcerpt")

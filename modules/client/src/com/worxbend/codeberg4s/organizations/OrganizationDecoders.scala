@@ -4,14 +4,14 @@ import com.worxbend.codeberg4s.client.WireDecode
 import com.worxbend.codeberg4s.codec.Json
 import com.worxbend.codeberg4s.core.Decode
 import com.worxbend.codeberg4s.issues.{IssueDecoders, Label}
-import com.worxbend.codeberg4s.organizations.wire.{OrganizationDto, OrganizationPermissionsDto, TeamDto}
+import com.worxbend.codeberg4s.organizations.wire.{OrganizationDto, OrganizationPermissionsDto, TeamDto, TeamInviteDto}
 import com.worxbend.codeberg4s.repositories.admin.{RepositoryActivity, RepositoryAdminDecoders}
 import com.worxbend.codeberg4s.repositories.{Repository, RepositoryDecoders}
 import com.worxbend.codeberg4s.users.social.{BlockedUser, SocialDecoders}
 import com.worxbend.codeberg4s.users.{User, UserDecoders}
 import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
 
-/** Every response shape the five API classes of this package can receive, decoded once and shared.
+/** Every response shape the API classes of this package can receive, decoded once and shared.
   *
   * The instances are stateless and immutable, so they are built as `val`s rather than per call: a decoder is a function
   * from a body to a value, and allocating a new one per request would be waste with no upside.
@@ -41,6 +41,8 @@ import com.worxbend.codeberg4s.wire.SearchEnvelopeDto
   * Webhooks and quota are not decoded here at all: their decoders live in
   * [[com.worxbend.codeberg4s.repositories.hooks.WebhookDecoders]] and [[com.worxbend.codeberg4s.quota.QuotaDecoders]],
   * shared with the repository and account surfaces, so the sensitive marking on webhooks holds on every route at once.
+  * [[teamInvite]] and [[teamInvites]] are marked [[com.worxbend.codeberg4s.core.Decode.sensitive]] here because a team
+  * invitation can carry a live acceptance token.
   */
 private[codeberg4s] object OrganizationDecoders:
 
@@ -99,3 +101,16 @@ private[codeberg4s] object OrganizationDecoders:
   /** The five effective permission flags, as `GET /users/{username}/orgs/{org}/permissions` returns them. */
   val permissions: Decode[OrganizationPermissions] =
     WireDecode.single(Json.decoder[OrganizationPermissionsDto])(_.toDomain)
+
+  /** One team invitation object, as `GET /teams/{teamid}/invitations/{inviteid}` and
+    * `GET /user/team_invitations/{inviteid}` return it.
+    *
+    * Marked [[com.worxbend.codeberg4s.core.Decode.sensitive]] because an invitation can carry a live acceptance
+    * credential in [[TeamInvite.token]].
+    */
+  val teamInvite: Decode[TeamInvite] =
+    Decode.sensitive(WireDecode.model(Json.decoder[TeamInviteDto]))
+
+  /** A bare array of team invitation objects; sensitive for the same reason as [[teamInvite]]. */
+  val teamInvites: Decode[Vector[TeamInvite]] =
+    Decode.sensitive(WireDecode.vector(Json.decoder[Vector[TeamInviteDto]]))

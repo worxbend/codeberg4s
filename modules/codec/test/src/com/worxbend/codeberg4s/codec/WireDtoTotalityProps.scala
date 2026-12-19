@@ -90,6 +90,16 @@ final class WireDtoTotalityProps extends PropertyBase:
     "units",
     "timestamp",
     "duration",
+    "steps",
+    "inviter",
+    "invited",
+    "token",
+    "expires_at",
+    "is_expired",
+    "org_id",
+    "team_id",
+    "started",
+    "stopped",
   )
 
   private val hostileObject: Gen[String] =
@@ -191,6 +201,8 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkModel[ActionRunDto](raw, "ActionRunDto") &&
       checkModel[ActionRunnerDto](raw, "ActionRunnerDto") &&
       checkModel[ActionRunJobDto](raw, "ActionRunJobDto") &&
+      checkModel[ActionRunJobDetailsDto](raw, "ActionRunJobDetailsDto") &&
+      checkModel[ActionRunJobStepDto](raw, "ActionRunJobStepDto") &&
       checkModel[ActionArtifactDto](raw, "ActionArtifactDto") &&
       checkModel[ActionSecretDto](raw, "ActionSecretDto") &&
       checkModel[ActionVariableDto](raw, "ActionVariableDto") &&
@@ -248,7 +260,8 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkWith[Vector[QuotaUsedArtifactDto]](raw, "Vector[QuotaUsedArtifactDto]")(dtos =>
         WireModel.all(JsonPath.Root, dtos)
       ) &&
-      checkWith[Vector[RepositoryDto]](raw, "Vector[RepositoryDto]")(dtos => WireModel.all(JsonPath.Root, dtos))
+      checkWith[Vector[RepositoryDto]](raw, "Vector[RepositoryDto]")(dtos => WireModel.all(JsonPath.Root, dtos)) &&
+      checkWith[Vector[TeamInviteDto]](raw, "Vector[TeamInviteDto]")(dtos => WireModel.all(JsonPath.Root, dtos))
     }
 
   property("user, account, and social DTOs are total over arbitrary and field-hostile JSON bodies".tag(Property)):
@@ -271,6 +284,7 @@ final class WireDtoTotalityProps extends PropertyBase:
       checkModel[OrganizationDto](raw, "OrganizationDto") &&
       checkWith[OrganizationPermissionsDto](raw, "OrganizationPermissionsDto")(_.toDomain) &&
       checkModel[TeamDto](raw, "TeamDto") &&
+      checkModel[TeamInviteDto](raw, "TeamInviteDto") &&
       checkModel[NotificationCountDto](raw, "NotificationCountDto") &&
       checkModel[NotificationSubjectDto](raw, "NotificationSubjectDto") &&
       checkModel[NotificationThreadDto](raw, "NotificationThreadDto") &&

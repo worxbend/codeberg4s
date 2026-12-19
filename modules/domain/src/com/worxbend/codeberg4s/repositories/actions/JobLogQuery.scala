@@ -8,19 +8,19 @@ import com.worxbend.codeberg4s.{ValidationError, WireVocabulary}
   * Matches [[ActionRunJobStep.number]]: `0` is `"Set up job"`, `1..N` are the workflow's steps, and the final index is
   * `"Complete job"`. Negative numbers are rejected before any request is built.
   */
-opaque type JobStepNumber = Int
+opaque type JobStepNumber = Long
 
 object JobStepNumber:
 
   /** Parses a step number, accepting `0` and positive integers. */
-  def from(value: Int): Either[ValidationError, JobStepNumber] =
-    if value < 0 then Left(ValidationError("jobStepNumber", "must not be negative"))
+  def from(value: Long): Either[ValidationError, JobStepNumber] =
+    if value < 0L then Left(ValidationError("jobStepNumber", "must not be negative"))
     else Right(value)
 
   extension (step: JobStepNumber)
 
-    /** The zero-based step number as an `Int`. */
-    def value: Int = step
+    /** The zero-based step number as a `Long`. */
+    def value: Long = step
 
 /** Response shape for `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs` — Forgejo's `?format=` enum. */
 enum JobLogFormat:

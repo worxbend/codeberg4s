@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.repositories.admin
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{bodiless, read, remove, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
 import com.worxbend.codeberg4s.repositories.BranchName
@@ -43,10 +42,16 @@ import scala.concurrent.Future
   *     private to credentials the client does not have — Forgejo does not distinguish the two, on purpose — `401` when
   *     a token was required and none was sent, and `403` when the token lacks the scope or the account lacks the
   *     permission. `422` '''and''' `400` both mean the request was rejected as invalid; `docs/HAZARDS.md` §4 records
-  *     Forgejo using `400` where a reader would expect `422`.
-  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
+  *     Forgejo using `400` where a reader would expect `422`. On [[pushMirrors]], [[pushMirror]] and [[addPushMirror]],
+  *     server error fields and response request-ids are withheld because those operations use
+  *     [[com.worxbend.codeberg4s.core.Decode.sensitive]] (and [[addPushMirror]] sends a remote credential).
+  *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance; detail text is withheld
+  *     on [[pushMirrors]], [[pushMirror]] and [[addPushMirror]].
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
-  *     names the offending field.
+  *     names the offending field on ordinary reads ([[forkSyncInfo]], [[branchForkSyncInfo]]), whereas [[pushMirrors]],
+  *     [[pushMirror]] and [[addPushMirror]] report `path` as `$` and a fixed placeholder reason and snippet because
+  *     their decoders are [[com.worxbend.codeberg4s.core.Decode.sensitive]]; the status, operation, timing and withheld
+  *     byte count remain.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
@@ -305,38 +310,47 @@ object RepositoryMirrorApi:
       exec.attempt(rail.syncForkBranch(owner, name, branch))
 
   private def syncMirrorRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(SyncMirrorOperation, HttpMethod.Post, RepositoryRequests.repositoryPath(owner, name) :+ "mirror-sync")
+    CodebergRequest.bodiless(
+      SyncMirrorOperation,
+      HttpMethod.Post,
+      RepositoryRequests.repositoryPath(owner, name) :+ "mirror-sync"
+    )
 
   private def pushMirrorsRequest(owner: Owner, name: RepoName, params: PageParams): CodebergRequest =
-    read(ListPushMirrorsOperation, pushMirrorsPath(owner, name), PagingQuery.window(params))
+    CodebergRequest.read(ListPushMirrorsOperation, pushMirrorsPath(owner, name), PagingQuery.window(params))
 
   private def pushMirrorRequest(owner: Owner, name: RepoName, mirror: MirrorName): CodebergRequest =
-    read(GetPushMirrorOperation, pushMirrorsPath(owner, name) :+ mirror.value, Nil)
+    CodebergRequest.read(GetPushMirrorOperation, pushMirrorsPath(owner, name) :+ mirror.value, Nil)
 
   private def addPushMirrorRequest(owner: Owner, name: RepoName, command: CreatePushMirror): CodebergRequest =
-    write(AddPushMirrorOperation, HttpMethod.Post, pushMirrorsPath(owner, name), PushMirrorOptionDto.render(command))
+    CodebergRequest.write(
+      AddPushMirrorOperation,
+      HttpMethod.Post,
+      pushMirrorsPath(owner, name),
+      PushMirrorOptionDto.render(command)
+    )
 
   private def deletePushMirrorRequest(owner: Owner, name: RepoName, mirror: MirrorName): CodebergRequest =
-    remove(DeletePushMirrorOperation, pushMirrorsPath(owner, name) :+ mirror.value)
+    CodebergRequest.remove(DeletePushMirrorOperation, pushMirrorsPath(owner, name) :+ mirror.value)
 
   private def syncPushMirrorsRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(
+    CodebergRequest.bodiless(
       SyncPushMirrorsOperation,
       HttpMethod.Post,
       RepositoryRequests.repositoryPath(owner, name) :+ "push_mirrors-sync"
     )
 
   private def forkSyncInfoRequest(owner: Owner, name: RepoName): CodebergRequest =
-    read(ForkSyncInfoOperation, syncForkPath(owner, name), Nil)
+    CodebergRequest.read(ForkSyncInfoOperation, syncForkPath(owner, name), Nil)
 
   private def branchForkSyncInfoRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    read(BranchForkSyncInfoOperation, syncForkBranchPath(owner, name, branch), Nil)
+    CodebergRequest.read(BranchForkSyncInfoOperation, syncForkBranchPath(owner, name, branch), Nil)
 
   private def syncForkRequest(owner: Owner, name: RepoName): CodebergRequest =
-    bodiless(SyncForkOperation, HttpMethod.Post, syncForkPath(owner, name))
+    CodebergRequest.bodiless(SyncForkOperation, HttpMethod.Post, syncForkPath(owner, name))
 
   private def syncForkBranchRequest(owner: Owner, name: RepoName, branch: BranchName): CodebergRequest =
-    bodiless(SyncForkBranchOperation, HttpMethod.Post, syncForkBranchPath(owner, name, branch))
+    CodebergRequest.bodiless(SyncForkBranchOperation, HttpMethod.Post, syncForkBranchPath(owner, name, branch))
 
   private def pushMirrorsPath(owner: Owner, name: RepoName): List[String] =
     RepositoryRequests.repositoryPath(owner, name) :+ "push_mirrors"

@@ -232,3 +232,31 @@ final class DiagnosticRedactionProps extends PropertyBase:
 
       literalMatch && unrelatedIntact
     }
+
+  property("excerpt never leaks credential prefixes when a non-BMP surrogate shortens the decode window".tag(Property)):
+    val coreGen  =
+      Gen
+        .choose(6, 12)
+        .flatMap(n => Gen.listOfN(n, Gen.oneOf("a", "b", "c", "7", "9", "q")).map(_.mkString))
+    val limitGen = Gen.oneOf(24, 48, 96, 512)
+
+    forAll(coreGen, limitGen) { (core, maxChars) =>
+      val secret      = s"$core😀"
+      val encoded     = Redaction.percentEncode(secret)
+      val redaction   = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
+      val forms       = percentForms(secret)
+      val windowChars = maxChars + encoded.length
+      val padLen      = math.max(0, windowChars - (secret.length - 1) - encoded.length)
+      val samples     = Vector(
+        s"$encoded${"_".repeat(padLen)}${secret}tail",
+        s"${"_".repeat(maxChars - 1)}$encoded😀tail",
+      )
+
+      Prop.all(samples.map { sample =>
+        val excerpt = redaction.excerpt(ResponseBody.utf8(sample), maxChars)
+        assertNoLeak(excerpt, forms, "surrogate.excerpt") &&
+        Prop.propBoolean(!excerpt.contains(core)).label(s"surrogate.excerpt leaked core '$core' in '$excerpt'") &&
+        Prop.propBoolean(excerpt.length <= maxChars) &&
+        assertNoTrailingHighSurrogate(excerpt, "surrogate.excerpt")
+      }*)
+    }

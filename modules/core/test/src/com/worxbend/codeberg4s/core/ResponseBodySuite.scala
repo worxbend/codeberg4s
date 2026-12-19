@@ -132,6 +132,19 @@ final class ResponseBodySuite extends FunSuite:
   test("a quoted charset value is unquoted, as RFC 9110 allows"):
     assertEquals(ResponseBody.charsetOf(Some("""text/plain; charset="utf-8"""")), StandardCharsets.UTF_8)
 
+  test("quoted-pair escapes in charset values are unescaped per RFC 9110 and unclosed escaped quotes stay raw"):
+    assertEquals(ResponseBody.charsetOf(Some("""text/plain; charset="iso\-8859\-1"""")), StandardCharsets.ISO_8859_1)
+    assertEquals(HeaderParameters.unquote(""""iso\-8859\-1""""), "iso-8859-1")
+    assertEquals(HeaderParameters.unquote(""""a\\b""""), """a\b""")
+    assertEquals(HeaderParameters.unquote(""""a\\""""), """a\""")
+    assertEquals(HeaderParameters.unquote(""""\\""""), """\""")
+    val unclosedNext  = "\"next\\\""
+    val unclosedSlash = "\"\\\""
+    val unclosedThree = "\"a\\\\\\\""
+    assertEquals(HeaderParameters.unquote(unclosedNext), unclosedNext)
+    assertEquals(HeaderParameters.unquote(unclosedSlash), unclosedSlash)
+    assertEquals(HeaderParameters.unquote(unclosedThree), unclosedThree)
+
   test("a charset parameter after another parameter is still found"):
     assertEquals(ResponseBody.charsetOf(Some("text/plain; boundary=x; charset=US-ASCII")), StandardCharsets.US_ASCII)
 

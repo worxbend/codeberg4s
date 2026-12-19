@@ -125,7 +125,7 @@ instance-admin token; `token?` = a mutation-shaped endpoint that performs no
 mutation, so anonymous access is plausible but unverified.
 
 The Auth column is **derived from path shape and HTTP method, not read from
-the spec**: the spec declares one global `security` block covering all 506
+the spec**: the spec declares one global `security` block covering all 519
 operations with zero per-operation overrides, so it carries no per-endpoint
 auth information whatsoever (HAZARDS.md §2). Two derivations are calibrated
 against live probes — `GET /user` → 401 and

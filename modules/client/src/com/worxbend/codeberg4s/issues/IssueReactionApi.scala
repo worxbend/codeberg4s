@@ -1,7 +1,6 @@
 package com.worxbend.codeberg4s.issues
 
 import com.worxbend.codeberg4s.codec.PagingQuery
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.issues.wire.EditReactionOptionDto
 import com.worxbend.codeberg4s.paging.{Page, PageParams}
@@ -267,7 +266,7 @@ object IssueReactionApi:
       number: IssueNumber,
       params: PageParams,
   ): CodebergRequest =
-    read(ListOnIssueOperation, issueReactionsPath(owner, name, number), PagingQuery.window(params))
+    CodebergRequest.read(ListOnIssueOperation, issueReactionsPath(owner, name, number), PagingQuery.window(params))
 
   private def addToIssueRequest(
       owner: Owner,
@@ -275,7 +274,7 @@ object IssueReactionApi:
       number: IssueNumber,
       content: ReactionContent,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddToIssueOperation,
       HttpMethod.Post,
       issueReactionsPath(owner, name, number),
@@ -288,14 +287,14 @@ object IssueReactionApi:
       number: IssueNumber,
       content: ReactionContent,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       RemoveFromIssueOperation,
       issueReactionsPath(owner, name, number),
       EditReactionOptionDto.render(content),
     )
 
   private def listOnCommentRequest(owner: Owner, name: RepoName, comment: CommentId): CodebergRequest =
-    read(ListOnCommentOperation, commentReactionsPath(owner, name, comment), Nil)
+    CodebergRequest.read(ListOnCommentOperation, commentReactionsPath(owner, name, comment), Nil)
 
   private def addToCommentRequest(
       owner: Owner,
@@ -303,7 +302,7 @@ object IssueReactionApi:
       comment: CommentId,
       content: ReactionContent,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       AddToCommentOperation,
       HttpMethod.Post,
       commentReactionsPath(owner, name, comment),
@@ -316,7 +315,7 @@ object IssueReactionApi:
       comment: CommentId,
       content: ReactionContent,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       RemoveFromCommentOperation,
       commentReactionsPath(owner, name, comment),
       EditReactionOptionDto.render(content),

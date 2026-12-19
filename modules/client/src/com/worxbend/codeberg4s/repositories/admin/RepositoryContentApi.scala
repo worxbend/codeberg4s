@@ -1,6 +1,5 @@
 package com.worxbend.codeberg4s.repositories.admin
 
-import com.worxbend.codeberg4s.core.CodebergRequest.{read, removeWithBody, write}
 import com.worxbend.codeberg4s.core.{ApiPipeline, CodebergRequest, Exec, RetryEligibility}
 import com.worxbend.codeberg4s.repositories.admin.wire.{AdminQueries, FileOptionsDto}
 import com.worxbend.codeberg4s.repositories.gitdata.{FileChange, RefName}
@@ -232,7 +231,7 @@ object RepositoryContentApi:
       exec.attempt(rail.changeFiles(owner, name, command))
 
   private def contentsRequest(owner: Owner, name: RepoName, ref: Option[RefName]): CodebergRequest =
-    read(ListContentsOperation, RepositoryRequests.contentsPath(owner, name), AdminQueries.contents(ref))
+    CodebergRequest.read(ListContentsOperation, RepositoryRequests.contentsPath(owner, name), AdminQueries.contents(ref))
 
   private def createFileRequest(
       owner: Owner,
@@ -240,7 +239,7 @@ object RepositoryContentApi:
       path: ContentPath,
       command: CreateFile,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       CreateFileOperation,
       HttpMethod.Post,
       RepositoryRequests.contentsPath(owner, name) ++ path.segments,
@@ -253,7 +252,7 @@ object RepositoryContentApi:
       path: ContentPath,
       command: UpdateFile,
   ): CodebergRequest =
-    write(
+    CodebergRequest.write(
       UpdateFileOperation,
       HttpMethod.Put,
       RepositoryRequests.contentsPath(owner, name) ++ path.segments,
@@ -267,14 +266,14 @@ object RepositoryContentApi:
       path: ContentPath,
       command: DeleteFile,
   ): CodebergRequest =
-    removeWithBody(
+    CodebergRequest.removeWithBody(
       DeleteFileOperation,
       RepositoryRequests.contentsPath(owner, name) ++ path.segments,
       FileOptionsDto.renderDelete(command),
     )
 
   private def changeFilesRequest(owner: Owner, name: RepoName, command: ChangeFiles): CodebergRequest =
-    write(
+    CodebergRequest.write(
       ChangeFilesOperation,
       HttpMethod.Post,
       RepositoryRequests.contentsPath(owner, name),
