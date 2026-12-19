@@ -4,9 +4,10 @@ import com.worxbend.codeberg4s.{PathSegment, SegmentLiteral, ValidationError}
 
 /** The name of a Git tag — `v16.0.2` on `golden/repository/tags-list.json`.
   *
-  * A tag name is a ref name, so it obeys the same rules as [[BranchName]]: it may contain `/` (`release/2026-08`), and
-  * Forgejo puts it in a request path (`/repos/{owner}/{repo}/tags/{tag}`, `/releases/tags/{tag}`). It is validated and
-  * decomposed the same way, for the same reason.
+  * A tag name is a ref name that may contain `/` (`release/2026-08`), and Forgejo puts it in a request path
+  * (`/repos/{owner}/{repo}/tags/{tag}`, `/releases/tags/{tag}`). It applies standard segmented [[PathSegment]] rules
+  * and decomposition without the extra colon (`:`) rejection that [[BranchName]] enforces for
+  * [[com.worxbend.codeberg4s.pulls.PullRequestHead.crossRepository]].
   */
 opaque type TagName = String
 

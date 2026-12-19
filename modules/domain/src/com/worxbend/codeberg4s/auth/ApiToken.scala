@@ -54,10 +54,11 @@ object ApiToken:
   /** Parses a token.
     *
     * Trims surrounding whitespace, because tokens are usually read from an environment variable or a file that carries
-    * a trailing newline. Rejects an empty or blank value (including Unicode-blank values such as `U+2003`), any value
-    * containing a control character, since such a value cannot be put in a header without splitting the request, and
-    * any value containing a non-Latin-1 character (`> 0xFF`). A non-whitespace control is rejected on the raw value,
-    * before trimming, so the constructor never accepts a different token than the one that was passed in.
+    * a trailing newline. Rejects an empty or blank value (including Unicode whitespace and space separators such as
+    * `U+2003`, `U+00A0`, `U+2007`, and `U+202F`), any value containing a control character, since such a value cannot
+    * be put in a header without splitting the request, and any value containing a non-Latin-1 character (`> 0xFF`). A
+    * non-whitespace control is rejected on the raw value, before trimming, so the constructor never accepts a different
+    * token than the one that was passed in.
     *
     * The returned [[ValidationError]] describes the failure on the `"apiToken"` field and never echoes the rejected
     * input.

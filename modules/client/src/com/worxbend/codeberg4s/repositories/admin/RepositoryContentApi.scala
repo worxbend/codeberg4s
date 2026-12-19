@@ -259,7 +259,7 @@ object RepositoryContentApi:
       FileOptionsDto.renderUpdate(command),
     )
 
-  /** The one `DELETE` in the library that carries a body; the spec declares `DeleteFileOptions` required. */
+  /** A body-bearing `DELETE`: the spec declares `DeleteFileOptions` required. */
   private def deleteFileRequest(
       owner: Owner,
       name: RepoName,

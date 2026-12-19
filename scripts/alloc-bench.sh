@@ -92,7 +92,22 @@ elif [[ "$(uname -s)" == "Darwin" ]]; then
 else
   coursier_dir="${XDG_CACHE_HOME:-$HOME/.cache}/coursier/v1"
 fi
+while [[ "$coursier_dir" != "/" && "$coursier_dir" == */ ]]; do
+  coursier_dir="${coursier_dir%/}"
+done
+
 mill_out_dir="${MILL_OUTPUT_DIR:-$PWD/out}"
+while [[ "$mill_out_dir" == ./* ]]; do
+  mill_out_dir="${mill_out_dir#./}"
+done
+if [[ "$mill_out_dir" == "." ]]; then
+  mill_out_dir="$PWD"
+elif [[ "$mill_out_dir" != /* ]]; then
+  mill_out_dir="$PWD/$mill_out_dir"
+fi
+while [[ "$mill_out_dir" != "/" && "$mill_out_dir" == */ ]]; do
+  mill_out_dir="${mill_out_dir%/}"
+done
 
 classpath=$(
   "$MILL" show modules.codec.runClasspath |
@@ -100,9 +115,16 @@ classpath=$(
     awk -v ws="$PWD" -v mo="$mill_out_dir" -v cs="$coursier_dir" '
       {
         sub(/^q?ref:v[0-9]+:[0-9a-fA-F]+:([0-9a-fA-F]*:)?/, "")
-        if (index($0, "$WORKSPACE/") == 1)      $0 = ws substr($0, 11)
+        if ($0 == "$WORKSPACE")                 $0 = ws
+        else if (index($0, "$WORKSPACE/") == 1) $0 = ws substr($0, 11)
+        else if ($0 == "$MILL_OUT")             $0 = mo
         else if (index($0, "$MILL_OUT/") == 1)  $0 = mo substr($0, 10)
+        else if ($0 == "$COURSIER")             $0 = cs
         else if (index($0, "$COURSIER/") == 1)  $0 = cs substr($0, 10)
+        if (substr($0, 1, 1) == "$") {
+          printf "alloc-bench: unexpanded Mill PathRef placeholder: %s\n", $0 > "/dev/stderr"
+          exit 1
+        }
         print
       }
     ' |

@@ -119,11 +119,12 @@ object TimelineCommentDto:
 
   /** Validates consumed members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.nested(fields, at, RefIssueKey)(IssueDto.validateMembers)
-      _ <- NestedMembers.nested(fields, at, DependentIssueKey)(IssueDto.validateMembers)
-      _ <- NestedMembers.nested(fields, at, TrackedTimeKey)(TrackedTimeDto.validateMembers)
-    yield ()
+    NestedMembers.nested(fields, at, RefIssueKey)(IssueDto.validateMembers) match
+      case Right(_) =>
+        NestedMembers.nested(fields, at, DependentIssueKey)(IssueDto.validateMembers) match
+          case Right(_) => NestedMembers.nested(fields, at, TrackedTimeKey)(TrackedTimeDto.validateMembers)
+          case left     => left
+      case left     => left
 
   /** Reads a `TimelineComment` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

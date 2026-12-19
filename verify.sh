@@ -85,8 +85,11 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-20 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
-# tokens — 94 groups, after centralizing `SecretHash`-backed `MurmurHash3`
-# product hashing in `WireValues.hashProductWithSecret` across `TeamInviteDto`,
+# tokens — 93 groups, after Iteration 5 codec/domain/core hardening (including
+# sharing `JsonFields.EmptyOrderedMap` and disambiguating its internal tailrec
+# loops). Previously on 2026-12-20 with PMD 7.30.0 it read 94 groups, after
+# centralizing `SecretHash`-backed `MurmurHash3` product hashing in
+# `WireValues.hashProductWithSecret` across `TeamInviteDto`,
 # `RegisteredRunnerDto`, `OAuth2ApplicationDto`, and `AccessTokenDto`.
 # Previously on 2026-12-19 with PMD 7.30.0 it read 96 groups, after removing the
 # redundant 3-arity `NestedMembers`
@@ -176,7 +179,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=94
+readonly CPD_BASELINE_GROUPS=93
 
 with_slow=false
 nightly=false
@@ -329,9 +332,9 @@ if $properties; then
     fail "no property suite ran"
   fi
 
-  # MEASURED, NOT RECALLED: `./verify.sh --properties` executed 189 properties
-  # across 25 suites on 2026-12-20 (domain 73, core 46, codec 47, transport 14,
-  # client 9). 150 leaves room for properties to be merged or trimmed and none
+  # MEASURED, NOT RECALLED: `./verify.sh --properties` executed 194 properties
+  # across 25 suites on 2026-12-20 (domain 73, core 47, codec 48, transport 16,
+  # client 10). 150 leaves room for properties to be merged or trimmed and none
   # for a major module to drop out silently.
   readonly PROPERTY_TEST_FLOOR=150
   if [[ "$property_executed" -lt "$PROPERTY_TEST_FLOOR" ]]; then
@@ -435,35 +438,42 @@ executed=$(sum_executed "$test_log")
 # grow towards. It sat at 100 against a suite thirty-six times that size, which
 # would have let four of the five modules vanish unnoticed.
 #
-# MEASURED, NOT RECALLED: the routine gate executed 6247 tests on 2026-12-19
-# (domain 1490, core 524, codec 2190, transport 453, client 1614 — the per-module
-# figures from the JUnit reports below, which count the 24 ignored as well).
-# 5600 leaves room for suites to be merged or trimmed and none for a module to
-# drop out. To remeasure, read the "tests executed" line of a green run and the
-# per-module lines under it, then move both this number and this comment.
+# MEASURED, NOT RECALLED: the routine gate executed 6350 tests on 2026-12-20
+# (domain 1492, core 545, codec 2192, transport 485, client 1636 — executed
+# unit-test counts from the JUnit reports below, excluding skipped Property
+# suites). 5600 leaves room for suites to be merged or trimmed and none for a
+# module to drop out. To remeasure, read the "tests executed" line of a green
+# run and the per-module lines under it, then move both this number and this
+# comment.
 readonly UNIT_TEST_FLOOR=5600
 if [[ "$executed" -lt "$UNIT_TEST_FLOOR" ]]; then
   fail "only $executed tests executed, floor is $UNIT_TEST_FLOOR — the suite is not actually running"
 fi
 echo "  $executed tests executed"
 
-# Every module in the chain has to have reported tests of its own. The total
+# Every module in the chain has to have executed tests of its own. The total
 # above cannot tell a run in which one module executed nothing — an empty test
 # tree, a mis-spelled target, a discovery failure — from a healthy one, as long
 # as the others are large enough to carry it over the floor. Mill writes a
-# JUnit report per test module; its root element carries the module's total.
-# A report older than this run is a cached artifact, not evidence, and is
-# treated as missing.
+# JUnit report per test module; its root element carries `tests` and `skipped`,
+# so `tests - skipped` is the module's executed unit-test count (excluding
+# ignored Property suites). A report older than this run is a cached artifact,
+# not evidence, and is treated as missing.
 for target in "${UNIT_MODULES[@]}"; do
   report="out/${target//./\/}/testForked.dest/test-report.xml"
   if [[ ! -f "$report" || ! "$report" -nt "$test_started" ]]; then
     fail "$target left no fresh test report at $report — did the module run at all?"
   fi
   module_total=$(sed -n 's/.*<testsuites [^>]*tests="\([0-9]*\)".*/\1/p' "$report" | head -1)
-  if [[ -z "$module_total" || "$module_total" -eq 0 ]]; then
-    fail "$target reported ${module_total:-no} tests — the module executed nothing"
+  module_skipped=$(sed -n 's/.*<testsuites [^>]*skipped="\([0-9]*\)".*/\1/p' "$report" | head -1)
+  if [[ -z "$module_total" ]]; then
+    fail "$target left an unparseable test report at $report"
   fi
-  printf '    %-24s %5s tests\n' "$target" "$module_total"
+  module_executed=$((module_total - ${module_skipped:-0}))
+  if [[ "$module_executed" -le 0 ]]; then
+    fail "$target executed $module_executed tests (tests=$module_total, skipped=${module_skipped:-0}) — the module executed nothing"
+  fi
+  printf '    %-24s %5s tests\n' "$target" "$module_executed"
 done
 
 # A `*Props` suite that executed is a property suite that ran inside the
@@ -697,7 +707,7 @@ echo "  boundaries clean"
 # passed all six of its tests and the whole 3604-test suite stayed green. This
 # check failed, naming the file and line. It is a grep because the invariant is
 # a source-level one — the mirrors are hand-written by design — and because
-# invoking 437 mirrors reflectively would need a synthesised argument for every
+# invoking 452 mirrors reflectively would need a synthesised argument for every
 # parameter type in the library, which is a larger and more brittle thing than
 # the bug it would catch.
 mirrors_checked=0

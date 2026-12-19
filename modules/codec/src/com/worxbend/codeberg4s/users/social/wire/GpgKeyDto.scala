@@ -152,10 +152,9 @@ object GpgKeyDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.objectArray(fields, at, EmailsKey)
-      _ <- NestedMembers.objects(fields, at, SubkeysKey)(GpgKeyDto.validateMembers)
-    yield ()
+    NestedMembers.objectArray(fields, at, EmailsKey) match
+      case Right(_) => NestedMembers.objects(fields, at, SubkeysKey)(GpgKeyDto.validateMembers)
+      case left     => left
 
   /** Reads a `GPGKey` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

@@ -63,10 +63,9 @@ object ActionRunJobDetailsDto:
 
   /** Validates consumed array members on both the base job and its step list. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- ActionRunJobDto.validateMembers(fields, at)
-      _ <- NestedMembers.objectArray(fields, at, "steps")
-    yield ()
+    ActionRunJobDto.validateMembers(fields, at) match
+      case Right(_) => NestedMembers.objectArray(fields, at, "steps")
+      case left     => left
 
   /** Reads an `ActionRunJob` object with its single-job `html_url` and `steps` fields. */
   given JsonDecoder[ActionRunJobDetailsDto] =

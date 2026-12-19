@@ -29,9 +29,12 @@ import scala.concurrent.Future
   *
   * `Reaction.content` and `EditReactionOption.content` are both declared as a bare `{"type": "string"}` with '''no'''
   * `enum` — unlike `Attachment.type`, which the same document does constrain and which [[AttachmentKind]] therefore
-  * models as a closed set. Forgejo additionally lets an instance choose which reactions its UI offers, without
-  * republishing the list. So [[ReactionContent]] is an opaque string, not an enum, and '''nothing here checks that the
-  * instance accepts the reaction''' — an unsupported one comes back as a `403` or a `404`, not as a validation error.
+  * models as a closed set. Forgejo lets each instance configure which reactions it allows — callers can inspect that
+  * runtime list via [[com.worxbend.codeberg4s.miscellaneous.MiscellaneousApi.uiSettings]]
+  * ([[com.worxbend.codeberg4s.miscellaneous.ServerUiSettings.allowedReactions]]), which is per-deployment rather than
+  * fixed in the API schema. So [[ReactionContent]] is an opaque string, not an enum, and '''nothing here checks that
+  * the instance accepts the reaction''' — an unsupported one comes back as a `403` or a `404`, not as a validation
+  * error.
   *
   * ==A listing is not a tally==
   *

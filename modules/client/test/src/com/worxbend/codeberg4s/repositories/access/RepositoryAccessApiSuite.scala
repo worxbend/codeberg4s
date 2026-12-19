@@ -111,9 +111,7 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.protections.attempt
         .createBranchProtection(Handle, Name, CreateBranchProtection.on(Rule))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("repos.branchProtections.edit PATCHes only what the caller stated"):
     val backend = RecordingBackend(responding(200, RepositoryAccessApiSuite.BranchBody))
@@ -161,9 +159,7 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.protections.attempt
         .deleteBranchProtection(Handle, Name, Rule)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on this delete must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "a delete by rule name was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "a delete by rule name was retried"))
 
   // --- tag protections ------------------------------------------------------
 
@@ -381,9 +377,7 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .addTeam(Handle, Name, Squad)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a team grant must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the team grant was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the team grant was retried"))
 
   test("repos.teams.delete withdraws the grant and is not retried either"):
     val backend =
@@ -393,10 +387,9 @@ final class RepositoryAccessApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt
         .deleteTeam(Handle, Name, Squad)
         .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a team withdrawal must not be retried into a success, got $outcome")
           assertEquals(methodOf(backend), "DELETE")
           assertEquals(pathOf(backend), s"$Endpoint/teams/owners")
-          assertEquals(backend.allInteractions.size, 1, "the team withdrawal was retried")
+          assertAttemptNotRetried(backend, outcome, "the team withdrawal was retried")
 
   // --- failures -------------------------------------------------------------
 

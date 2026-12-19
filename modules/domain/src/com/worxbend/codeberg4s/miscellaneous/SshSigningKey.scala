@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous
 
+import com.worxbend.codeberg4s.TrimmedText
+
 /** The instance's default SSH signing key, as `GET /signing-key.ssh` serves it.
   *
   * The SSH counterpart of [[SigningKey]]: this is the key Forgejo signs commits and tags with on a deployment
@@ -34,4 +36,4 @@ object SshSigningKey:
     * The body is kept verbatim; only the emptiness test ignores surrounding whitespace.
     */
   def from(body: String): Option[SshSigningKey] =
-    Option.when(body.trim.nonEmpty)(SshSigningKey(body))
+    Option.when(!TrimmedText.isBlankText(body))(SshSigningKey(body))

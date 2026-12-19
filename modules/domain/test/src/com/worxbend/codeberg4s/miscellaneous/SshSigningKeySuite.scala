@@ -18,6 +18,10 @@ final class SshSigningKeySuite extends FunSuite:
   test("a body of nothing but whitespace is absence too"):
     assertEquals(SshSigningKey.from("\n  \n"), None)
 
+  test("a body of nothing but Unicode whitespace or space separators is absence too"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u2003\u3000\u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(SshSigningKey.from(blank), None)
+
   test("nothing is trimmed off a key that is present, because the body is handed on for a parser to read"):
     assertEquals(SshSigningKey.from(s"  $Key").map(_.openSsh), Some(s"  $Key"))
 

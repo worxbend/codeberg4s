@@ -84,13 +84,14 @@ them:
 
 - **`--with-slow` gates duplication against a recorded baseline, not against
   zero.** PMD CPD finds duplication in this codebase — recorded at a baseline of
-  96 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
+  93 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
   down from earlier baselines after promoting `ArrayElements`, `PagingQuery`, and
   `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md), qualifying
   `CodebergRequest.*` builders across `modules/client/src`, unifying
   `ApiPipeline` response settlement, centralizing scoped Actions, Webhook,
-  and Quota request builders, and removing redundant 3-arity `NestedMembers`
-  overloads). The step
+  and Quota request builders, removing redundant 3-arity `NestedMembers`
+  overloads, centralizing `SecretHash`-backed product hashing, and sharing
+  `JsonFields.EmptyOrderedMap`). The step
   **fails only when duplication rises**, tells you to bank the win when it
   falls, and prints the count either way. The threshold itself (`CPD_MIN_TOKENS`,
   40) is untouched — raising that would hide the finding rather than record it,
@@ -197,12 +198,15 @@ The discipline:
 
 ### Pagination
 
-Nothing decides "this was the last page" from how many items came back.
-Forgejo clamps `limit` to the instance maximum while echoing the value you
-asked for, so `items.size < requested` is true on every page and a loop written
-that way silently under-reports. The RFC 5988 `Link` header is the only
-end-of-pages signal. `docs/HAZARDS.md` has the measured evidence, and it is the
-single most important operational fact about this library.
+Nothing decides "this was the last page" from comparing how many items came back
+against how many were asked for. Forgejo clamps `limit` to the instance maximum
+while echoing the value you asked for, so `items.size < requested` is true on
+every page and a loop written that way silently under-reports. `Pages` applies a
+two-signal rule: the RFC 5988 `Link` header is authoritative when a pagination
+relation is present, and `X-Total-Count` (or an envelope total) is the fallback
+when `Link` is absent (`page × items.size < total`). `docs/HAZARDS.md` has the
+measured evidence, and it is the single most important operational fact about
+this library.
 
 ### Credentials
 

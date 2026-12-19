@@ -562,6 +562,8 @@ final class JsonSuite extends FunSuite:
     // which on "" throws NoSuchElementException from inside that handler.
     assertEquals(Json.reasonOf(new RuntimeException("")), "java.lang.RuntimeException")
     assertEquals(Json.reasonOf(new RuntimeException("  \n\t ")), "java.lang.RuntimeException")
+    assertEquals(Json.reasonOf(new RuntimeException("\u0085")), "java.lang.RuntimeException")
+    assertEquals(Json.reasonOf(new RuntimeException("\u00A0\u2028\u0085")), "java.lang.RuntimeException")
     assertEquals(Json.reasonOf(new RuntimeException()), "java.lang.RuntimeException")
 
   test("a parser exception's reason is its first line, stopping at ASCII and Unicode line terminators, bounded"):
@@ -571,6 +573,12 @@ final class JsonSuite extends FunSuite:
     assertEquals(Json.reasonOf(new RuntimeException("first line\u0085second line")), "first line")
     assertEquals(Json.reasonOf(new RuntimeException("first line\u2028second line")), "first line")
     assertEquals(Json.reasonOf(new RuntimeException("first line\u2029second line")), "first line")
+    assertEquals(Json.reasonOf(new RuntimeException("\u2028actual")), "actual")
+    assertEquals(Json.reasonOf(new RuntimeException("\u2029actual")), "actual")
+    assertEquals(Json.reasonOf(new RuntimeException("\u0085actual")), "actual")
+    assertEquals(Json.reasonOf(new RuntimeException("  \u2028actual")), "actual")
+    assertEquals(Json.reasonOf(new RuntimeException("\u00A0\u2028actual")), "actual")
+    assertEquals(Json.reasonOf(new RuntimeException("actual \u00A0\nsecond line")), "actual")
     assertEquals(Json.reasonOf(new RuntimeException("  padded  ")), "padded")
     assertEquals(Json.reasonOf(new RuntimeException("y" * 500)), ("y" * Json.MaxReasonLength) + "...")
 
@@ -615,10 +623,16 @@ final class JsonSuite extends FunSuite:
       case _                => false)
 
     val emptyProjected = JsonFields.projectMap(Vector.empty[(String, JsonValue)])(_.longOpt)
+    val emptyOrdered   = JsonFields.orderedMap(Vector.empty[(String, Long)])
+    val emptyToMap     = JsonFields.Empty.toMap
+    val emptyStringMap = wrapper.stringMap("absent")
     assert(emptyProjected.match
       case _: TreeMap[?, ?] => true;
       case _                => false)
     assertEquals(emptyProjected, Map.empty[String, Long])
+    assert(emptyProjected eq emptyOrdered)
+    assert(emptyProjected eq emptyToMap)
+    assert(emptyProjected eq emptyStringMap)
 
     assertEquals(decoded, Right(asMap))
     assertEquals(asMap.keysIterator.toVector, family.sorted)

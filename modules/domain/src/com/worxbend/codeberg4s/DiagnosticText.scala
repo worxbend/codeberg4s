@@ -42,5 +42,5 @@ private[codeberg4s] object DiagnosticText:
     */
   def nonBlankMessage(error: Throwable): String =
     Option(error.getMessage)
-      .filter(_.exists(c => c > ' ' && !c.isWhitespace && !Character.isSpaceChar(c)))
+      .filterNot(TrimmedText.isBlankText)
       .getOrElse(error.getClass.getName)

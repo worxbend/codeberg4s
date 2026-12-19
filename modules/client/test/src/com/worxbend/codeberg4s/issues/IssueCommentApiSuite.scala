@@ -103,9 +103,7 @@ final class IssueCommentApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .edit(Handle, Name, CommentRef, orFail(EditComment.of("looks right")))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on an edit must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the PATCH was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("a delete is a bodiless DELETE and is retried, because it names one row id"):
     val backend = RecordingBackend(flakyThen(204, ""))

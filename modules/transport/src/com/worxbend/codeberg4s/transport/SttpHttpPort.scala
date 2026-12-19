@@ -15,7 +15,7 @@ import com.worxbend.codeberg4s.core.{
   TransportFailure
 }
 import com.worxbend.codeberg4s.syntax.discard
-import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, PathSegment, TransportCause}
+import com.worxbend.codeberg4s.{CodebergConfig, ContentType, DiagnosticText, PathSegment, TransportCause, TrimmedText}
 
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.httpclient.HttpClientFutureBackend
@@ -43,7 +43,14 @@ import scala.util.{Failure, Success, Try}
 
 import java.io.{IOException, UnsupportedEncodingException}
 import java.net.http.{HttpClient, HttpTimeoutException}
-import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, URISyntaxException, UnknownHostException}
+import java.net.{
+  Authenticator,
+  MalformedURLException,
+  PasswordAuthentication,
+  SocketTimeoutException,
+  URISyntaxException,
+  UnknownHostException
+}
 import java.nio.channels.{ClosedByInterruptException, UnresolvedAddressException}
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
@@ -216,6 +223,7 @@ final class SttpHttpPort(
                   promise.tryComplete(adapted).discard
                 catch
                   case fatal: Throwable =>
+                    cancelOnAbort()
                     promise.tryFailure(fatal).discard
                     throw fatal // scalafix:ok DisableSyntax
               case None          =>
@@ -777,6 +785,7 @@ object SttpHttpPort:
       case _: StreamMaxLengthExceededException => Some(TransportCause.ResponseTooLarge(_))
       case _: TimeoutException                 => Some(TransportCause.Timeout(_))
       case _: UnsupportedEncodingException     => Some(TransportCause.Unknown(_))
+      case _: MalformedURLException            => Some(TransportCause.Unknown(_))
       case _                                   => None
     make.map(_(detail(error, redaction)))
 
@@ -802,8 +811,10 @@ object SttpHttpPort:
         Option(sttp.cause).orElse(Option(sttp.getCause)) match
           case Some(next) if !visited.exists(_.eq(next)) => safeMessage(next, Some(resolvedFallback), visited)
           case _                                         => resolvedFallback
+      case _: MalformedURLException                                 =>
+        InvalidUriFallback
       case uri: URISyntaxException                                  =>
-        Option(uri.getReason).map(_.trim).filter(_.nonEmpty).getOrElse(InvalidUriFallback)
+        Option(uri.getReason).filter(v => !TrimmedText.isBlankText(v)).map(_.trim).getOrElse(InvalidUriFallback)
       case other                                                    =>
         val visited = other :: seen
         Option(other.getCause) match
@@ -815,7 +826,7 @@ object SttpHttpPort:
 
   private def copiesCauseMessage(wrapper: Throwable, cause: Throwable): Boolean =
     Option(wrapper.getMessage).exists: message =>
-      message.exists(c => c > ' ' && !c.isWhitespace && !Character.isSpaceChar(c)) &&
+      !TrimmedText.isBlankText(message) &&
       (Option(cause.toString).exists(message.contentEquals) || Option(cause.getMessage).exists(message.contentEquals))
 
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =

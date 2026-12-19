@@ -43,6 +43,7 @@ import java.lang.ref.WeakReference
 import java.net.http.HttpTimeoutException
 import java.net.{
   ConnectException,
+  MalformedURLException,
   SocketException,
   SocketTimeoutException,
   URI,
@@ -419,6 +420,46 @@ final class SttpHttpPortSuite extends FunSuite:
     causeOfRaw(error).map: cause =>
       assertEquals(cause, TransportCause.Unknown("invalid request URI"))
       assertNoUriOrSecret(cause)
+
+  test("a URISyntaxException with Unicode whitespace or NBSP/NNBSP reason falls back without leaking the raw URI"):
+    val blanks = List("\u00A0", "\u2003", "\u2007", "\u202F", "\u3000", " \u00A0\u202F ")
+    val cases  = blanks.flatMap: blank =>
+      val uri = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", blank)
+      List(
+        uri -> TransportCause.Unknown("invalid request URI"),
+        SttpClientException.ConnectException(sttpSecretRequest, uri) ->
+          TransportCause.ConnectionFailed("invalid request URI"),
+        IOException(uri)                              -> TransportCause.ConnectionFailed("invalid request URI"),
+        SSLException(uri)                             -> TransportCause.Tls("invalid request URI"),
+        IllegalArgumentException(uri.getMessage, uri) -> TransportCause.Unknown("invalid request URI"),
+      )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
+
+  test("MalformedURLException scrubs raw URLs/query secrets and classifies as non-retryable Unknown"):
+    val malformed = MalformedURLException("no protocol: https://forge.example/api/v1?token=query-secret-value")
+    val emptyUrl  = MalformedURLException()
+    val cases     = List(
+      malformed -> TransportCause.Unknown("invalid request URI"),
+      emptyUrl  -> TransportCause.Unknown("invalid request URI"),
+      SttpClientException.ConnectException(sttpSecretRequest, malformed) ->
+        TransportCause.Unknown("invalid request URI"),
+      SttpClientException.ReadException(sttpSecretRequest, malformed) -> TransportCause.Unknown("invalid request URI"),
+      IOException(malformed)                                          -> TransportCause.Unknown("invalid request URI"),
+      IOException("outer I/O", malformed)                             -> TransportCause.Unknown("invalid request URI"),
+      IOException(malformed.getMessage, malformed)                    -> TransportCause.Unknown("invalid request URI"),
+      UncheckedIOException(malformed)                                 -> TransportCause.Unknown("invalid request URI"),
+      IllegalArgumentException(malformed.getMessage, malformed)       -> TransportCause.Unknown("invalid request URI"),
+      SSLException(malformed)                                         -> TransportCause.Tls("invalid request URI"),
+      SSLException(malformed.getMessage, malformed)                   -> TransportCause.Tls("invalid request URI"),
+      SSLException(IOException(malformed))                            -> TransportCause.Tls("invalid request URI"),
+    )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
 
   test("a URISyntaxException wrapped in SttpClientException.ConnectException leaks neither URI"):
     val inner   = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", "Malformed escape")
@@ -914,7 +955,9 @@ final class SttpHttpPortSuite extends FunSuite:
       override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
         physical.future.asInstanceOf[Future[Response[T]]]
     val port     = SttpHttpPort(backend, configFor(Auth.Anonymous), timer)
+    val observed = AtomicReference[(Int, Int)]()
     val pending  = send(port, awkwardRequest)
+    pending.onComplete(_ => observed.set((timer.pendingCount, timer.cancelCount)))(using ExecutionContext.parasitic)
 
     val badHeaders = new IndexedSeq[Header]:
       override def length: Int                = 0
@@ -934,6 +977,7 @@ final class SttpHttpPortSuite extends FunSuite:
 
     assert(caught.exists(_.eq(primary)), s"expected primary LinkageError, got $caught")
     assert(pending.isCompleted, "outcome Future hung after raw fatal throw during response adaptation")
+    assertEquals(observed.get(), (0, 1))
     val completed = Await.ready(pending, 5.seconds).value
     completed match
       case Some(scala.util.Failure(error)) =>
@@ -1174,6 +1218,28 @@ final class SttpHttpPortSuite extends FunSuite:
       send(port, awkwardRequest.copy(path = path)).map: result =>
         assertEquals(result.map(_.status), Right(200))
         assertEquals(backend.allInteractions.size, 1)
+
+  test("NBSP and NNBSP media types and multipart names are refused at preflight without arming timers"):
+    val payload = Array[Byte](1, 2, 3)
+    val cases   = List("\u00A0", "\u2007", "\u202F", "\u2003", " \u00A0\u202F ").flatMap: blank =>
+      List(
+        RequestBody.Text("hi", blank)                                    -> SttpHttpPort.UnsafeMediaType,
+        RequestBody.Binary(payload, blank)                               -> SttpHttpPort.UnsafeMediaType,
+        RequestBody.Multipart("file", "notes.txt", payload, blank)       -> SttpHttpPort.UnsafeMultipartMediaType,
+        RequestBody.Multipart(blank, "notes.txt", payload, "text/plain") -> SttpHttpPort.UnsafeMultipartName,
+        RequestBody.Multipart("file", blank, payload, "text/plain")      -> SttpHttpPort.UnsafeMultipartName,
+      )
+    Future.traverse(cases): (body, expectedDetail) =>
+      val backend = recording(respondingOk)
+      val timer   = ManualCancelableTimer()
+      val port    = SttpHttpPort(backend, configFor(Auth.Token(token(Secret))), timer)
+      val request = awkwardRequest.copy(method = HttpMethod.Post, body = Some(body))
+      send(port, request).map: result =>
+        assertEquals(result, Left(TransportFailure(TransportCause.Unknown(expectedDetail))))
+        assertEquals(backend.allInteractions.size, 0)
+        assertEquals(timer.requested, Nil)
+        assertEquals(timer.pendingCount, 0)
+        assertEquals(timer.cancelCount, 0)
 
   test("a synchronous fatal throw from backend.send cancels armed CancelableTimer and propagates"):
     val primary  = LinkageError("sync fatal send")

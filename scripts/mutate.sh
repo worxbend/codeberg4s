@@ -87,6 +87,16 @@ done
 
 [[ ${#modules[@]} -gt 0 ]] || modules=("${DEFAULT_MODULES[@]}")
 
+if [[ ! "$BREAK" =~ ^(0|[1-9][0-9]*)$ ]] || (( 10#$BREAK < 0 || 10#$BREAK > 100 )); then
+  echo "mutate.sh: STRYKER_BREAK must be an integer in 0..100 (got '$BREAK')" >&2
+  exit 2
+fi
+
+if [[ ! "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]]; then
+  echo "mutate.sh: STRYKER_CONCURRENCY must be an integer >= 1 (got '$CONCURRENCY')" >&2
+  exit 2
+fi
+
 for m in "${modules[@]}"; do
   if [[ ! "$m" =~ ^[A-Za-z0-9_-]+$ || ! -d "modules/$m/src" ]]; then
     echo "mutate.sh: unknown module '$m' (expected a directory modules/<name>/src)" >&2
@@ -95,7 +105,8 @@ for m in "${modules[@]}"; do
 done
 
 plugin_wired() {
-  grep -q 'mill-stryker4s' build.mill && grep -q 'Stryker4sModule' build.mill
+  grep -qE '^//\|[[:space:]]*-[[:space:]]+.*mill-stryker4s' build.mill &&
+    grep -qE '^[[:space:]]*(import|trait) .*Stryker4sModule' build.mill
 }
 
 explain_plugin_wiring() {

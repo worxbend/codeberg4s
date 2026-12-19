@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous.wire
 
-import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields}
+import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.miscellaneous.ServerUiSettings
 
@@ -24,9 +25,10 @@ final case class ServerUiSettingsDto(
 
   /** Converts to the domain. Always a `Right`.
     *
-    * '''Cannot fail on a JSON object''', exactly as [[ServerRepositorySettingsDto]] cannot: no field is required, the
-    * two arrays default to empty and the theme to absent, so only a body that is not an object at all fails — and that
-    * failure is the parser's, raised before this method is reached.
+    * '''Cannot fail once constructed''', because no field is required, the two arrays default to empty, and the theme
+    * defaults to absent. Non-string members inside `allowed_reactions` or `custom_emojis` are rejected earlier, at
+    * decode time, by `given JsonDecoder[ServerUiSettingsDto]`, while absent, `null`, and wrong-kind whole containers
+    * remain lenient.
     *
     * There is no `toDomainAt` here, for the reason [[ServerRepositorySettingsDto.toDomain]] gives: this model appears
     * only as a whole response body, never nested inside another one. The `Either` stays because
@@ -43,11 +45,15 @@ final case class ServerUiSettingsDto(
 
 object ServerUiSettingsDto:
 
-  /** Reads a `/settings/ui` body. Absent and `null` are the same thing for every field; see
-    * [[com.worxbend.codeberg4s.codec.JsonFields]].
+  /** Validates only consumed string-array members before lenient projection. */
+  private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
+    NestedMembers.stringArrays(fields, at, "allowed_reactions", "custom_emojis")
+
+  /** Reads a `/settings/ui` body. Absent, `null`, and wrong-kind whole containers are lenient, while actual members of
+    * `allowed_reactions` and `custom_emojis` must be JSON strings; see [[com.worxbend.codeberg4s.codec.JsonFields]].
     */
   given JsonDecoder[ServerUiSettingsDto] =
-    JsonFields.reader(fromFields)
+    JsonDecoder.checkedObjectOf(fromFields)(validateMembers)
 
   /** Projects an already-decoded object. */
   def fromFields(fields: JsonFields): ServerUiSettingsDto =

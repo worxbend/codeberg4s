@@ -45,9 +45,10 @@ import scala.concurrent.Future
   *     names the offending field.
   *   - [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when a retryable failure outlived the policy.
   *
-  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Every argument is
-  * an already-validated type, so a value that would forge a path or a query parameter is rejected by its own smart
-  * constructor before a client is ever involved.
+  * [[com.worxbend.codeberg4s.CodebergError.Validation]] is '''not''' produced by any operation here. Path segments and
+  * structured identifiers are already-validated types rejected by their own smart constructors before a client is ever
+  * involved, while free-text query filters ([[ArtifactQuery.name]], [[ActionRunQuery.events]], [[ActionRunQuery.ref]],
+  * and [[JobLogQuery.query]]) are sent verbatim as URL-encoded query parameters.
   *
   * ==Retries==
   *

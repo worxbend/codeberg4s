@@ -66,12 +66,16 @@ final class DiagnosticEchoSuite extends FunSuite:
     telemetry.observed.foreach(error => cleanError(error, secrets))
 
   private val entryPoints: Vector[(String, ApiPipeline[Exec.Result] => Exec.Result[Unit])] = Vector(
-    "call" ->
+    "call"   ->
       (pipeline =>
         pipeline.call[String](request, RetryEligibility.IdempotentOnly)(using body => Right(body.text)).map(_ => ())
       ),
-    "unit" -> (pipeline => pipeline.callUnit(request, RetryEligibility.IdempotentOnly)),
-    "page" ->
+    "unit"   -> (pipeline => pipeline.callUnit(request, RetryEligibility.IdempotentOnly)),
+    "status" ->
+      (pipeline =>
+        pipeline.callStatus(request, RetryEligibility.IdempotentOnly, true) { case 404 => false }.map(_ => ())
+      ),
+    "page"   ->
       (pipeline => pipeline.callPage[String](request, PageParams.First)(using _ => Right(Vector.empty[String])).map(_ => ())),
     "envelope" ->
       (pipeline =>
@@ -121,6 +125,21 @@ final class DiagnosticEchoSuite extends FunSuite:
         assertEquals(telemetry.events, Vector("request diagnostics.read", "response 200"))
         cleanEvents(telemetry, secrets)
         assert(telemetry.seen.lastOption.flatMap(_.requestId).nonEmpty)
+
+    test(s"$label request-id echo is scrubbed before an answered 404 callStatus response callback"):
+      val echo      = secrets.mkString("request-", " / ", " end")
+      val telemetry = RecordingTelemetry(false)
+      val http = FakeHttpPort.always(CodebergResponse(404, Map("X-Request-Id" -> List(echo)), ResponseBody.utf8(echo)))
+      val result     = pipeline(auth, http, telemetry).callStatus(request, RetryEligibility.IdempotentOnly, true) {
+        case 404 => false
+      }
+      assertEquals(result, Right(false))
+      assertEquals(http.sends, 1)
+      assertEquals(telemetry.events, Vector("request diagnostics.read", "response 404"))
+      cleanEvents(telemetry, secrets)
+      val responseId = telemetry.seen.lastOption.flatMap(_.requestId)
+      assert(responseId.exists(_.contains("request-")), responseId.toString)
+      assert(responseId.exists(_.contains(Redaction.Mask)), responseId.toString)
 
     test(s"$label echoes are scrubbed from ordinary decoder paths reasons and excerpts"):
       val echo                   = secrets.mkString("echo ", " / ", " end")

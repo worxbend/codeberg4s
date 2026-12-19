@@ -70,6 +70,11 @@ final class IssueQuerySuite extends FunSuite:
 
     assertEquals(narrowed.matching("   ").map(_.text), Right(None))
 
+  test("Unicode whitespace and space separators only clear the full-text filter"):
+    val narrowed = orFail(IssueQuery.Empty.matching("smart HTTP"))
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u2003\u3000\u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(narrowed.matching(blank).map(_.text), Right(None))
+
   test("a keyword carrying a control character is refused on the text field"):
     assertEquals(IssueQuery.Empty.matching("smart\nHTTP").swap.toOption.map(_.field), Some("text"))
 

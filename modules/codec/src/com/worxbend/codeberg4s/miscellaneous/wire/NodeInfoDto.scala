@@ -67,10 +67,9 @@ object NodeInfoDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.strings(fields, at, "protocols")
-      _ <- NestedMembers.nested(fields, at, "services")(NodeInfoServicesDto.validateMembers)
-    yield ()
+    NestedMembers.strings(fields, at, "protocols") match
+      case Right(_) => NestedMembers.nested(fields, at, "services")(NodeInfoServicesDto.validateMembers)
+      case left     => left
 
   /** Reads a `NodeInfo` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

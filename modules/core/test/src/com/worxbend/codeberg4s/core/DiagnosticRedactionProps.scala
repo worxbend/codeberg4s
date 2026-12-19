@@ -40,6 +40,9 @@ final class DiagnosticRedactionProps extends PropertyBase:
     "}",
     "|",
     "\\",
+    "\"",
+    "<",
+    ">",
     "/",
     "%",
     "&",
@@ -117,18 +120,37 @@ final class DiagnosticRedactionProps extends PropertyBase:
     loop(0)
     builder.toString
 
-  private def percentForms(secret: String): Vector[String] =
+  private def jsonEscape(value: String, escapeHtml: Boolean, upperHex: Boolean): String =
+    val builder                      = JStringBuilder(value.length + 8)
+    @scala.annotation.tailrec
+    def appendLoop(index: Int): Unit =
+      if index < value.length then
+        value.charAt(index) match
+          case '\\'              => builder.append("\\\\").discard
+          case '"'               => builder.append("\\\"").discard
+          case '<' if escapeHtml => builder.append(if upperHex then "\\u003C" else "\\u003c").discard
+          case '>' if escapeHtml => builder.append(if upperHex then "\\u003E" else "\\u003e").discard
+          case '&' if escapeHtml => builder.append("\\u0026").discard
+          case char              => builder.append(char).discard
+        appendLoop(index + 1)
+    appendLoop(0)
+    builder.toString
+
+  private def encodedForms(secret: String): Vector[String] =
     val upper = Redaction.percentEncode(secret)
     val lower = lowerPercentHex(upper)
-    Vector(secret, upper, lower).filter(_.nonEmpty).distinct
+    val rfc   = jsonEscape(secret, escapeHtml = false, upperHex = false)
+    val goLo  = jsonEscape(secret, escapeHtml = true, upperHex = false)
+    val goHi  = jsonEscape(secret, escapeHtml = true, upperHex = true)
+    Vector(secret, upper, lower, rfc, goLo, goHi).filter(_.nonEmpty).distinct
 
   private def basicForms(username: String, password: String): Vector[String] =
     val wire = Base64.getEncoder.encodeToString(s"$username:$password".getBytes(StandardCharsets.UTF_8))
-    (percentForms(password) ++ percentForms(wire)).distinct
+    (encodedForms(password) ++ encodedForms(wire)).distinct
 
   private def basicHeaderForms(username: String, password: String): Vector[String] =
     val edges = Vector(password.stripLeading(), password.stripTrailing(), password.trim, password.strip())
-    (basicForms(username, password) ++ edges.flatMap(percentForms)).distinct
+    (basicForms(username, password) ++ edges.flatMap(encodedForms)).distinct
 
   private def assertNoLeak(rendered: String, forms: Vector[String], label: String): Prop =
     val leaked = forms.filter(rendered.contains)
@@ -141,14 +163,21 @@ final class DiagnosticRedactionProps extends PropertyBase:
   property("token credentials are masked across text, prefix, excerpt, and prefixHeader".tag(Property)):
     forAll(tokenCredential, surroundingText, surroundingText, maxCharsGen) { (secret, left, right, maxChars) =>
       val redaction = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
-      val forms     = percentForms(secret)
+      val forms     = encodedForms(secret)
       val upper     = Redaction.percentEncode(secret)
       val lower     = lowerPercentHex(upper)
+      val rfcJson   = jsonEscape(secret, escapeHtml = false, upperHex = false)
+      val goLower   = jsonEscape(secret, escapeHtml = true, upperHex = false)
+      val goUpper   = jsonEscape(secret, escapeHtml = true, upperHex = true)
       val samples   = Vector(
         s"$left$secret$right",
         s"$left$upper$right",
         s"$left$lower$right",
+        s"""{"error":"$left$rfcJson$right"}""",
+        s"""{"error":"$left$goLower$right"}""",
+        s"""{"error":"$left$goUpper$right"}""",
         s"${"x".repeat(math.max(0, maxChars - 1))}$secret$right",
+        s"${"x".repeat(math.max(0, maxChars - 1))}$goLower$right",
       )
 
       Prop.all(samples.map { sample =>
@@ -219,7 +248,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
       val overlapping = s"$partA$partB$partA$partB$partA"
       val adjacent    = s"$secret$secret"
       val redaction   = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
-      val forms       = percentForms(secret)
+      val forms       = encodedForms(secret)
       val sample      = s"pre-$overlapping-$adjacent-post"
 
       val scrubbed = redaction.text(sample)
@@ -236,7 +265,7 @@ final class DiagnosticRedactionProps extends PropertyBase:
   property("regex metacharacters in credentials match literally and leave ordinary text intact".tag(Property)):
     forAll(regexMetaCredential, maxCharsGen) { (secret, maxChars) =>
       val redaction = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(secret))))
-      val forms     = percentForms(secret)
+      val forms     = encodedForms(secret)
       val unrelated = "ordinary-status-200-ok"
       val matching  = s"error near $secret in response"
 
@@ -279,4 +308,53 @@ final class DiagnosticRedactionProps extends PropertyBase:
         Prop.propBoolean(excerpt.length <= maxChars) &&
         assertNoTrailingHighSurrogate(excerpt, "surrogate.excerpt")
       }*)
+    }
+
+  property("RFC 8259 and Go HTML-escaped JSON credential echoes never leak across boundaries".tag(Property)):
+    val jsonSpecial = Gen.oneOf("\"", "\\", "<", ">", "&")
+    val jsonSecret  =
+      for
+        prefix  <- Gen.listOfN(2, Gen.oneOf("a", "b", "1", "9")).map(_.mkString)
+        special <- Gen.nonEmptyListOf(jsonSpecial).map(_.take(4).mkString)
+        suffix  <- Gen.listOfN(2, Gen.oneOf("x", "y", "2", "8")).map(_.mkString)
+      yield s"$prefix$special$suffix"
+
+    forAll(jsonSecret, edgeSpaces, edgeSpaces, maxCharsGen) { (core, lead, tail, maxChars) =>
+      val rawPassword = s"$lead$core$tail"
+      val tokenRed    = DiagnosticRedaction(Auth.Token(valid(ApiToken.from(core))))
+      val basicRed    = DiagnosticRedaction(valid(Auth.basic("user", valid(Password.from(rawPassword)))))
+      val tokenForms  = encodedForms(core)
+      val basicAll    = basicForms("user", rawPassword)
+      val basicHdrAll = basicHeaderForms("user", rawPassword)
+
+      val tokenSamples = Vector(
+        jsonEscape(core, escapeHtml = false, upperHex = false),
+        jsonEscape(core, escapeHtml = true, upperHex  = false),
+        jsonEscape(core, escapeHtml = true, upperHex  = true),
+      )
+
+      val tokenProp = Prop.all(tokenSamples.map { encoded =>
+        val straddling = s"${"z".repeat(math.max(0, maxChars - 1))}${encoded}tail"
+        val excerpt    = tokenRed.excerpt(ResponseBody.utf8(straddling), maxChars)
+        assertNoLeak(tokenRed.text(s"""{"v":"$encoded"}"""), tokenForms, "json.token.text") &&
+        assertNoLeak(excerpt, tokenForms, "json.token.excerpt") &&
+        Prop.propBoolean(excerpt.length <= maxChars) &&
+        assertNoTrailingHighSurrogate(excerpt, "json.token.excerpt")
+      }*)
+
+      val rawEncoded  = jsonEscape(rawPassword, escapeHtml = true, upperHex = false)
+      val trimEncoded = jsonEscape(rawPassword.strip(), escapeHtml = true, upperHex = false)
+      val basicProp   =
+        assertNoLeak(basicRed.text(s"""{"v":"$rawEncoded"}"""), basicAll, "json.basic.text") &&
+        assertNoLeak(
+          basicRed.excerpt(ResponseBody.utf8(s"${"z".repeat(math.max(0, maxChars - 1))}${rawEncoded}tail"), maxChars),
+          basicAll,
+          "json.basic.excerpt",
+        ) &&
+        basicRed.prefixHeader(s"hdr-$trimEncoded-end", maxChars).fold(Prop.passed) { value =>
+          assertNoLeak(value, basicHdrAll, "json.basic.prefixHeader") &&
+          Prop.propBoolean(value.length <= maxChars)
+        }
+
+      tokenProp && basicProp
     }

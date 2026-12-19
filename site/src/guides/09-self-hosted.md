@@ -61,9 +61,13 @@ val onlyTheHost: Either[ValidationError, CodebergConfig] =
 - Surrounding whitespace is trimmed; trailing slashes are removed, so request
   building can join segments with a single `/` and never produce `//`.
 
-It rejects a blank value, a control character, a scheme this library cannot
-speak, and a scheme with no authority — each as a `ValidationError` on the
-`"baseUri"` field.
+It rejects an empty or blank value, a non-padding control character (even at
+either end; surrounding padding whitespace is trimmed), a scheme this library
+cannot speak, a scheme with no host (including a whitespace-only host or a port
+without a host), embedded whitespace anywhere in the URI, user information
+before the host (`@` in the authority), a query string (`?`), and a fragment
+(`#`) — each as a `ValidationError` on the `"baseUri"` field without echoing
+the offending value.
 
 **Include the `/api/v1` suffix.** The base URI is the API root, not the site
 root. `https://forge.example.internal` alone will produce `404`s on every call,
@@ -76,8 +80,9 @@ typo cannot be caught for you. If your instance is on `https`, say so.
 
 ## Discovering your instance's limits
 
-Three `settings/*` endpoints and a version endpoint tell you most of what
-differs between deployments, and all four are cheap:
+Four `settings/*` endpoints (`api`, `repository`, `attachment`, `ui`) and a
+version endpoint tell you most of what differs between deployments, and all five
+are cheap:
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient

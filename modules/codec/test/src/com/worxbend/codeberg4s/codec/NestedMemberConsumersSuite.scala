@@ -2,7 +2,8 @@ package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.JsonPath
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.issues.wire.IssueDto
+import com.worxbend.codeberg4s.issues.wire.{IssueDto, TimelineCommentDto}
+import com.worxbend.codeberg4s.miscellaneous.wire.{NodeInfoDto, ServerUiSettingsDto}
 import com.worxbend.codeberg4s.organizations.wire.TeamInviteDto
 import com.worxbend.codeberg4s.quota.wire.{QuotaGroupDto, QuotaInfoDto, QuotaRuleDto}
 import com.worxbend.codeberg4s.repositories.access.wire.{
@@ -18,7 +19,8 @@ import com.worxbend.codeberg4s.repositories.actions.wire.{
   DispatchedWorkflowRunDto,
   WorkflowRunsEnvelopeDto
 }
-import com.worxbend.codeberg4s.repositories.gitdata.wire.{CombinedStatusDto, NoteDto}
+import com.worxbend.codeberg4s.repositories.admin.wire.FilesResponseDto
+import com.worxbend.codeberg4s.repositories.gitdata.wire.{CombinedStatusDto, CompareDto, NoteDto}
 import com.worxbend.codeberg4s.repositories.hooks.wire.{
   IssueConfigDto,
   IssueFormFieldDto,
@@ -203,6 +205,30 @@ final class NestedMemberConsumersSuite extends FunSuite:
 
   test("dispatched workflow run jobs reject malformed string elements and retain container leniency"):
     stringArrayContract[DispatchedWorkflowRunDto]("jobs")
+
+  Vector("allowed_reactions", "custom_emojis").foreach: field =>
+    test(s"server UI settings $field rejects malformed string elements and retains container leniency"):
+      stringArrayContract[ServerUiSettingsDto](field)
+
+  test("timeline comments validate embedded ref_issue and dependent_issue members"):
+    assertEquals(path[TimelineCommentDto]("""{"ref_issue":{"labels":[{},null]}}"""), Some("$.ref_issue.labels[1]"))
+    assertEquals(
+      path[TimelineCommentDto]("""{"dependent_issue":{"assignees":[{},7]}}"""),
+      Some("$.dependent_issue.assignees[1]"),
+    )
+
+  test("multi-step validateMembers reuse the shared RightUnit singleton on valid objects"):
+    val shared = NestedMembers.strings(JsonFields.Empty, JsonPath.Root, "absent")
+    assert(ActionRunJobDetailsDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(BranchDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(CompareDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(FilesResponseDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(IssueTemplateDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(NodeInfoDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(TimelineCommentDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(AccessTokenDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(GpgKeyDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
+    assert(ServerUiSettingsDto.validateMembers(JsonFields.Empty, JsonPath.Root) eq shared)
 
   private def stringArrayContract[A: JsonDecoder](field: String): Unit =
     Vector("null", "7", "[]", "{}").foreach: bad =>

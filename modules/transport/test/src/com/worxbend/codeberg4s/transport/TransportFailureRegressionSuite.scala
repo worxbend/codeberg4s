@@ -19,7 +19,7 @@ import scala.util.control.ControlThrowable
 import scala.util.{Failure, Try}
 
 import java.io.{IOException, UncheckedIOException, UnsupportedEncodingException}
-import java.net.{ConnectException, URI, URISyntaxException, UnknownHostException}
+import java.net.{ConnectException, MalformedURLException, URI, URISyntaxException, UnknownHostException}
 import java.nio.channels.{ClosedByInterruptException, ClosedChannelException, UnresolvedAddressException}
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -63,6 +63,11 @@ final class TransportFailureRegressionSuite extends FunSuite:
       "unsupported encoding",
       ()             => UnsupportedEncodingException("Unsupported encoding: br"),
       TransportCause.Unknown("Unsupported encoding: br")
+    ),
+    (
+      "malformed URL",
+      () => MalformedURLException("no protocol: https://codeberg.org/api/v1/probe?token=query-secret-probe"),
+      TransportCause.Unknown("invalid request URI")
     ),
   )
 
@@ -117,6 +122,8 @@ final class TransportFailureRegressionSuite extends FunSuite:
       s"${mode(synchronous)} URI-embedding SttpClientException and URISyntaxException never leak URI or query secret"
     ):
       val uriEx        = URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad query")
+      val malformedUrl =
+        MalformedURLException("no protocol: https://codeberg.org/api/v1/probe?token=query-secret-probe")
       val jdkUriCreate =
         try
           URI.create("https://codeberg.org/api/v1/probe?token=query-secret-probe bad").discard
@@ -140,6 +147,24 @@ final class TransportFailureRegressionSuite extends FunSuite:
           TransportCause.Unknown("Illegal character"),
         URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "  ")                ->
           TransportCause.Unknown("invalid request URI"),
+        URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "\u00A0\u202F")      ->
+          TransportCause.Unknown("invalid request URI"),
+        malformedUrl                                                                                          ->
+          TransportCause.Unknown("invalid request URI"),
+        SttpClientException.ConnectException(sttpProbeRequest, malformedUrl)                                  ->
+          TransportCause.Unknown("invalid request URI"),
+        IOException(malformedUrl)                                                                             ->
+          TransportCause.Unknown("invalid request URI"),
+        IOException(malformedUrl.getMessage, malformedUrl)                                                    ->
+          TransportCause.Unknown("invalid request URI"),
+        UncheckedIOException(malformedUrl)                                                                    ->
+          TransportCause.Unknown("invalid request URI"),
+        IllegalArgumentException(malformedUrl.getMessage, malformedUrl)                                       ->
+          TransportCause.Unknown("invalid request URI"),
+        SSLException(malformedUrl)                                                                            ->
+          TransportCause.Tls("invalid request URI"),
+        SSLException(malformedUrl.getMessage, malformedUrl)                                                   ->
+          TransportCause.Tls("invalid request URI"),
         IllegalArgumentException(uriEx.getMessage, uriEx)                                                     ->
           TransportCause.Unknown("Bad query"),
         jdkUriCreate                                                                                          ->

@@ -22,6 +22,8 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.DurationLong
 import scala.concurrent.duration.FiniteDuration
 
+import java.util.Random as JRandom
+
 /** The retry engine's bounds, stated over every policy rather than over the handful an example test can name.
   *
   * A retry engine is where a client library does the most damage when it is wrong: one attempt too many multiplies
@@ -30,10 +32,11 @@ import scala.concurrent.duration.FiniteDuration
   * those hazards, and each is checked against a generated policy — including the degenerate `maxAttempts = 0`, a zero
   * base delay and a zero ceiling, which are the shapes a hand-written test never bothers to write.
   *
-  * Jitter is drawn from [[JitterSource.Deterministic]] throughout. That is not a way of avoiding the jitter arithmetic:
-  * the deterministic source returns its bound, so it produces the '''longest''' delay full jitter can, which is the
-  * worst case the ceiling property has to survive. It also keeps every case reproducible from the pinned ScalaCheck
-  * seed alone, with no second source of randomness in the run.
+  * Standard policy properties draw jitter from [[JitterSource.Deterministic]], which returns its bound and therefore
+  * produces the '''longest''' delay full jitter can — the worst case the ceiling property has to survive. Extreme and
+  * clamping properties additionally mix in a ScalaCheck-seeded pseudo-random [[JitterSource]] alongside boundary and
+  * out-of-range sources. Every case remains reproducible from the pinned ScalaCheck seed alone, with no second source
+  * of randomness in the run.
   */
 final class RetryEngineProps extends PropertyBase:
 
@@ -88,30 +91,53 @@ final class RetryEngineProps extends PropertyBase:
       respect  <- Gen.oneOf(true, false)
     yield RetryPolicy(attempts, base, ceiling, jitter, respect)
 
+  /** Deterministic pseudo-random [[JitterSource]] seeded by ScalaCheck so counterexamples reproduce from
+    * [[PropertyBase.SeedValue]] alone.
+    */
+  private final class SeededJitterSource(seed: Long) extends JitterSource:
+    private val random = JRandom(seed)
+
+    override def upTo(boundInclusive: Long): Long =
+      if boundInclusive <= 0L then 0L
+      else if boundInclusive >= Long.MaxValue then
+        val high = random.nextLong(Long.MaxValue / 2L + 1L)
+        val bit  = random.nextLong(2L)
+        high * 2L + bit
+      else random.nextLong(boundInclusive + 1L)
+
+    override def toString: String = s"SeededJitterSource($seed)"
+
   private val outOfRangeJitters: Gen[JitterSource] =
     Gen.oneOf(
-      JitterSource.Deterministic,
-      JitterSource.Random,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long =
-          Long.MinValue
-      ,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long = -1L
-      ,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long =
-          0L
-      ,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long = boundInclusive / 2L
-      ,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long =
-          if boundInclusive >= Long.MaxValue then Long.MaxValue else boundInclusive + 1L
-      ,
-      new JitterSource:
-        override def upTo(boundInclusive: Long): Long = Long.MaxValue,
+      Gen.const(JitterSource.Deterministic),
+      Gen.long.map(new SeededJitterSource(_)),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long =
+            Long.MinValue
+      ),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long = -1L
+      ),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long =
+            0L
+      ),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long = boundInclusive / 2L
+      ),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long =
+            if boundInclusive >= Long.MaxValue then Long.MaxValue else boundInclusive + 1L
+      ),
+      Gen.const(
+        new JitterSource:
+          override def upTo(boundInclusive: Long): Long = Long.MaxValue
+      ),
     )
 
   /** Failures the engine is allowed to repeat: the retryable statuses, and the transport causes that can heal. */

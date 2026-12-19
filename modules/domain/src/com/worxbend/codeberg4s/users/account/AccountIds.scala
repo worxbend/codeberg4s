@@ -54,9 +54,10 @@ object EmailAddress:
   /** Parses an email address.
     *
     * Trims surrounding whitespace, a trailing newline included. Rejects an empty or blank value, a value containing
-    * whitespace or a control character (a control character at either edge is rejected, not trimmed away), and a value
-    * that is not `local@domain` with both halves non-empty and exactly one `@`. Everything else — length limits,
-    * quoting, internationalised domains, whether the address exists — is left to the instance.
+    * whitespace (including Unicode whitespace and space separators such as `U+00A0`, `U+2007`, and `U+202F`) or a
+    * control character (a control character at either edge is rejected, not trimmed away), and a value that is not
+    * `local@domain` with both halves non-empty and exactly one `@`. Everything else — length limits, quoting,
+    * internationalised domains, whether the address exists — is left to the instance.
     *
     * @return
     *   the address, or a [[ValidationError]] on the `"emailAddress"` field
@@ -67,7 +68,7 @@ object EmailAddress:
 
     if TrimmedText.hasHardControl(value) then Left(ValidationError(Field, whitespaceOrControl))
     else if trimmed.isEmpty then Left(ValidationError(Field, "must not be blank"))
-    else if trimmed.exists(_.isWhitespace) then
+    else if trimmed.exists(TrimmedText.isUnicodeWhitespace) then
       Left(ValidationError(Field, whitespaceOrControl))
     else if !isAddressShaped(trimmed) then Left(ValidationError(Field, s"must be of the form local${At}domain"))
     else Right(trimmed)

@@ -110,9 +110,7 @@ final class OrganizationHookApiSuite extends FunSuite with OrganizationStubs:
     onApi(backend): api =>
       api.hooks.attempt
         .edit(Org, Hook, EditHook.Empty.activated)
-        .map: outcome =>
-          assert(outcome.isLeft, s"the edit must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the PATCH was repeated")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was repeated"))
 
   test("orgs.hooks.delete is retried, because a hook id is a row id the instance never reuses"):
     val backend = RecordingBackend(flakyThen(204, ""))

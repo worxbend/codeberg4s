@@ -2,6 +2,8 @@ package com.worxbend.codeberg4s.codec
 
 import munit.FunSuite
 
+import scala.collection.immutable.TreeMap
+
 /** The optionality hazard, tested directly.
   *
   * `docs/HAZARDS.md` §1 states the requirement in one line: "`null` and *absent* must decode identically". Every DTO in
@@ -193,6 +195,22 @@ final class JsonFieldsSuite extends FunSuite:
     assertEquals(fields.stringMap("missing"), Map.empty[String, String])
     assertEquals(fields.stringMap("bad_num"), Map.empty[String, String])
     assertEquals(fields.stringMap("bad_null"), Map.empty[String, String])
+
+  test("empty ordered maps reuse a single TreeMap singleton across stringMap, toMap, orderedMap, and projectMap"):
+    val fields    = fieldsOf("""{"bad_num":7,"bad_null":null,"empty_obj":{}}""")
+    val singleton = JsonFields.Empty.toMap
+    val isTreeMap = singleton match
+      case _: TreeMap[?, ?] => true
+      case _                => false
+
+    assert(isTreeMap)
+    assert(JsonFields.Empty.toMap eq singleton)
+    assert(JsonFields.orderedMap(Vector.empty[(String, Int)]) eq singleton)
+    assert(JsonFields.projectMap(Vector.empty[(String, JsonValue)])(_.longOpt) eq singleton)
+    assert(fields.stringMap("missing") eq singleton)
+    assert(fields.stringMap("empty_obj") eq singleton)
+    assert(fields.stringMap("bad_num") eq singleton)
+    assert(fields.stringMap("bad_null") eq singleton)
 
   test("firstDuplicate detects repeated keys on narrow objects without building a FieldIndex"):
     assertEquals(JsonFields.Empty.firstDuplicate, -1)

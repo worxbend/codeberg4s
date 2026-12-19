@@ -87,9 +87,9 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
     val command = CreateHook.to(HookType.Forgejo, "https://ci.example/forgejo", HookContentType.Json)
 
     onApi(backend): api =>
-      api.attempt.create(Handle, Name, command).map: outcome =>
-        assert(outcome.isLeft, s"a 503 on create must not be retried into a success, got $outcome")
-        assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+      api.attempt
+        .create(Handle, Name, command)
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("hooks.edit PATCHes only what the command sets"):
     val backend = RecordingBackend(responding(200, RepositoryHookApiSuite.HookBody))
@@ -106,9 +106,9 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
     val backend = RecordingBackend(flakyThen(200, RepositoryHookApiSuite.HookBody))
 
     onApi(backend): api =>
-      api.attempt.edit(Handle, Name, Identifier, EditHook.Empty.deactivated).map: outcome =>
-        assert(outcome.isLeft, s"the edit must not be retried into a success, got $outcome")
-        assertEquals(backend.allInteractions.size, 1, "the PATCH was repeated")
+      api.attempt
+        .edit(Handle, Name, Identifier, EditHook.Empty.deactivated)
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was repeated"))
 
   test("hooks.delete addresses the hook by id and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -142,9 +142,7 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
     onApi(backend): api =>
       api.attempt
         .test(Handle, Name, Identifier, None)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a hook test must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the test delivery was repeated")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the test delivery was repeated"))
 
   // --- Git hooks ------------------------------------------------------------
 

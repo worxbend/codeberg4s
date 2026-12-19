@@ -190,6 +190,23 @@ final class RequestBodySuite extends FunSuite:
   test("a binary media type with characters > 0xFF is refused before reaching the backend"):
     assertRefused(RequestBody.Binary(Payload, "image/png\u2603"), SttpHttpPort.UnsafeMediaType)
 
+  test("Unicode space separators only are refused on media types and multipart names before reaching the backend"):
+    Vector("\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f ").foreach: blank =>
+      assertRefused(
+        RequestBody.Multipart("attachment", "notes.txt", Payload, blank),
+        SttpHttpPort.UnsafeMultipartMediaType,
+      )
+      assertRefused(
+        RequestBody.Multipart(blank, "notes.txt", Payload, "application/octet-stream"),
+        SttpHttpPort.UnsafeMultipartName,
+      )
+      assertRefused(
+        RequestBody.Multipart("attachment", blank, Payload, "application/octet-stream"),
+        SttpHttpPort.UnsafeMultipartName,
+      )
+      assertRefused(RequestBody.Text("x", blank), SttpHttpPort.UnsafeMediaType)
+      assertRefused(RequestBody.Binary(Payload, blank), SttpHttpPort.UnsafeMediaType)
+
   test("a multipart body still accepts a UTF-8 file name with characters > 0xFF"):
     val request = send(RequestBody.Multipart("attachment", "отчёт-雪.txt", Payload, "text/plain"))
 

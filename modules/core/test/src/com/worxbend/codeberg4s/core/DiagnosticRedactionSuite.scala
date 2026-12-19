@@ -277,3 +277,65 @@ final class DiagnosticRedactionSuite extends FunSuite:
     val headerInput  = s"h=$trimmed;".repeat(4000) + s"tail:$wire"
     val headerExpect = s"h=${Redaction.Mask};".repeat(4000) + s"tail:${Redaction.Mask}"
     assertEquals(redaction.prefixHeader(headerInput, headerExpect.length + 10), Some(headerExpect))
+
+  test("RFC 8259 and Go HTML-escaped JSON forms of credentials are scrubbed across text, excerpt, and headers"):
+    val quoteSlash = """sec"ret\val"""
+    val quoteRed   = token(quoteSlash)
+    assertEquals(quoteRed.text("""{"msg":"sec\"ret\\val"}"""), s"""{"msg":"${Redaction.Mask}"}""")
+
+    val htmlOnly = "tok<a>&b"
+    val htmlRed  = token(htmlOnly)
+    assertEquals(htmlRed.text("""{"msg":"tok\u003ca\u003e\u0026b"}"""), s"""{"msg":"${Redaction.Mask}"}""")
+    assertEquals(htmlRed.text("""{"msg":"tok\u003Ca\u003E\u0026b"}"""), s"""{"msg":"${Redaction.Mask}"}""")
+
+    val ampOnly = "tok&only"
+    assertEquals(token(ampOnly).text("""{"msg":"tok\u0026only"}"""), s"""{"msg":"${Redaction.Mask}"}""")
+
+    val combined    = """ a"b\c<d>e&f """
+    val combinedRed = basic("user", combined)
+    val rfcEscaped  = """ a\"b\\c<d>e&f """
+    val goLower     = """ a\"b\\c\u003cd\u003ee\u0026f """
+    val goUpper     = """ a\"b\\c\u003Cd\u003Ee\u0026f """
+    val trimmedRfc  = """a\"b\\c<d>e&f"""
+    val trimmedGo   = """a\"b\\c\u003cd\u003ee\u0026f"""
+    Vector(combined, rfcEscaped, goLower, goUpper).foreach: encoded =>
+      assertEquals(combinedRed.text(s"""{"echo":"$encoded"}"""), s"""{"echo":"${Redaction.Mask}"}""")
+    Vector(trimmedRfc, trimmedGo).foreach: headerEncoded =>
+      assertEquals(combinedRed.prefixHeader(s"id-$headerEncoded-tail", 200), Some(s"id-${Redaction.Mask}-tail"))
+      // Trimmed header-edge forms do not bleed into generic body/text redaction.
+      assertEquals(combinedRed.text(s"ordinary:$headerEncoded:end"), s"ordinary:$headerEncoded:end")
+
+  test("excerpt widens its decode window to scrub boundary-straddling JSON-escaped credentials"):
+    val secret    = "s<1>&<2>"
+    val goEscaped = """s\u003c1\u003e\u0026\u003c2\u003e"""
+    val redaction = token(secret)
+    val maxChars  = 12
+    val body      = ResponseBody.utf8(s"xx$goEscaped-trailing-data")
+    val excerpt   = redaction.excerpt(body, maxChars)
+    assertEquals(excerpt, s"xx${Redaction.Mask}")
+    assert(!excerpt.contains("""s\u003c"""), s"JSON-escaped credential prefix leaked in excerpt: $excerpt")
+
+    val widerExcerpt = redaction.excerpt(body, goEscaped.length + 7)
+    assertEquals(widerExcerpt, s"xx${Redaction.Mask}-trai")
+
+  test("initial multi-pattern scan reuses cached absent and early-stop positions accurately"):
+    val secret    = "a/b<c"
+    val upperPct  = "a%2Fb%3Cc"
+    val lowerPct  = "a%2fb%3cc"
+    val goLower   = """a/b\u003cc"""
+    val goUpper   = """a/b\u003Cc"""
+    val redaction = token(secret)
+
+    // Pattern k > 0 matches at index 0 (stops initial scan early, leaving later patterns unqueried),
+    // followed by a later unqueried pattern and repeated matches of k.
+    assertEquals(
+      redaction.text(s"$lowerPct-$goUpper-$lowerPct"),
+      s"${Redaction.Mask}-${Redaction.Mask}-${Redaction.Mask}",
+    )
+
+    // Pattern k > 0 matches later in the string while a later pattern matches earlier (found < earliest),
+    // and another later pattern matches after (found >= earliest).
+    assertEquals(
+      redaction.text(s"pre-$goLower-mid-$upperPct-post-$goUpper"),
+      s"pre-${Redaction.Mask}-mid-${Redaction.Mask}-post-${Redaction.Mask}",
+    )

@@ -44,9 +44,7 @@ final class IssueTimeApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .startStopwatch(Handle, Name, Number)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a stopwatch start must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("stopping a stopwatch is a different verb from starting it, and also a POST"):
     val backend = RecordingBackend(responding(201, ""))
@@ -122,9 +120,7 @@ final class IssueTimeApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .add(Handle, Name, Number, orFail(AddTrackedTime.of(2.hours)))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on adding time must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("deleting one entry addresses it by id and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))

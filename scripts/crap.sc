@@ -101,7 +101,7 @@ def parse(selector: String): Either[String, Seq[MethodMetrics]] =
           val live       = statements.filter(s => attr(s, "ignored").contains("false"))
           val counted    = if live.isEmpty then statements else live
           val branches   = counted.count(s => attr(s, "branch").contains("true"))
-          val invoked    = counted.count(s => attr(s, "invocation-count").exists(_ != "0"))
+          val invoked    = counted.count(s => attr(s, "invocation-count").exists(_.toIntOption.exists(_ > 0)))
           MethodMetrics(
             module = module,
             name   = shortName(attr(method, "name").getOrElse("<unknown>")),

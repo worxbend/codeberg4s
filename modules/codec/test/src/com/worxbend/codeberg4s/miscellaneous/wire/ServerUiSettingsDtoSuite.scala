@@ -46,10 +46,14 @@ final class ServerUiSettingsDtoSuite extends FunSuite:
     assertEquals(settings.map(_.allows("heart")), Right(true))
     assertEquals(settings.map(_.allows("rocket")), Right(false))
 
-  test("a non-string element of an array is dropped rather than failing the whole body"):
+  test("a non-string element of an array fails at its path while wrong-kind containers remain lenient"):
+    Json.decode[ServerUiSettingsDto]("""{"allowed_reactions":["+1",7,"heart"]}""") match
+      case Left(failure) => assertEquals(failure.path.render, "$.allowed_reactions[1]")
+      case Right(value)  => fail(s"expected a failure at $$.allowed_reactions[1], got $value")
+
     assertEquals(
-      Json.decode[ServerUiSettingsDto]("""{"allowed_reactions":["+1",7,"heart"]}""").map(_.allowedReactions),
-      Right(Vector("+1", "heart")),
+      Json.decode[ServerUiSettingsDto]("""{"allowed_reactions":"not-an-array","custom_emojis":7}"""),
+      Right(ServerUiSettingsDto(Vector.empty, Vector.empty, None)),
     )
 
   test("an unknown key a future Forgejo adds does not break the decode"):

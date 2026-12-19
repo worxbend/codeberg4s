@@ -32,14 +32,18 @@ import scala.concurrent.Future
   * ==The template catalogues==
   *
   * [[gitignoreTemplates]], [[labelTemplates]] and [[licenseTemplates]] list what the '''distribution''' ships, and the
-  * three by-name reads fetch one entry each. They are the same shape three times over, so they take one
-  * [[TemplateName]] rather than three near-identical types; see that type for what it accepts and why it is wider than
-  * every other path type in the library.
+  * three by-name reads fetch one entry each — [[gitignoreTemplate]] and [[licenseTemplate]] return single-entry models
+  * ([[GitignoreTemplate]] and [[LicenseTemplate]]), whereas [[labelTemplate]] returns the template's labels as a
+  * `Vector` of [[TemplateLabel]]. They are addressed the same way three times over, so they take one [[TemplateName]]
+  * rather than three near-identical types; see that type for what it accepts and why it is wider than every other path
+  * type in the library.
   *
   * '''None of the six is paged.''' `spec/swagger.v1.json` declares neither `page` nor `limit` for any of them, so the
-  * whole catalogue arrives at once and each returns a `Vector` rather than a [[com.worxbend.codeberg4s.paging.Page]] —
-  * a page describing a window nobody asked for would be a lie about what was requested. `golden/MANIFEST.md` records
-  * the cost of that for `GET /licenses`: roughly 80 KB, in one response, with no way to ask for less.
+  * three catalogue listings and [[labelTemplate]] arrive all at once as a `Vector` rather than a
+  * [[com.worxbend.codeberg4s.paging.Page]] — a page describing a window nobody asked for would be a lie about what was
+  * requested — while [[gitignoreTemplate]] and [[licenseTemplate]] return their single-entry models directly.
+  * `golden/MANIFEST.md` records the cost of that for `GET /licenses`: roughly 80 KB, in one response, with no way to
+  * ask for less.
   */
 final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using exec: Exec[Future]):
 

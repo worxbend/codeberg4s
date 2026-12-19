@@ -265,7 +265,6 @@ wraps them so you do not have to write one:
 import com.worxbend.codeberg4s.CodebergClient
 import com.worxbend.codeberg4s.issues.Issue
 import com.worxbend.codeberg4s.issues.IssueQuery
-import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageWalk
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
@@ -275,13 +274,15 @@ import scala.concurrent.Future
 
 def every(client: CodebergClient, owner: Owner, name: RepoName)(using
     ExecutionContext): Future[Vector[Issue]] =
-  PageWalk.all(PageParams.First): params =>
+  PageWalk.all(client.firstPage): params =>
     client.issues.list(owner, name, IssueQuery.Empty, params)
 ```
 
-It takes the very operation you would have called yourself, so nothing is
-hidden — and there is one implementation of the termination rule rather than one
-per listing.
+Start from `client.firstPage` — page 1 at the client's configured
+`defaultPageSize` — rather than the config-free constant `PageParams.First`, so
+any custom page size in `CodebergConfig` is honoured. It takes the very
+operation you would have called yourself, so nothing is hidden — and there is
+one implementation of the termination rule rather than one per listing.
 
 Three shapes, and the choice between them is about memory:
 
@@ -303,7 +304,6 @@ import com.worxbend.codeberg4s.CodebergClient
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.issues.Issue
 import com.worxbend.codeberg4s.issues.IssueQuery
-import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageWalk
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
@@ -313,7 +313,7 @@ import scala.concurrent.Future
 
 def every(client: CodebergClient, owner: Owner, name: RepoName)(using
     ExecutionContext): Future[Either[CodebergError, Vector[Issue]]] =
-  PageWalk.attempt.all(PageParams.First): params =>
+  PageWalk.attempt.all(client.firstPage): params =>
     client.issues.attempt.list(owner, name, IssueQuery.Empty, params)
 ```
 
@@ -333,7 +333,6 @@ default:
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient
 import com.worxbend.codeberg4s.issues.IssueQuery
-import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.paging.PageWalk
 import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.RepoName
@@ -343,7 +342,7 @@ import scala.concurrent.Future
 
 def openCount(client: CodebergClient, owner: Owner, name: RepoName)(using
     ExecutionContext): Future[Int] =
-  PageWalk.fold(PageParams.First, 0): params =>
+  PageWalk.fold(client.firstPage, 0): params =>
     client.issues.list(owner, name, IssueQuery.Empty, params)
   .apply((count, page) => count + page.items.size)
 ```
@@ -353,7 +352,15 @@ fetching them concurrently against a rate-limited instance is a good way to earn
 a `429`, and the next page is not known until this one arrives.
 
 A walk is bounded at `PageWalk.MaxPages` (10 000), so an instance that never
-stops offering `rel="next"` cannot hang your process.
+stops offering another page cannot hang your process. Reaching that cap with
+the server still offering a next page **fails** the `Future` with
+`CodebergException(CodebergError.WalkTruncated(pagesVisited, resumeFrom))` — or
+returns `Left(CodebergError.WalkTruncated(pagesVisited, resumeFrom))` on the
+`.attempt` rail — rather than returning a silently truncated result.
+`resumeFrom` carries the next `PageParams` window (page size included), so
+continuing is `PageWalk.all(resumeFrom)`. A listing whose last page happens to
+be the ten-thousandth and offers nothing further has ended naturally and
+succeeds.
 
 Note what `PageWalk` is *not*: it is not a method on each listing. Putting
 `listAll` across the 52 API classes would be fifty-two places for the

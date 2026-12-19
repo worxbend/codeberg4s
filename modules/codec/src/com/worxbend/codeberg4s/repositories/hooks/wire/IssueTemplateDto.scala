@@ -106,10 +106,9 @@ object IssueTemplateDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.strings(fields, at, "labels")
-      _ <- NestedMembers.objects(fields, at, FieldsKey)(IssueFormFieldDto.validateMembers)
-    yield ()
+    NestedMembers.strings(fields, at, "labels") match
+      case Right(_) => NestedMembers.objects(fields, at, FieldsKey)(IssueFormFieldDto.validateMembers)
+      case left     => left
 
   /** Reads an `IssueTemplate` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

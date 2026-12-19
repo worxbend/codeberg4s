@@ -49,9 +49,21 @@ private[codeberg4s] object TrimmedText:
     if trimmed.exists(_.isControl) then Left(ValidationError(field, ControlMessage))
     else Right(trimmed)
 
-  /** Rejects an already-trimmed value that consists solely of Unicode whitespace (`String.isBlank`). */
+  /** Whether `char` is Unicode whitespace (`Char.isWhitespace`) or a Unicode space separator (`Character.isSpaceChar`,
+    * covering `U+00A0`, `U+2007`, and `U+202F`).
+    */
+  private[codeberg4s] def isUnicodeWhitespace(char: Char): Boolean =
+    char.isWhitespace || Character.isSpaceChar(char)
+
+  /** Whether `value` contains no character outside ASCII padding/controls (`<= ' '`) and [[isUnicodeWhitespace]]. */
+  private[codeberg4s] def isBlankText(value: String): Boolean =
+    !value.exists(c => c > ' ' && !isUnicodeWhitespace(c))
+
+  /** Rejects an already-trimmed value that consists solely of Unicode whitespace or space separators ([[isBlankText]],
+    * covering `Char.isWhitespace` and `Character.isSpaceChar` such as `U+00A0`, `U+2007`, and `U+202F`).
+    */
   def rejectUnicodeBlank(field: String, trimmed: String): Either[ValidationError, String] =
-    if trimmed.isBlank then Left(ValidationError(field, BlankMessage))
+    if isBlankText(trimmed) then Left(ValidationError(field, BlankMessage))
     else Right(trimmed)
 
   /** Trims `value` and accepts it only if it is not blank and carries no control character, before or after the trim. */

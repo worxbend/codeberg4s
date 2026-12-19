@@ -92,7 +92,11 @@ final class DiagnosticTextSuite extends FunSuite:
       "java.lang.IllegalArgumentException",
     )
     assertEquals(
-      DiagnosticText.nonBlankMessage(new IllegalArgumentException(" \u2003\u3000\u00a0\u202f\t\n")),
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException("\u2007")),
+      "java.lang.IllegalArgumentException",
+    )
+    assertEquals(
+      DiagnosticText.nonBlankMessage(new IllegalArgumentException(" \u2003\u3000\u00a0\u2007\u202f\t\n")),
       "java.lang.IllegalArgumentException",
     )
 

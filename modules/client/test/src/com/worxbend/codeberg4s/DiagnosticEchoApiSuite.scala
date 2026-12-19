@@ -645,6 +645,36 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
       """{"remote_name":"upstream-mirror","remote_address":"https://remote.example/repo.git","interval":"8h","sync_on_commit":true}""",
   )
 
+  private val sensitiveWriteSuccessResponses: Map[String, (Int, String)] =
+    val hookBody                     =
+      """{"id":42,"type":"forgejo","active":true,"events":["push"],"config":{"url":"https://ci.example/hook","content_type":"json"}}"""
+    val repoBody                     =
+      """{"id":12,"name":"forgejo","full_name":"forgejo/forgejo","owner":{"id":3,"login":"forgejo"}}"""
+    val mirrorBody                   =
+      """{"remote_name":"upstream-mirror","remote_address":"https://remote.example/repo.git","interval":"8h","sync_on_commit":true}"""
+    val runnerBody                   = s"""{"id":37,"uuid":"abc","token":"$issued"}"""
+    val oauthBody                    = s"""{"id":7,"name":"ci","client_secret":"$issued"}"""
+    Map(
+      "token create"                   -> (201, s"""{"id":42,"name":"ci","sha1":"$issued"}"""),
+      "OAuth create"                   -> (201, oauthBody),
+      "OAuth update"                   -> (200, oauthBody),
+      "repository runner issuance"     -> (201, runnerBody),
+      "organization runner issuance"   -> (201, runnerBody),
+      "user runner issuance"           -> (201, runnerBody),
+      "repository secret unit write"   -> (204, ""),
+      "organization secret unit write" -> (204, ""),
+      "user secret unit write"         -> (204, ""),
+      "repository hook create"         -> (201, hookBody),
+      "organization hook create"       -> (201, hookBody),
+      "user hook create"               -> (201, hookBody),
+      "repository hook edit"           -> (200, hookBody),
+      "organization hook edit"         -> (200, hookBody),
+      "user hook edit"                 -> (200, hookBody),
+      "migration token"                -> (201, repoBody),
+      "pull mirror password"           -> (201, repoBody),
+      "push mirror password"           -> (200, mirrorBody),
+    )
+
   sensitiveReaders.foreach: call =>
     test(s"${call.name} 200 success withholds X-Request-Id from onResponse telemetry on both rails"):
       val body     = sensitiveReadSuccessBodies.getOrElse(call.name, fail(s"missing 200 fixture for ${call.name}"))
@@ -659,6 +689,27 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
           observed.events.foreach: (_, ctx, _) =>
             assert(ctx.requestId.isEmpty, s"${call.name} 200 telemetry must withhold X-Request-Id")
           cleanEvents(observed, Vector(issued))
+
+  sensitiveWrites.foreach: call =>
+    test(s"${call.name} 2xx success withholds X-Request-Id from onResponse telemetry on both rails"):
+      sensitiveWriteSuccessResponses.get(call.name) match
+        case None                 => fail(s"missing 2xx fixture for ${call.name}")
+        case Some((status, body)) =>
+          val observed = Observed()
+          withClient(responding(status, body, List(Header("X-Request-Id", s"req-$issued"))), basicAuth, observed):
+            client =>
+              for
+                _     <- call.raised(client)
+                typed <- call.typed(client)
+              yield
+                assertEquals(typed, Right(()))
+                assertEquals(
+                  observed.events.map(_._1),
+                  Vector("request", s"response $status", "request", s"response $status"),
+                )
+                observed.events.foreach: (_, ctx, _) =>
+                  assert(ctx.requestId.isEmpty, s"${call.name} $status telemetry must withhold X-Request-Id")
+                cleanEvents(observed, Vector(issued))
 
   test("ISO-2022-JP stateful-charset decoding failure redacts configured token across boundary on both rails"):
     val iso2022jp   = Charset.forName("ISO-2022-JP")
@@ -786,19 +837,23 @@ final class DiagnosticEchoApiSuite extends FunSuite with ClientSuiteHarness:
 
       val shortCheck = withClient(responding(200, shortBody), auth, observedShort): client =>
         val outcome = both(client, ordinary): error =>
+          cleanError(error, forbidden)
           error match
-            case CodebergError.DecodingFailed(_, _, _, reason) =>
+            case CodebergError.DecodingFailed(_, snippet, _, reason) =>
+              clean(snippet, forbidden)
               clean(reason, forbidden)
               assert(reason.startsWith("duplicated field (key omitted)"), s"$label short reason: $reason")
-            case other                                         =>
+            case other                                               =>
               fail(s"$label expected DecodingFailed, got $other")
         outcome.map: _ =>
           assertEvents(observedShort, Some(200))
+          cleanEvents(observedShort, forbidden)
           observedShort.events.flatMap(_._3).foreach:
-            case CodebergError.DecodingFailed(_, _, _, reason) =>
+            case CodebergError.DecodingFailed(_, snippet, _, reason) =>
+              clean(snippet, forbidden)
               clean(reason, forbidden)
               assert(reason.startsWith("duplicated field (key omitted)"), s"$label telemetry reason: $reason")
-            case other                                         =>
+            case other                                               =>
               fail(s"$label expected decoder telemetry, got $other")
 
       for

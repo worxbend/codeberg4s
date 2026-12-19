@@ -192,9 +192,7 @@ final class IssueApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .create(Handle, Name, orFail(CreateIssue.of("Bye")))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
     val backend = RecordingBackend(

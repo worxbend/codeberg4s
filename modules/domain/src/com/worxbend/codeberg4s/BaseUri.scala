@@ -83,7 +83,7 @@ object BaseUri:
     if start >= length then ""
     else
       @tailrec def findEnd(index: Int): Int =
-        if index < start then start - 1
+        if index <= start then start
         else if isTrimmedPadding(value.charAt(index)) then findEnd(index - 1)
         else index
 
@@ -161,7 +161,7 @@ object BaseUri:
 
   /** Whether `char` is stripped as surrounding padding by [[stripPadding]] and core URI redaction. */
   private[codeberg4s] def isTrimmedPadding(char: Char): Boolean =
-    char <= ' ' || char.isControl || char.isWhitespace || Character.isSpaceChar(char) || isBom(char)
+    char <= ' ' || char.isControl || TrimmedText.isUnicodeWhitespace(char) || isBom(char)
 
   private def isBom(char: Char): Boolean =
     char match
@@ -169,7 +169,7 @@ object BaseUri:
       case _        => false
 
   private def isUriWhitespace(char: Char): Boolean =
-    char.isWhitespace || Character.isSpaceChar(char)
+    TrimmedText.isUnicodeWhitespace(char)
 
   private def isQueryOrFragmentStart(char: Char): Boolean =
     char match

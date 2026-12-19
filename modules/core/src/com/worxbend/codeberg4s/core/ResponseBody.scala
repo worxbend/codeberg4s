@@ -127,8 +127,8 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
     * `UTF-16BE`, `UTF-16LE`, `UTF-16`), the fast path takes a slice generous enough that `maxChars` characters are
     * inside it and trims the decoded result; any damage at the slice's tail sits beyond `maxChars` and is discarded.
     * For stateful or variable charsets (such as `ISO-2022-JP`, where repeated escape sequences can consume arbitrary
-    * bytes while producing zero characters), or if the fast-path slice ever yields at most `maxChars` code units before
-    * the end of the body, decoding falls back to a bounded incremental decode into `maxChars + 1` code units.
+    * bytes while producing zero characters), decoding falls back to a bounded incremental decode into `maxChars + 1`
+    * code units.
     *
     * The point of the bound is that a decoding failure on a 40 MB listing must not put 40 MB into an error value an
     * application is about to log. Slicing or decoding incrementally is what keeps that promise for the decode as well
@@ -145,9 +145,7 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
         if widest > 0 then
           val enough = math.min(raw.length.toLong, (maxChars.toLong + 1L) * widest).toInt
           if enough >= raw.length then text
-          else
-            val sliced = String(raw, 0, enough, charset)
-            if sliced.length <= maxChars then decodeBounded(maxChars) else sliced
+          else String(raw, 0, enough, charset)
         else decodeBounded(maxChars)
       DiagnosticText.prefix(decoded, maxChars)
 

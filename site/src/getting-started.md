@@ -5,10 +5,8 @@ this site. If a snippet here stops matching the API, the site build fails.
 
 ## Install
 
-Version `0.1.1` publishes five artifacts under `com.worxbend` to Maven Central
-and GitHub Packages. The release tag starts both publishing workflows; public
-coordinates become available when those workflows finish. Until then, build the
-tag and publish it locally.
+Version `0.1.1` is published on Maven Central (and GitHub Packages) as five
+artifacts under `com.worxbend`:
 
 ```scala
 // Mill

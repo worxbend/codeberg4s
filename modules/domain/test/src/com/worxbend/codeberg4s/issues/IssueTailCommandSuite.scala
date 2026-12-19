@@ -209,6 +209,12 @@ final class IssueTailCommandSuite extends FunSuite:
     assertEquals(fieldOf(upload.as("text/plain\u001c")), "mediaType")
     assertEquals(messageOf(upload.as("text/plain\u001c")), "must not contain a control character")
 
+  test("Unicode whitespace and space separators only are rejected as blank for mediaType and fileName"):
+    val upload = orFail(UploadAttachment.of("run.txt", bytes))
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(upload.as(blank), Left(ValidationError("mediaType", "must not be blank")))
+      assertEquals(UploadAttachment.of(blank, bytes), Left(ValidationError("fileName", "must not be blank")))
+
   test("the stored name is a second name, and never overwrites the one the multipart part announces"):
     val upload = orFail(UploadAttachment.of("build/logs/run.txt", bytes)).named("failing-run.txt")
 

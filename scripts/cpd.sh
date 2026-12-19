@@ -70,11 +70,13 @@ readonly PMD_DIR="${PMD_HOME:-$TOOL_DIR/pmd-bin-$PMD_V}"
 readonly PMD_URL="https://github.com/pmd/pmd/releases/download/pmd_releases%2F$PMD_V/pmd-dist-$PMD_V-bin.zip"
 
 report_only=false
-case "${1:-}" in
-  --report) report_only=true ;;
-  "") ;;
-  *) echo "cpd.sh: unknown option '$1' (expected --report)" >&2; exit 2 ;;
-esac
+for arg in "$@"; do
+  case "$arg" in
+    --report) report_only=true ;;
+    -h|--help) awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 0 ;;
+    *) echo "cpd.sh: unknown option '$arg' (expected --report or --help)" >&2; exit 2 ;;
+  esac
+done
 
 # --- install ---------------------------------------------------------------
 

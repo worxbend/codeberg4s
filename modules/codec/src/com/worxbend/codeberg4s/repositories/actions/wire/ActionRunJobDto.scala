@@ -9,9 +9,11 @@ import com.worxbend.codeberg4s.repositories.actions.{ActionRunJob, JobAttempt, J
   *
   * '''Derived from the spec, not from a capture'''; see [[ActionArtifactDto]].
   *
-  * The model carries no timestamps at all — not a creation time, not a start time — which is why nothing here goes
-  * through [[com.worxbend.codeberg4s.codec.Timestamps]]. A caller who needs to know when a job ran reads the run it
-  * belongs to, or the task listing.
+  * This base listing model carries no timestamps at all — not a creation time, not a start time — which is why nothing
+  * here goes through [[com.worxbend.codeberg4s.codec.Timestamps]]. On the `0.1.x` line, Forgejo 17's single-job
+  * `html_url` and timestamped `steps` live on [[ActionRunJobDetailsDto]] / [[ActionRunJobStepDto]] instead so the
+  * published `ActionRunJob` case class stays binary-compatible; callers needing job-level timing on listings still read
+  * the run it belongs to, or the task listing.
   */
 final case class ActionRunJobDto(
     id: Option[Long],

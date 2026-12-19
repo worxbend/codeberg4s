@@ -62,9 +62,7 @@ final class IssueMilestoneApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .create(Handle, Name, orFail(CreateMilestone.of("v1.0")))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("an edit that changes nothing sends an empty object, not a request that blanks the milestone"):
     val backend = RecordingBackend(responding(200, MilestoneBody))

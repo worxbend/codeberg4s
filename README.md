@@ -27,16 +27,13 @@ REST API v1.
 > the seven operations the spec itself marks deprecated.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) tracks phases;
 > [`docs/API_INVENTORY.md`](docs/API_INVENTORY.md) has the endpoint-level
-> checklist and the honest percentage. Maven Central publication is asynchronous
-> after the tag is pushed — see "Install".
+> checklist and the honest percentage. Published on Maven Central and GitHub
+> Packages — see "Install".
 
 ## Install
 
-The release version is `0.1.1`, across five artifacts under `com.worxbend`.
-The `v0.1.1` tag starts the publication workflow; a pushed tag alone does not
-prove Central availability. Check the [release workflow](https://github.com/worxbend/codeberg4s/actions/workflows/release.yml)
-and use `RELEASING.md`'s verification steps before relying on public resolution.
-Until publication succeeds, build the tag and use a local publish.
+Version `0.1.1` is published on Maven Central (and GitHub Packages), across five
+artifacts under `com.worxbend`:
 
 ```scala
 // Mill
@@ -551,7 +548,10 @@ maximum is configurable and `client.misc.apiSettings().map(_.maxResponseItems)`
 is where the real ceiling lives — so the guard is necessary, not sufficient.
 
 The library decides "is there another page" from the response's `rel="next"`
-`Link` header and never from how many items came back. Use the same signal:
+`Link` header when a pagination relation is present, falling back to
+`X-Total-Count` (or the response envelope's total) when `Link` is absent — and
+never from comparing how many items came back against how many were requested.
+Use the same signal:
 
 ```scala
 import com.worxbend.codeberg4s.issues.Issue
@@ -830,7 +830,7 @@ unconfigured client is completely silent.
 
 ```bash
 ./mill modules.__.compile      # warnings are errors
-./mill modules.__.test         # unit tests (6247 today)
+./mill modules.__.test         # unit tests (6350 today)
 ./mill modules.__.reformat     # scalafmt
 ./mill modules.__.fix          # scalafix
 ./verify.sh                    # the pre-handoff gate

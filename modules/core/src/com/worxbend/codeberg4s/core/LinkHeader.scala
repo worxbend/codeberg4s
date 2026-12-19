@@ -64,20 +64,20 @@ object LinkHeader:
     * comma concatenation so a malformed line cannot swallow its neighbours.
     */
   private[core] def parseAll(values: List[String]): Map[String, String] =
-    @tailrec def loop(remaining: List[String], acc: TreeMap[String, String]): Map[String, String] =
+    @tailrec def parseLines(remaining: List[String], acc: TreeMap[String, String]): Map[String, String] =
       remaining match
         case Nil           => acc
-        case value :: rest => loop(rest, if value.isBlank then acc else parseInto(value, acc))
+        case value :: rest => parseLines(rest, if value.isBlank then acc else parseInto(value, acc))
 
-    loop(values, TreeMap.empty)
+    parseLines(values, TreeMap.empty)
 
   private def parseInto(value: String, initial: TreeMap[String, String]): TreeMap[String, String] =
-    @tailrec def loop(elements: List[String], acc: TreeMap[String, String]): TreeMap[String, String] =
+    @tailrec def parseElements(elements: List[String], acc: TreeMap[String, String]): TreeMap[String, String] =
       elements match
         case Nil             => acc
-        case element :: rest => loop(rest, addElement(element, acc))
+        case element :: rest => parseElements(rest, addElement(element, acc))
 
-    loop(HeaderParameters.splitElements(value), initial)
+    parseElements(HeaderParameters.splitElements(value), initial)
 
   /** The first value of the query parameter `name` in `target`, when it carries one.
     *
@@ -91,7 +91,7 @@ object LinkHeader:
     val start      = target.indexOf('?')
     if start < 0 || start >= queryLimit then None
     else
-      @tailrec def loop(at: Int): Option[String] =
+      @tailrec def scanQuery(at: Int): Option[String] =
         if at >= queryLimit then None
         else
           val amp = target.indexOf('&', at)
@@ -100,9 +100,9 @@ object LinkHeader:
           if eq >= at && eq < end && HeaderParameters.keyEqualsIgnoreCase(target, at, eq, name) then
             Some(HeaderParameters.trimmedSubstring(target, eq + 1, end))
           else if amp < 0 || end >= queryLimit then None
-          else loop(amp + 1)
+          else scanQuery(amp + 1)
 
-      loop(start + 1)
+      scanQuery(start + 1)
 
   private def addElement(element: String, acc: TreeMap[String, String]): TreeMap[String, String] =
     val start = element.indexOf('<')
@@ -127,13 +127,13 @@ object LinkHeader:
       if index >= length || declared.charAt(index).isWhitespace then index
       else scanToken(index + 1)
 
-    @tailrec def loop(index: Int, acc: TreeMap[String, String]): TreeMap[String, String] =
+    @tailrec def scanRelations(index: Int, acc: TreeMap[String, String]): TreeMap[String, String] =
       val start = skipWhitespace(index)
       if start >= length then acc
       else
         val end     = scanToken(start)
         val rel     = declared.substring(start, end).toLowerCase(Locale.ROOT)
         val nextAcc = if acc.contains(rel) then acc else acc.updated(rel, target)
-        loop(end, nextAcc)
+        scanRelations(end, nextAcc)
 
-    loop(0, initial)
+    scanRelations(0, initial)

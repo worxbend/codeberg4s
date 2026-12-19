@@ -151,9 +151,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .updateBranch(Handle, Name, Number, UpdateStyle.Merge)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on update must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the update was sent twice")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the update was sent twice"))
 
   // --- requested reviewers --------------------------------------------------
 
@@ -173,9 +171,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.attempt
         .request(Handle, Name, Number, ReviewRequest.of(Reviewer))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a review request must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the request was sent twice")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the request was sent twice"))
 
   test("pulls.reviewRequests.delete is a DELETE that carries a JSON body, which this endpoint requires"):
     val backend = RecordingBackend(responding(204, ""))
@@ -221,9 +217,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.attempt
         .create(Handle, Name, Number, CreateReview.Empty)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a review must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the review was posted twice")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the review was posted twice"))
 
   test("the single-review read addresses a review by its instance-wide id"):
     val backend = RecordingBackend(responding(200, PullRequestReviewApiSuite.ReviewBody))
@@ -278,9 +272,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.attempt
         .dismiss(Handle, Name, Number, Reviewed, DismissReview.Empty.withMessage("superseded"))
-        .map: outcome =>
-          assert(outcome.isLeft, s"the dismissal must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the dismissal was repeated")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the dismissal was repeated"))
 
   test("pulls.reviews.undismiss posts an empty body, because the id is the whole request"):
     val backend = RecordingBackend(responding(200, PullRequestReviewApiSuite.ReviewBody))
@@ -297,9 +289,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.attempt
         .undismiss(Handle, Name, Number, Reviewed)
-        .map: outcome =>
-          assert(outcome.isLeft, s"the undismissal must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the undismissal was repeated")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the undismissal was repeated"))
 
   // --- review comments ------------------------------------------------------
 
@@ -320,9 +310,7 @@ final class PullRequestReviewApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.reviews.comments.attempt
         .createComment(Handle, Name, Number, Reviewed, remark)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a remark must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the remark was posted twice")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the remark was posted twice"))
 
   test("a created remark is sent as CreatePullReviewComment, verbatim"):
     val backend = RecordingBackend(responding(200, PullRequestReviewApiSuite.CommentBody))

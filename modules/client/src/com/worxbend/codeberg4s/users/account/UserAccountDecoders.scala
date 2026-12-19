@@ -33,8 +33,8 @@ private[account] object UserAccountDecoders:
 
   /** The same object as [[application]], from the responses that '''do''' carry `client_secret`.
     *
-    * Those are the `201` of a registration and the `200` of an update — the spec does not say whether an update
-    * re-issues the secret, so this treats it as though it does, which is the safe direction to be wrong in. Marked
+    * Those are the `201` of a registration and the `200` of an update — Forgejo 17 regenerates and returns a new
+    * `client_secret` on update, so both responses carry the live credential. Marked
     * [[com.worxbend.codeberg4s.core.Decode.sensitive]], so a payload that does not decode reports
     * [[com.worxbend.codeberg4s.core.ApiPipeline.redactedSnippet]] rather than an excerpt containing the one copy of
     * that credential.

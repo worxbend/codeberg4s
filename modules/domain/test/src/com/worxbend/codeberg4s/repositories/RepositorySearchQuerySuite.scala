@@ -39,6 +39,10 @@ final class RepositorySearchQuerySuite extends FunSuite:
   test("a blank keyword is no keyword, since q= and an absent q ask the same question"):
     assertEquals(RepositorySearchQuery.of("   ").map(_.text), Right(None))
 
+  test("Unicode whitespace and space separators only fold to no keyword"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u2003\u3000\u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(RepositorySearchQuery.of(blank).map(_.text), Right(None))
+
   test("a control character in the keyword is rejected on the text field"):
     RepositorySearchQuery.of("for\ngejo") match
       case Left(CodebergError.Validation(field, _)) => assertEquals(field, "text")

@@ -87,9 +87,7 @@ final class IssueAttachmentApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .uploadToIssue(Handle, Name, Number, upload)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on an upload must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a single-attachment read on an issue addresses it under the issue's assets"):
     val backend = RecordingBackend(responding(200, AttachmentBody))

@@ -74,10 +74,9 @@ object BranchDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.nested(fields, at, "commit")(PayloadCommitDto.validateMembers)
-      _ <- NestedMembers.strings(fields, at, "status_check_contexts")
-    yield ()
+    NestedMembers.nested(fields, at, "commit")(PayloadCommitDto.validateMembers) match
+      case Right(_) => NestedMembers.strings(fields, at, "status_check_contexts")
+      case left     => left
 
   /** Reads a `Branch` object. */
   given JsonDecoder[BranchDto] =

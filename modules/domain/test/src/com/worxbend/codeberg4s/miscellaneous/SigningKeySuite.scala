@@ -13,6 +13,10 @@ final class SigningKeySuite extends FunSuite:
   test("a body of nothing but whitespace is absence too"):
     assertEquals(SigningKey.from("\n  \n"), None)
 
+  test("a body of nothing but Unicode whitespace or space separators is absence too"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u2003\u3000\u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(SigningKey.from(blank), None)
+
 object SigningKeySuite:
 
   /** The shape of a `signing-key.gpg` body: armor header, body, checksum, armor tail, trailing newline. Not a real key

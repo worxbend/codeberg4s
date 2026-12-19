@@ -206,25 +206,54 @@ announce "Library classpath"
 # build cannot run while a test run is in flight — and because CI may already
 # have the classpath from an earlier step.
 coursier_cache_dir() {
+  local dir
   if [[ -n "${COURSIER_CACHE:-}" ]]; then
-    printf '%s' "$COURSIER_CACHE"
+    dir="$COURSIER_CACHE"
   elif [[ "$(uname -s)" == "Darwin" ]]; then
-    printf '%s/Library/Caches/Coursier/v1' "$HOME"
+    dir="$HOME/Library/Caches/Coursier/v1"
   else
-    printf '%s/coursier/v1' "${XDG_CACHE_HOME:-$HOME/.cache}"
+    dir="${XDG_CACHE_HOME:-$HOME/.cache}/coursier/v1"
   fi
+  while [[ "$dir" != "/" && "$dir" == */ ]]; do
+    dir="${dir%/}"
+  done
+  printf '%s' "$dir"
 }
 
+resolve_mill_out_dir() {
+  local dir="${MILL_OUTPUT_DIR:-$ROOT/out}"
+  while [[ "$dir" == ./* ]]; do
+    dir="${dir#./}"
+  done
+  if [[ "$dir" == "." ]]; then
+    dir="$ROOT"
+  elif [[ "$dir" != /* ]]; then
+    dir="$ROOT/$dir"
+  fi
+  while [[ "$dir" != "/" && "$dir" == */ ]]; do
+    dir="${dir%/}"
+  done
+  printf '%s' "$dir"
+}
+
+mill_out_dir=$(resolve_mill_out_dir)
+
 strip_pathref() {
-  local coursier_dir mill_out_dir
+  local coursier_dir
   coursier_dir=$(coursier_cache_dir)
-  mill_out_dir="${MILL_OUTPUT_DIR:-$ROOT/out}"
   awk -v ws="$ROOT" -v mo="$mill_out_dir" -v cs="$coursier_dir" '
     {
       sub(/^q?ref:v[0-9]+:[0-9a-fA-F]+:([0-9a-fA-F]*:)?/, "")
-      if (index($0, "$WORKSPACE/") == 1)      $0 = ws substr($0, 11)
+      if ($0 == "$WORKSPACE")                 $0 = ws
+      else if (index($0, "$WORKSPACE/") == 1) $0 = ws substr($0, 11)
+      else if ($0 == "$MILL_OUT")             $0 = mo
       else if (index($0, "$MILL_OUT/") == 1)  $0 = mo substr($0, 10)
+      else if ($0 == "$COURSIER")             $0 = cs
       else if (index($0, "$COURSIER/") == 1)  $0 = cs substr($0, 10)
+      if (substr($0, 1, 1) == "$") {
+        printf "site.sh: unexpanded Mill PathRef placeholder: %s\n", $0 > "/dev/stderr"
+        exit 1
+      }
       print
     }
   '
@@ -684,13 +713,14 @@ if $build_api; then
   # to. Documenting the same artefacts mdoc compiled against is also the point:
   # the prose and the API reference cannot describe two different builds.
   #
-  # An entry qualifies if it is a directory inside this repository. Third-party
-  # jars live in the Coursier cache and are therefore skipped, which is what
-  # keeps sttp and jsoniter-scala out of the generated documentation.
+  # An entry qualifies if it is a directory inside this repository or under the
+  # configured Mill output directory. Third-party jars live in the Coursier
+  # cache and are therefore skipped, which is what keeps sttp and jsoniter-scala
+  # out of the generated documentation.
   tasty=()
   while IFS= read -r entry; do
     [[ -d "$entry" ]] || continue
-    [[ "$entry" == "$ROOT/"* ]] || continue
+    [[ "$entry" == "$ROOT/"* || "$entry" == "$mill_out_dir/"* ]] || continue
     while IFS= read -r -d '' file; do tasty+=("$file"); done \
       < <(find "$entry" -name '*.tasty' -print0)
   done < <(printf '%s\n' "$classpath" | tr ':' '\n')

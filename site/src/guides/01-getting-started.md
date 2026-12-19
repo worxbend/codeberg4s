@@ -24,10 +24,8 @@ Two things shape everything else in these guides:
 
 ## Adding the dependency
 
-Version `0.1.1` publishes five artifacts under `com.worxbend` to Maven Central
-and GitHub Packages. The release tag starts both publishing workflows; public
-coordinates become available when those workflows finish. Until then, build the
-tag and publish it locally.
+Version `0.1.1` is published on Maven Central (and GitHub Packages) as five
+artifacts under `com.worxbend`:
 
 ```scala
 // Mill
@@ -78,8 +76,13 @@ is broken".
 `ExecutionContext.global` is a work-stealing pool sized to your CPU count and is
 a reasonable place to start. In a real application you usually already have one,
 from Akka/Pekko, from Play, or from a pool you created yourself; pass that one
-instead. Because the client only ever waits on network I/O and never blocks a
-thread on your behalf, it does not need a pool of its own.
+instead. When you build a client with `CodebergClient(config)`, the library
+keeps blocking response-body reads on its own daemon body-I/O executor
+(`codeberg4s-http-io-*`) and runs retry backoff and whole-exchange read-timeout
+deadlines on its own daemon scheduler thread (`codeberg4s-timer`), so your
+`ExecutionContext` only runs `Future` continuations and is never blocked by body
+I/O. (With `CodebergClient.usingBackend`, body-read threading belongs to the
+backend you supplied.)
 
 ## The whole program
 
@@ -107,7 +110,7 @@ object HelloCodeberg:
   def main(args: Array[String]): Unit =
     given ExecutionContext = ExecutionContext.global
 
-    // The client owns an HTTP connection pool and one scheduler thread.
+    // The client owns an HTTP connection pool, a body-I/O executor, and a timer thread.
     // Build one per instance you talk to, for the lifetime of the program.
     val client: CodebergClient = CodebergClient(CodebergConfig(Auth.Anonymous))
 
@@ -246,19 +249,25 @@ def usingAClient(work: CodebergClient => Unit)(using ExecutionContext): Unit =
   finally client.close()
 ```
 
-`close()` releases what the client owns: always the scheduler thread behind the
-retry backoff, and the HTTP backend as well when the client created it. It is
-idempotent and safe from any thread — the second and later calls do nothing —
-so a `finally` block is the natural place for it.
+`close()` initiates release of what the client owns: always the
+`codeberg4s-timer` daemon scheduler thread behind retry backoff and
+whole-exchange read-timeout deadlines, and — when the client created its own
+HTTP backend via `CodebergClient(config)` — that backend and its dedicated
+`codeberg4s-http-io-*` daemon body-I/O executor (which shuts down once admitted
+physical sends settle). It is idempotent and safe from any thread — the second
+and later calls do nothing — so a `finally` block is the natural place for it.
+Observe `client.released` (`Future[Unit]`) if you want to report owned-backend
+close completion or failure; it reports close acknowledgement, not physical
+socket drainage.
 
 A client you built with `CodebergClient.usingBackend` does **not** close that
 backend; you passed it in, so you close it, after closing every client built on
-it.
+it (and `client.released` completes as soon as `close()` runs).
 
-Do not build a client per request. Each one creates a scheduler thread, and
-`CodebergClient(config)` creates a connection pool as well. A client is
-immutable apart from its closed flag and is meant to be shared across your whole
-application.
+Do not build a client per request. Each one creates a `codeberg4s-timer`
+scheduler thread, and `CodebergClient(config)` also creates an HTTP connection
+pool and a `codeberg4s-http-io-*` body-I/O executor. A client is immutable apart
+from its closed flag and is meant to be shared across your whole application.
 
 ## Where to go next
 

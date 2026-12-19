@@ -171,15 +171,15 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
       val builder = Vector.newBuilder[String]
       builder.sizeHint(raw.size)
 
-      @tailrec def loop(at: Int): Vector[String] =
+      @tailrec def textsLoop(at: Int): Vector[String] =
         if at >= raw.size then builder.result()
         else
           raw(at) match
             case JsonValue.Str(value) => builder.addOne(value)
             case _                    => ()
-          loop(at + 1)
+          textsLoop(at + 1)
 
-      loop(0)
+      textsLoop(0)
 
   /** The elements of the array at `name` that are objects, each as another view. */
   def nestedAll(name: String): Vector[JsonFields] =
@@ -193,33 +193,33 @@ final case class JsonFields(entries: Vector[(String, JsonValue)]):
       val builder = Vector.newBuilder[A]
       builder.sizeHint(raw.size)
 
-      @tailrec def loop(at: Int): Vector[A] =
+      @tailrec def objectsLoop(at: Int): Vector[A] =
         if at >= raw.size then builder.result()
         else
           raw(at) match
             case obj: JsonValue.Obj => builder.addOne(build(obj.cachedFields))
             case _                  => ()
-          loop(at + 1)
+          objectsLoop(at + 1)
 
-      loop(0)
+      objectsLoop(0)
 
   /** The nested object at `name` projected to its string-valued entries, dropping any non-string values. */
   private[codeberg4s] def stringMap(name: String): Map[String, String] =
     val at = entryIndex(name)
-    if at < 0 then TreeMap.empty[String, String]
+    if at < 0 then JsonFields.EmptyOrderedMap
     else
       entries(at)._2 match
         case JsonValue.Obj(nestedEntries) if nestedEntries.nonEmpty =>
-          val builder                                      = TreeMap.newBuilder[String, String]
-          @tailrec def loop(pos: Int): Map[String, String] =
+          val builder                                               = TreeMap.newBuilder[String, String]
+          @tailrec def stringMapLoop(pos: Int): Map[String, String] =
             if pos >= nestedEntries.size then builder.result()
             else
               nestedEntries(pos) match
                 case (key, JsonValue.Str(text)) => builder.addOne(key -> text)
                 case _                          => ()
-              loop(pos + 1)
-          loop(0)
-        case _                                                      => TreeMap.empty[String, String]
+              stringMapLoop(pos + 1)
+          stringMapLoop(0)
+        case _                                                      => JsonFields.EmptyOrderedMap
 
   /** The fields as a map, for the few payloads whose keys are data rather than a schema.
     *
@@ -236,6 +236,8 @@ object JsonFields:
 
   /** An empty view — every accessor answers as though the object had no keys. */
   val Empty: JsonFields = JsonFields(Vector.empty)
+
+  private val EmptyOrderedMap: TreeMap[String, Nothing] = TreeMap.empty[String, Nothing]
 
   /** Returns the cached view for a parsed object without rebuilding its field index. */
   private[codeberg4s] def from(obj: JsonValue.Obj): JsonFields =
@@ -261,15 +263,17 @@ object JsonFields:
 
   /** Builds a collision-safe `Map` from `entries` in O(n log n) time, avoiding `HashMap` hash-collision DoS. */
   private[codeberg4s] def orderedMap[V](entries: IterableOnce[(String, V)]): Map[String, V] =
-    TreeMap.from(entries)
+    entries.knownSize match
+      case 0 => EmptyOrderedMap
+      case _ => TreeMap.from(entries)
 
   /** Projects `entries` through `extract`, collecting present values into a collision-safe `Map`. */
   private[codeberg4s] def projectMap[A, V](entries: Vector[(String, A)])(extract: A => Option[V]): Map[String, V] =
-    if entries.isEmpty then TreeMap.empty[String, V]
+    if entries.isEmpty then EmptyOrderedMap
     else
       val builder = TreeMap.newBuilder[String, V]
 
-      @tailrec def loop(at: Int): Map[String, V] =
+      @tailrec def projectLoop(at: Int): Map[String, V] =
         if at >= entries.size then builder.result()
         else
           entries(at) match
@@ -277,9 +281,9 @@ object JsonFields:
               extract(value) match
                 case Some(projected) => builder.addOne(key -> projected).discard
                 case None            => ()
-          loop(at + 1)
+          projectLoop(at + 1)
 
-      loop(0)
+      projectLoop(0)
 
   /** Builds a decoder for a type assembled field by field from one JSON object.
     *

@@ -367,28 +367,186 @@ final class PageWalkProps extends PropertyBase:
         Prop.propBoolean(attemptCallbacks.toVector.equals(expectedCallbacks)).label("attempt defect callbacks")
     }
 
-  property("PageWalk.all composed with Pages.from over X-Total-Count gathers every item even under server clamping"):
+  property(
+    "PageWalk.all and attempt.all composed with Pages.from over X-Total-Count gather every item even under server clamping"
+  ):
     forAll(Gen.choose(0, 500), Gen.choose(1, 50), pageSizeGen) { (total, served, requestedSize) =>
-      val visited   = ListBuffer.empty[PageParams]
-      val start     = PageParams(PageNumber.First, requestedSize)
-      val response  = CodebergResponse(200, Map("X-Total-Count" -> List(total.toString)), ResponseBody.utf8("[]"))
-      val outcome   = settled(PageWalk.all(start) { params =>
-        visited.append(params)
+      val start    = PageParams(PageNumber.First, requestedSize)
+      val response = CodebergResponse(200, Map("X-Total-Count" -> List(total.toString)), ResponseBody.utf8("[]"))
+
+      def buildPage(params: PageParams): Page[Int] =
         val from  = (params.page.value - 1) * served
         val until = math.min(from + served, total)
         val items = if from >= total then Vector.empty[Int] else Vector.range(from, until)
-        Future.successful(Pages.from(response, params, items))
-      })
-      val needed    = if total == 0 then 1 else (total + served - 1) / served
-      val requested = visited.toVector
+        Pages.from(response, params, items)
 
-      Prop.propBoolean(outcome.equals(Success(Vector.range(0, total)))).label(s"items mismatch for total=$total") &&
+      val futureVisited = ListBuffer.empty[PageParams]
+      val futureOutcome = settled(PageWalk.all(start) { params =>
+        futureVisited.append(params)
+        Future.successful(buildPage(params))
+      })
+
+      val attemptVisited = ListBuffer.empty[PageParams]
+      val attemptOutcome = settled(PageWalk.attempt.all(start) { params =>
+        attemptVisited.append(params)
+        Future.successful(Right(buildPage(params)))
+      })
+
+      val needed    = if total == 0 then 1 else (total + served - 1) / served
+      val requested = futureVisited.toVector
+
+      Prop
+        .propBoolean(futureOutcome.equals(Success(Vector.range(0, total))))
+        .label(s"future items mismatch for total=$total") &&
+      Prop
+        .propBoolean(attemptOutcome.equals(Success(Right(Vector.range(0, total)))))
+        .label(s"attempt items mismatch for total=$total") &&
+      Prop.propBoolean(requested.equals(attemptVisited.toVector)).label("future/attempt visited parity") &&
       Prop.propBoolean(requested.size <= needed + 1).label(s"${requested.size} requests for $needed pages") &&
       Prop.propBoolean(requested.map(_.page.value).equals(Vector.range(
         1,
         requested.size + 1
       ))).label("sequential pages") &&
       Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved")
+    }
+
+  private enum RelParamStyle:
+    case QuotedLower
+    case UnquotedLower
+    case QuotedMixedCase
+    case UnquotedMixedCase
+
+  private val relParamStyleGen: Gen[RelParamStyle] =
+    Gen.oneOf(
+      RelParamStyle.QuotedLower,
+      RelParamStyle.UnquotedLower,
+      RelParamStyle.QuotedMixedCase,
+      RelParamStyle.UnquotedMixedCase,
+    )
+
+  private final case class ClampedLinkScenario(
+      total: Int,
+      served: Int,
+      requestedSize: PageSize,
+      relStyle: RelParamStyle,
+      usePreviousSynonym: Boolean,
+      finalRelMask: Int,
+      includeTotalCount: Boolean,
+      splitLinkHeaders: Boolean,
+  )
+
+  private val clampedLinkScenarioGen: Gen[ClampedLinkScenario] =
+    for
+      total              <- Gen.choose(0, 500)
+      requestedSize      <- Gen.choose(2, PageSize.Max.value).map(pageSize)
+      served             <- Gen.choose(1, requestedSize.value - 1)
+      relStyle           <- relParamStyleGen
+      usePreviousSynonym <- Gen.oneOf(false, true)
+      finalRelMask       <- Gen.choose(1, 7)
+      includeTotalCount  <- Gen.frequency(3 -> Gen.const(true), 1 -> Gen.const(false))
+      splitLinkHeaders   <- Gen.oneOf(false, true)
+    yield ClampedLinkScenario(
+      total              = total,
+      served             = served,
+      requestedSize      = requestedSize,
+      relStyle           = relStyle,
+      usePreviousSynonym = usePreviousSynonym,
+      finalRelMask       = finalRelMask,
+      includeTotalCount  = includeTotalCount,
+      splitLinkHeaders   = splitLinkHeaders,
+    )
+
+  private def formatRelParam(rel: String, style: RelParamStyle): String =
+    def mixed(value: String): String =
+      value.zipWithIndex.map { case (c, i) => if i % 2 == 0 then c.toUpper else c.toLower }.mkString
+
+    style match
+      case RelParamStyle.QuotedLower       => s"""rel="$rel""""
+      case RelParamStyle.UnquotedLower     => s"rel=$rel"
+      case RelParamStyle.QuotedMixedCase   => s"""ReL="${mixed(rel)}""""
+      case RelParamStyle.UnquotedMixedCase => s"REL=${mixed(rel)}"
+
+  property(
+    "PageWalk.all and attempt.all composed with Pages.from over finite Link headers terminate without extra tail requests under server clamping"
+  ):
+    forAll(clampedLinkScenarioGen) { scenario =>
+      val total         = scenario.total
+      val served        = scenario.served
+      val requestedSize = scenario.requestedSize
+      val lastPage      = if total == 0 then 1 else (total + served - 1) / served
+      val start         = PageParams(PageNumber.First, requestedSize)
+      val prevRel       = if scenario.usePreviousSynonym then "previous" else "prev"
+
+      def linkElement(pageNum: Int, rel: String): String =
+        s"<https://forge.example/api/v1/items?page=$pageNum&limit=${requestedSize.value}>; ${formatRelParam(rel, scenario.relStyle)}"
+
+      def linkValuesFor(currentPage: Int): List[String] =
+        val elements =
+          if currentPage < lastPage then
+            val nextEl  = List(linkElement(currentPage + 1, "next"))
+            val lastEl  = List(linkElement(lastPage, "last"))
+            val firstEl = List(linkElement(1, "first"))
+            val prevEl  = if currentPage > 1 then List(linkElement(currentPage - 1, prevRel)) else Nil
+            nextEl ++ lastEl ++ prevEl ++ firstEl
+          else
+            val hasPrev  = currentPage > 1 && (scenario.finalRelMask & 1) != 0
+            val hasFirst = (scenario.finalRelMask & 2) != 0
+            val hasLast  = (scenario.finalRelMask & 4) != 0
+            val chosen   =
+              (if hasPrev then List(linkElement(currentPage - 1, prevRel)) else Nil) ++
+                (if hasFirst then List(linkElement(1, "first")) else Nil) ++
+                (if hasLast then List(linkElement(lastPage, "last")) else Nil)
+            if chosen.nonEmpty then chosen else List(linkElement(lastPage, "last"))
+        if scenario.splitLinkHeaders then elements else List(elements.mkString(", "))
+
+      def buildPage(params: PageParams): Page[Int] =
+        val pageNum = params.page.value
+        val from    = (pageNum - 1) * served
+        val until   = math.min(from + served, total)
+        val items   = if from >= total then Vector.empty[Int] else Vector.range(from, until)
+        val headers = Map("Link" -> linkValuesFor(pageNum)) ++
+          (if scenario.includeTotalCount then Map("X-Total-Count" -> List(total.toString)) else Map.empty)
+        val resp    = CodebergResponse(200, headers, ResponseBody.utf8("[]"))
+        Pages.from(resp, params, items)
+
+      val futureVisited = ListBuffer.empty[PageParams]
+      val futureTotals  = ListBuffer.empty[Option[Int]]
+      val futureOutcome = settled(PageWalk.all(start) { params =>
+        futureVisited.append(params)
+        val page = buildPage(params)
+        futureTotals.append(page.totalCount)
+        Future.successful(page)
+      })
+
+      val attemptVisited = ListBuffer.empty[PageParams]
+      val attemptTotals  = ListBuffer.empty[Option[Int]]
+      val attemptOutcome = settled(PageWalk.attempt.all(start) { params =>
+        attemptVisited.append(params)
+        val page = buildPage(params)
+        attemptTotals.append(page.totalCount)
+        Future.successful(Right(page))
+      })
+
+      val expectedItems = Vector.range(0, total)
+      val expectedTotal = if scenario.includeTotalCount then Some(total) else None
+      val requested     = futureVisited.toVector
+
+      Prop
+        .propBoolean(futureOutcome.equals(Success(expectedItems)))
+        .label(s"future items mismatch for $scenario") &&
+      Prop
+        .propBoolean(attemptOutcome.equals(Success(Right(expectedItems))))
+        .label(s"attempt items mismatch for $scenario") &&
+      Prop
+        .propBoolean(requested.size == lastPage)
+        .label(s"expected exact $lastPage requests, got ${requested.size} for $scenario") &&
+      Prop
+        .propBoolean(requested.map(_.page.value).equals(Vector.range(1, lastPage + 1)))
+        .label("sequential pages") &&
+      Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved") &&
+      Prop.propBoolean(requested.equals(attemptVisited.toVector)).label("future/attempt visited parity") &&
+      Prop.propBoolean(futureTotals.toVector.forall(_.equals(expectedTotal))).label("future totalCount metadata") &&
+      Prop.propBoolean(attemptTotals.toVector.forall(_.equals(expectedTotal))).label("attempt totalCount metadata")
     }
 
   private enum EnvelopeTotalMode:

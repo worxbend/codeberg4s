@@ -28,8 +28,9 @@ final class UserAgentSuite extends FunSuite:
   test("still trims a trailing newline as padding"):
     assertEquals(UserAgent.from("codeberg4s\n").toOption.map(_.value), Some("codeberg4s"))
 
-  test("rejects a Unicode-blank value as blank"):
-    assertEquals(UserAgent.from("\u2003"), Left(ValidationError("userAgent", "must not be blank")))
+  test("rejects a Unicode-blank or space-separator-only value as blank"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(UserAgent.from(blank), Left(ValidationError("userAgent", "must not be blank")))
 
   test("rejects non-Latin-1 characters without echoing input"):
     val invalid = "codeberg4s/☃-SECRET"

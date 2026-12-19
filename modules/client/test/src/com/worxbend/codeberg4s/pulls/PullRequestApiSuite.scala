@@ -166,9 +166,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .create(Handle, Name, command)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a read is retried, so the eligibility difference is real and not a comment"):
     val backend = RecordingBackend(flakyThen(200, PullRequestApiSuite.MergedBody))
@@ -217,9 +215,7 @@ final class PullRequestApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .merge(Handle, Name, Number, orFail(MergePullRequest.using(MergeStyle.Merge)))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on merge must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the merge was sent twice")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the merge was sent twice"))
 
   test("a merge sends the head guard when the caller asked for one, which is what makes a repeat safe"):
     val backend = RecordingBackend(responding(200, ""))

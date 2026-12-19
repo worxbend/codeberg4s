@@ -37,6 +37,21 @@ final class AccountIdentifierSuite extends FunSuite:
     List("main tainer@example.org", "main\ttainer@example.org").foreach: raw =>
       assertEquals(EmailAddress.from(raw), emailError(WhitespaceOrControlMessage), raw)
 
+  test("an email address rejects Unicode whitespace and space separators"):
+    List(
+      "\u00a0",
+      "\u2007",
+      "\u202f",
+      "\u00a0@\u00a0",
+      "\u2007@\u2007",
+      "\u202f@\u202f",
+      "main\u00a0tainer@example.org",
+      "maintainer@exa\u2007mple.org",
+      "maintainer@example.org\u202f",
+      "\u00a0maintainer@example.org",
+    ).foreach: raw =>
+      assertEquals(EmailAddress.from(raw), emailError(WhitespaceOrControlMessage), raw)
+
   test("an email address rejects a control character"):
     List("maintainer@exa\nmple.org", "\u0000").foreach: raw =>
       assertEquals(EmailAddress.from(raw), emailError(WhitespaceOrControlMessage), raw)

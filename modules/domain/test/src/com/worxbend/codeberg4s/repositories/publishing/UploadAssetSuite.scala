@@ -74,10 +74,10 @@ final class UploadAssetSuite extends FunSuite:
     assertEquals((leading.field, leading.message), ("mediaType", "must not contain a control character"))
     assertEquals((trailing.field, trailing.message), ("mediaType", "must not contain a control character"))
 
-  test("a media type of Unicode whitespace only is blank, not a control character"):
-    val blank = refusedMedia("\u2003")
-
-    assertEquals((blank.field, blank.message), ("mediaType", "must not be blank"))
+  test("a media type of Unicode whitespace or space separators only is blank, not a control character"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f\n ").foreach: candidate =>
+      val blank = refusedMedia(candidate)
+      assertEquals((blank.field, blank.message), ("mediaType", "must not be blank"))
 
   test("a media type carrying non-Latin-1 characters is rejected without echoing input"):
     val rejected = refusedMedia("text/plain; charset=☃-MARKER")
@@ -135,8 +135,9 @@ final class UploadAssetSuite extends FunSuite:
     assertNotEquals[Any, Any](upload, "checksums.txt")
     assertNotEquals[Any, Any](upload, 0)
 
-  test("a Unicode-whitespace-only file name is rejected as blank at the domain boundary"):
-    assertEquals(rejected("\u2003"), ValidationError("fileName", "must not be blank"))
+  test("a Unicode-whitespace or space-separator-only file name is rejected as blank at the domain boundary"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(rejected(blank), ValidationError("fileName", "must not be blank"))
 
   private def accepted(fileName: String): UploadAsset = accepted(fileName, Bytes)
 

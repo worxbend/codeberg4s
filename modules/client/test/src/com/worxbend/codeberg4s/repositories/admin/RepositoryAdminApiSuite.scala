@@ -290,9 +290,7 @@ final class RepositoryAdminApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.mirrors.attempt
         .syncFork(Handle, Name)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a fork sync must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a slashed branch name is one escaped segment, because sync_fork/{branch} is not a wildcard route"):
     val backend = RecordingBackend(responding(204, ""))

@@ -78,9 +78,27 @@ final class SecretProps extends PropertyBase:
   private val headerHostileText: Gen[String] =
     Gen.frequency(
       3 -> PropertyBase.hostileText,
-      1 -> Gen.oneOf("\u2003", "\u3000", " \u2003\n", "token☃secret", "tok日en", "token-é"),
-      1 -> Gen.nonEmptyListOf(Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '☃', 'é')).map(_.mkString),
+      1 -> Gen.oneOf(
+        "\u2003",
+        "\u3000",
+        "\u00a0",
+        "\u2007",
+        "\u202f",
+        " \u2003\u00a0\u2007\u202f\n",
+        "token☃secret",
+        "tok日en",
+        "token-é",
+      ),
+      1 ->
+        Gen
+          .nonEmptyListOf(
+            Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '\u00a0', '\u2007', '\u202f', '☃', 'é')
+          )
+          .map(_.mkString),
     )
+
+  private def isUnicodeBlank(value: String): Boolean =
+    !value.exists(c => c > ' ' && !c.isWhitespace && !Character.isSpaceChar(c))
 
   private def tokenOf(secret: String): ApiToken =
     ApiToken.from(secret) match
@@ -544,7 +562,7 @@ final class SecretProps extends PropertyBase:
       // A hard control is rejected on the raw value, so one that the trim would delete still counts.
       val accepted =
         !TrimmedText.hasHardControl(raw) &&
-        !trimmed.isBlank &&
+        !isUnicodeBlank(trimmed) &&
         !trimmed.exists(_.isControl) &&
         !trimmed.exists(_ > 0xFF)
       (ApiToken.from(raw).isRight ?= accepted).label(s"from '$raw'")
@@ -567,12 +585,22 @@ final class SecretProps extends PropertyBase:
     val usernameCandidate = Gen.frequency(
       2 -> PropertyBase.hostileText,
       2 -> headerHostileText,
-      1 -> Gen.oneOf("jörg", "  jörg\n", "user:pass", "\u2003", "\u3000", " \u2003\n"),
+      1 -> Gen.oneOf(
+        "jörg",
+        "  jörg\n",
+        "user:pass",
+        "\u2003",
+        "\u3000",
+        "\u00a0",
+        "\u2007",
+        "\u202f",
+        " \u2003\u00a0\u202f\n"
+      ),
     )
     forAll(usernameCandidate) { raw =>
       val trimmed  = raw.trim
       val accepted = !TrimmedText.hasHardControl(raw) &&
-        !trimmed.isBlank &&
+        !isUnicodeBlank(trimmed) &&
         !trimmed.contains(':') &&
         !trimmed.exists(_.isControl)
       val result   = Auth.basic(raw, password)
@@ -609,7 +637,7 @@ final class SecretProps extends PropertyBase:
   ):
     forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !TrimmedText.hasHardControl(raw) && !trimmed.isBlank && !trimmed.exists(_.isControl)
+      val accepted = !TrimmedText.hasHardControl(raw) && !isUnicodeBlank(trimmed) && !trimmed.exists(_.isControl)
       val parsed   = RunnerRegistrationToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
@@ -618,7 +646,7 @@ final class SecretProps extends PropertyBase:
   property("client secret accepts trimmed non-blank input without edge hard controls".tag(Property)):
     forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !hasEdgeHardControl(raw) && !trimmed.isBlank
+      val accepted = !hasEdgeHardControl(raw) && !isUnicodeBlank(trimmed)
       val parsed   = ClientSecret.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
@@ -629,21 +657,24 @@ final class SecretProps extends PropertyBase:
   ):
     forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !TrimmedText.hasHardControl(raw) && !trimmed.isBlank && !trimmed.exists(_.isControl)
+      val accepted = !TrimmedText.hasHardControl(raw) && !isUnicodeBlank(trimmed) && !trimmed.exists(_.isControl)
       val parsed   = TeamInviteToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
     }
 
-  property("trimmed credential tokens reject Unicode-only whitespace without echoing input".tag(Property)):
+  property("trimmed credential tokens reject Unicode whitespace and space separators without echoing input".tag(
+    Property
+  )):
     val password     = passwordOf("unicode-blank-password")
     val unicodeBlank =
       for
         before <- PropertyBase.padding
-        mid    <- Gen.nonEmptyListOf(Gen.oneOf(' ', '\u2003', '\u3000')).map(_.mkString)
+        mid    <- Gen.nonEmptyListOf(Gen.oneOf(' ', '\u2003', '\u3000', '\u00a0', '\u2007', '\u202f')).map(_.mkString)
         after  <- PropertyBase.padding
       yield s"$before$mid$after"
     Prop.forAllNoShrink(unicodeBlank) { raw =>
+      (ApiToken.from(raw) ?= Left(ValidationError("apiToken", "must not be blank"))) &&
       (Auth.basic(raw, password) ?= Left(ValidationError("username", "must not be blank"))) &&
       (RunnerRegistrationToken.from(raw) ?= Left(ValidationError("runnerRegistrationToken", "must not be blank"))) &&
       (ClientSecret.from(raw) ?= Left(ValidationError("clientSecret", "must not be blank"))) &&

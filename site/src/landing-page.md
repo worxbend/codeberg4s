@@ -35,9 +35,11 @@ that would forge a request path is rejected before a client is involved, and a
 malformed token never reaches a request header.
 
 **Pagination you cannot get wrong by accident.** No operation returns an
-unbounded `List`. Every listing returns a `Page[A]` whose `nextPage` is derived
-from the RFC 5988 `Link` header and from nothing else — never from how many
-items came back. That distinction is not pedantry; see
+unbounded `List`. Every listing returns a `Page[A]` whose `nextPage` follows a
+two-signal rule — the RFC 5988 `Link` header when a pagination relation is
+present, falling back to `X-Total-Count` (or an envelope total) when `Link` is
+absent — never comparing how many items came back against how many were
+requested. That distinction is not pedantry; see
 [the clamp hazard](#the-one-thing-to-read-before-you-paginate) below.
 
 ## Quick start
@@ -66,7 +68,8 @@ an instance capped at 50 and you get 50 back, with nothing in the body saying
 so. A loop that stops when `items.size < requested` therefore stops on the
 first page of thirty and reports a truncated answer as a complete one.
 
-`Page.nextPage` and `Page.isLast` come from the `Link` header. They are the
+`Page.nextPage` and `Page.isLast` follow that two-signal rule (`Link` header
+when present, `X-Total-Count` or an envelope total when absent). They are the
 only correct end-of-pages test. `totalCount` is an `Option` because several
 endpoints omit `x-total-count`, and `None` means "unknown", never zero.
 

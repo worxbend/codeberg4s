@@ -50,16 +50,17 @@ Gate names match `PLAN.md` §7.
       is the subtle part of pagination and belongs in one place.
 - [x] Property suites (`*Props.scala`, `Property` tag) for codec laws, pagination
       invariants, retry bounds. All three areas `PLAN.md` §6.3 names are
-      covered across 24 ScalaCheck suites (170 properties: `domain` 9, `core` 6,
-      `codec` 6, `transport` 2, `client` 1) sharing per-module
+      covered across 25 ScalaCheck suites (194 properties: `domain` 9, `core` 6,
+      `codec` 7, `transport` 2, `client` 1) sharing per-module
       `PropertyBaseProps` traits (pinned ScalaCheck seed, `Property` tag):
       domain identifiers, secrets, errors and `PageProps`; codec round-trip,
-      field-index, timestamp, renderer and totality laws (`JsonProps`,
+      field-index, timestamp, renderer, totality and redaction laws (`JsonProps`,
       `ApiErrorBodyCodecProps`, `FieldIndexProps`, `OptionRenderersProps`,
-      `TimestampsProps`, `WireDtoTotalityProps`); core paging, redaction and
-      retry bounds (`RetryEngineProps`); transport bounded-body and port laws
-      (`BoundedResponseBodyProps`, `SttpHttpPortProps`); and `PageWalkProps`
-      over both rails of `paging.PageWalk`.
+      `TimestampsProps`, `WireDtoTotalityProps`, `WireDtoRedactionProps`); core
+      paging, redaction and retry bounds (`RetryEngineProps`); transport
+      bounded-body and port laws (`BoundedResponseBodyProps`,
+      `SttpHttpPortProps`); and `PageWalkProps` over both rails of
+      `paging.PageWalk`.
 
 ## Phase 3 — Endpoint waves · **Gate G3** per wave
 
@@ -118,16 +119,16 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 - [x] PMD CPD wired, fails above 40 duplicated tokens in production sources —
       **wired, verified, and green.** PMD 7.30.0's scalameta Scala module
       tokenises Scala 3 here without a lexical error, and `scripts/cpd.sh
-      --report` finds **96 duplication groups** at 40+ tokens (down from
-      earlier 363, 151, 118, 116, 100, 99, and 97 baselines). Ticked because the tool runs
+      --report` finds **93 duplication groups** at 40+ tokens (down from
+      earlier 363, 151, 118, 116, 100, 99, 97, 96, and 94 baselines). Ticked because the tool runs
       and the gate holds, not because the code is duplication-free: `verify.sh`
       compares that count against `CPD_BASELINE_GROUPS`, so it fails on an
       increase and tells you to bank a decrease. `CPD_MIN_TOKENS` is still 40
       and every group is still reported. Paying the debt down is
       `docs/LEDGER.md` §"Promoted helpers".
 - [x] `scripts/crap.sc`, fails on any method with CRAP > 30 — implemented over
-      the scoverage XML, and **run against a fresh report**: 4,153 methods
-      measured, worst 18.0, limit 30. Note the complexity input is a documented
+      the scoverage XML, and **run against a fresh report**: 4,192 methods
+      measured, worst 17.0, limit 30. Note the complexity input is a documented
       proxy (`branch="true"` statement count), not a control-flow analysis; the
       script's header lists the three directions it is known to be wrong in.
       Read it as a ranking, not a certified metric.
@@ -138,8 +139,8 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
       `branch-rate`, floors at 90/85 for `domain`+`core`+`codec` and 80/80 for
       `transport`+`client`, and treats a missing report as a failure rather than
       a skip. Called by `verify.sh`, and **asserted against a freshly generated
-      report**: `domain` 99.62 % statement / 99.67 % branch, `core` 99.89 % /
-      99.74 %, `codec` 99.63 % / 98.35 %, `transport` 99.05 % / 97.81 %,
+      report**: `domain` 99.87 % statement / 100.00 % branch, `core` 100.00 % /
+      100.00 %, `codec` 99.90 % / 99.84 %, `transport` 99.22 % / 97.91 %,
       `client` 99.87 % / 98.91 %.
 - [ ] README with compiling examples, `CHANGELOG.md` — `CHANGELOG.md` written
       and corrected against the current sources; README rewritten and every
@@ -176,11 +177,11 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 | Definition-of-done clause | State |
 | ------------------------- | ----- |
 | All in-scope endpoints on both rails with documented error contracts | **445 / 445, 100 %** (`docs/API_INVENTORY.md` §0) — every one on both rails with a Scaladoc error contract |
-| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **6,247 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
-| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.62 % / 99.67 %, `core` 99.89 % / 99.74 %, `codec` 99.63 % / 98.35 %, `transport` 99.05 % / 97.81 %, `client` 99.87 % / 98.91 % |
+| `verify.sh` green | **Yes, both modes.** Default run: format, lint, zero-warning compile, **6,350 unit tests**, boundary check, coverage. `--with-slow` adds duplication and CRAP and also passes |
+| Coverage per §6.1 (≥ 90 % line / ≥ 85 % branch on `domain`+`core`+`codec`) | **Enforced and asserted against a fresh report** by `scripts/coverage-gate.sc`: `domain` 99.87 % / 100.00 %, `core` 100.00 % / 100.00 %, `codec` 99.90 % / 99.84 %, `transport` 99.22 % / 97.91 %, `client` 99.87 % / 98.91 % |
 | Mutation ≥ 80 % | Runner proven, **no score produced — the figure is unproven** — see Phase 4 |
-| Zero CRAP > 30 | **Yes:** 4,153 methods measured, worst 18.0. Its complexity input is a documented proxy, so read it as a ranking |
-| CPD clean | **No — 96 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
+| Zero CRAP > 30 | **Yes:** 4,192 methods measured, worst 17.0. Its complexity input is a documented proxy, so read it as a ranking |
+| CPD clean | **No — 93 duplication groups at 40 tokens.** The gate passes because it fails on an increase over that recorded number, not because the duplication is gone. A real finding about the code; `docs/LEDGER.md` names the promoted helpers and 0.1.x MiMa exceptions |
 | Acceptance features + Gherkin mutation clean | Dormant by decision — `docs/CONSTITUTION_MAPPING.md` |
 | Published to Maven Central | **Yes:** `0.1.1` is published on Maven Central, and `Publish.binaryCompatibleWith = Seq("0.1.1")` arms MIMA against it (`0.1.0` was tagged before Central publication was configured) |
 | README quickstart works against live codeberg.org | Samples are checked against the source signatures by hand. `CodebergLiveSmokeSuite` exercises the same calls against codeberg.org under `CODEBERG_IT=1`, but nobody has run the README itself |
@@ -188,7 +189,7 @@ on paper only until those tools are proven — `docs/CONSTITUTION_MAPPING.md`.)
 
 The endpoint surface is done. What is left is evidence, not code. Two clauses
 are genuinely unmet — the mutation score does not exist, and the codebase
-carries 96 duplication groups that the gate records rather than forgives — and
+carries 93 duplication groups that the gate records rather than forgives — and
 the README's examples are checked by a person rather than by mdoc. (`0.1.1` is
 published on Maven Central and `Publish.binaryCompatibleWith = Seq("0.1.1")`
 checks binary compatibility against it.)

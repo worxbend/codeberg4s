@@ -1,5 +1,6 @@
 package com.worxbend.codeberg4s.codec
 
+import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.issues.*
 import com.worxbend.codeberg4s.issues.wire.*
 import com.worxbend.codeberg4s.miscellaneous.wire.{MarkdownOptionDto, MarkupOptionDto}
@@ -32,7 +33,7 @@ import com.worxbend.codeberg4s.users.social.wire.{
   RemoteFollowOptionDto,
   VerifyGpgKeyOptionDto
 }
-import com.worxbend.codeberg4s.{AvatarImage, Owner, RepoName}
+import com.worxbend.codeberg4s.{AvatarImage, JsonPath, Owner, RepoName}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -606,6 +607,60 @@ final class OptionRenderersProps extends PropertyBase:
       verification <- Gen.option(Gen.oneOf(true, false))
       files        <- Gen.option(Gen.oneOf(true, false))
     yield CommitInclude(stat, verification, files)
+
+  private val richPathSegmentGen: Gen[String] =
+    Gen
+      .listOf(Gen.oneOf("a", "z", "0", "-", "_", " ", "\"", "\\", "é", "中", "\uD83D\uDE00"))
+      .map(parts => s"s${parts.mkString}e")
+
+  private val richOwnerGen: Gen[Owner] =
+    richPathSegmentGen.map(value => Owner.from(value).getOrElse(sys.error(s"valid owner: $value")))
+
+  private val richRepoGen: Gen[RepoName] =
+    richPathSegmentGen.map(value => RepoName.from(value).getOrElse(sys.error(s"valid repo: $value")))
+
+  private val issueNumberGen: Gen[IssueNumber] =
+    Gen
+      .frequency(
+        4 -> Gen.choose(1L, 200L),
+        2 -> Gen.choose(1L, Long.MaxValue),
+        1 -> Gen.oneOf(1L, 127L, 128L, 9007199254740993L, Long.MaxValue),
+      )
+      .map(number => IssueNumber.from(number).getOrElse(sys.error(s"valid issue number: $number")))
+
+  private val repositoryFlagGen: Gen[RepositoryFlag] =
+    richPathSegmentGen.map(value => RepositoryFlag.from(value).getOrElse(sys.error(s"valid flag: $value")))
+
+  property(
+    "IssueMetaDto.render and RepositoryFlagWire.renderReplace round-trip escaped and empty payloads".tag(Property)
+  ):
+    forAll(
+      richOwnerGen,
+      richRepoGen,
+      issueNumberGen,
+      Gen.choose(0, 5).flatMap(n => Gen.listOfN(n, repositoryFlagGen).map(_.toVector)),
+    ) { (owner, repo, number, flags) =>
+      val ref          = IssueRef(owner, repo, number)
+      val metaJson     = IssueMetaDto.render(ref)
+      val flagsJson    = RepositoryFlagWire.renderReplace(flags)
+      val emptyJson    = RepositoryFlagWire.renderReplace(Vector.empty)
+      val roundTripped =
+        Json.parse(flagsJson).flatMap:
+          case obj: JsonValue.Obj => RepositoryFlagWire.toDomainAll(JsonPath.Root, JsonFields.from(obj).texts("flags"))
+          case other              => Left(DecodeFailure(JsonPath.Root, other.kind))
+
+      (parseObject(metaJson) ?= Right(
+        Map(
+          "owner" -> JsonValue.Str(owner.value),
+          "repo"  -> JsonValue.Str(repo.value),
+          "index" -> JsonValue.Int64(number.value),
+        )
+      )) &&
+      (parseObject(flagsJson) ?= Right(Map("flags" -> JsonValue.Arr(flags.map(flag => JsonValue.Str(flag.value)))))) &&
+      (roundTripped ?= Right(flags)) &&
+      (emptyJson ?= """{"flags":[]}""") &&
+      (parseObject(emptyJson) ?= Right(Map("flags" -> JsonValue.EmptyArr)))
+    }
 
   property(
     "GitDataQueries commitInclude, noteInclude, and compareInclude preserve stat omission and ordering".tag(Property)

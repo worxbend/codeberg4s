@@ -35,9 +35,10 @@ import scala.concurrent.Future
   * '''No golden fixture backs this group.''' Every payload below was written from `spec/swagger.v1.json`; the Actions
   * endpoints all require a token and the golden harvest was anonymous.
   *
-  * '''The retry assertions are the point of several of these tests.''' This group deliberately differs from
-  * `RepositoryActionApi` on two `DELETE`s, and a difference that is only written in a Scaladoc is a difference that
-  * drifts — so it is pinned here by counting interactions against a backend that fails once and then succeeds.
+  * '''The retry assertions are the point of several of these tests.''' All Actions scopes (repository, organisation,
+  * and user) share `ActionRetries.deleteByName` (never retried) for secret and variable `DELETE`s, and a contract that
+  * is only written in a Scaladoc is a contract that drifts — so it is pinned here by counting interactions against a
+  * backend that fails once and then succeeds.
   */
 final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
 
@@ -92,8 +93,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(pathOf(backend), s"$Endpoint/runners")
         assertEquals(Json.parse(bodyOf(backend)).toOption.flatMap(_.field("name")).flatMap(_.strOpt), Some("build-box-3"))
         assertEquals(Json.parse(bodyOf(backend)).toOption.flatMap(_.field("ephemeral")).flatMap(_.boolOpt), Some(true))
-        assertEquals(backend.allInteractions.size, 1, "a POST was repeated")
-        assert(outcome.isLeft, "the 503 should have reached the caller")
+        assertAttemptNotRetried(backend, outcome, "a POST was repeated")
 
   test("orgs.actions.runners.register hands back a token that renders as a mask"):
     onApi(responding(201, OrganizationActionApiSuite.RegisteredBody)): api =>
@@ -155,8 +155,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
       api.attempt.deleteSecret(Org, Secret).map: outcome =>
         assertEquals(methodOf(backend), "DELETE")
         assertEquals(pathOf(backend), s"$Endpoint/secrets/DEPLOY_KEY")
-        assertEquals(backend.allInteractions.size, 1, "a delete addressed by a reusable name was retried")
-        assert(outcome.isLeft, "the 503 should have reached the caller")
+        assertAttemptNotRetried(backend, outcome, "a delete addressed by a reusable name was retried")
 
   // --- variables ------------------------------------------------------------
 
@@ -185,8 +184,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(methodOf(backend), "POST")
         assertEquals(pathOf(backend), s"$Endpoint/variables/ENVIRONMENT")
         assertEquals(Json.parse(bodyOf(backend)).toOption.map(_.keys.toList), Some(List("value")))
-        assertEquals(backend.allInteractions.size, 1, "a POST was repeated")
-        assert(outcome.isLeft, "the 503 should have reached the caller")
+        assertAttemptNotRetried(backend, outcome, "a POST was repeated")
 
   test("orgs.actions.variables.update without a rename is repeated"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -205,8 +203,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
 
       api.attempt.updateVariable(Org, Variable, command).map: outcome =>
         assertEquals(Json.parse(bodyOf(backend)).toOption.flatMap(_.field("name")).flatMap(_.strOpt), Some("STAGE"))
-        assertEquals(backend.allInteractions.size, 1, "a renaming PUT was repeated")
-        assert(outcome.isLeft, "the 503 should have reached the caller")
+        assertAttemptNotRetried(backend, outcome, "a renaming PUT was repeated")
 
   test("updateVariableEligibility forwards ActionRetries.updateVariable"):
     val plain   = OrganizationActionApi.updateVariableEligibility(UpdateVariable.of("x"))
@@ -220,8 +217,7 @@ final class OrganizationActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt.deleteVariable(Org, Variable).map: outcome =>
         assertEquals(methodOf(backend), "DELETE")
-        assertEquals(backend.allInteractions.size, 1, "a delete addressed by a reusable name was retried")
-        assert(outcome.isLeft, "the 503 should have reached the caller")
+        assertAttemptNotRetried(backend, outcome, "a delete addressed by a reusable name was retried")
 
   // --- both rails -----------------------------------------------------------
 

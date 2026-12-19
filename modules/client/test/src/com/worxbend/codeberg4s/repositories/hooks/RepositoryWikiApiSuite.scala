@@ -118,9 +118,7 @@ final class RepositoryWikiApiSuite extends FunSuite with HookStubs:
     onApi(backend): api =>
       api.attempt
         .createPage(Handle, Name, CreateWikiPage.ofText(Home, "# Home\n"))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a wiki create must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("wiki.editPage PATCHes the named page and omits the title unless it is a rename"):
     val backend = RecordingBackend(responding(200, RepositoryWikiApiSuite.PageBody))
@@ -147,9 +145,7 @@ final class RepositoryWikiApiSuite extends FunSuite with HookStubs:
     onApi(backend): api =>
       api.attempt
         .editPage(Handle, Name, Home, EditWikiPage.ofText("# Home\n"))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a wiki edit must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the PATCH was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   test("wiki.deletePage addresses the page and is never retried, because removing it commits too"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -160,8 +156,7 @@ final class RepositoryWikiApiSuite extends FunSuite with HookStubs:
         .map: outcome =>
           assertEquals(methodOf(backend), "DELETE")
           assertEquals(pathOf(backend), s"$Repository/wiki/page/Home")
-          assert(outcome.isLeft, s"a 503 on a wiki delete must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
+          assertAttemptNotRetried(backend, outcome, "the DELETE was retried")
 
   // --- failures -------------------------------------------------------------
 

@@ -135,8 +135,11 @@ saying so, while the `Link` header still echoes what you asked for. The reason
 ### `Link` header
 
 RFC 5988. A comma-separated list of URIs with relation types — `rel="next"`,
-`rel="prev"`, `rel="first"`, `rel="last"`. The presence of `rel="next"` is the
-only sound end-of-collection test against Forgejo.
+`rel="prev"`, `rel="first"`, `rel="last"`. When a response carries pagination
+`Link` relations, the presence of `rel="next"` is authoritative; when an
+endpoint omits `Link` altogether, `Pages` falls back to `X-Total-Count` (or an
+envelope total) via `page × items.size < total`, never comparing `items.size`
+against the requested `limit`.
 
 ## This library's own vocabulary
 

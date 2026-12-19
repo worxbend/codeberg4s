@@ -20,18 +20,21 @@ private[codeberg4s] object ContentType:
 
   /** Whether `value` can be written verbatim as a header value.
     *
-    * True when `value` holds at least one non-whitespace character and no control character. Carriage return and
-    * newline are control characters, so the injection case falls out of the general rule rather than needing a clause
-    * of its own. Non-Latin-1 characters are allowed here so UTF-8 multipart filenames remain accepted.
+    * True when `value` holds at least one non-blank character under [[TrimmedText.isBlankText]] (rejecting ASCII
+    * padding/controls as well as Unicode whitespace and space separators such as `U+00A0`, `U+2007`, and `U+202F`) and
+    * no control character. Carriage return and newline are control characters, so the injection case falls out of the
+    * general rule rather than needing a clause of its own. Non-Latin-1 characters are allowed here so UTF-8 multipart
+    * filenames remain accepted.
     */
-  def isSafe(value: String): Boolean = !value.isBlank && !value.exists(_.isControl)
+  def isSafe(value: String): Boolean = !TrimmedText.isBlankText(value) && !value.exists(_.isControl)
 
   /** Trims `value` and accepts it only when the result is safe to write as an HTTP header value.
     *
     * Runs [[TrimmedText.from]] to reject hard controls on the raw value, trim surrounding ASCII padding, and reject
-    * remaining controls; then rejects Unicode-blank values (`isBlank`) with `"must not be blank"` and rejects any
-    * non-Latin-1 character (`> 0xFF`) with `"must contain only Latin-1 characters"`. The returned [[ValidationError]]
-    * never echoes `value`.
+    * remaining controls; then rejects Unicode-blank values via [[TrimmedText.rejectUnicodeBlank]] (covering both
+    * Unicode whitespace and space separators such as `U+00A0`, `U+2007`, and `U+202F`) with `"must not be blank"` and
+    * rejects any non-Latin-1 character (`> 0xFF`) with `"must contain only Latin-1 characters"`. The returned
+    * [[ValidationError]] never echoes `value`.
     *
     * @param field
     *   the field name to report in a [[ValidationError]], for example `"mediaType"`, `"userAgent"`, or `"apiToken"`
@@ -52,8 +55,9 @@ private[codeberg4s] object ContentType:
     * at either end included, because `String.trim` would otherwise delete it and hand back a value the caller never
     * wrote. Padding around the value is trimmed, so a media type read out of a file with its trailing newline is
     * accepted as its trimmed form. A control character the trim does not reach is a rejection, which is the case that
-    * matters: `text/plain\r\nX-Injected: 1` has the injection in the middle. A value of Unicode whitespace only, such
-    * as `U+2003`, is rejected as blank, and any non-Latin-1 character (`> 0xFF`) is rejected.
+    * matters: `text/plain\r\nX-Injected: 1` has the injection in the middle. A value of Unicode whitespace or space
+    * separators only, such as `U+2003`, `U+00A0`, `U+2007`, or `U+202F`, is rejected as blank, and any non-Latin-1
+    * character (`> 0xFF`) is rejected.
     *
     * @param field
     *   the field name to report in a [[ValidationError]], for example `"mediaType"`

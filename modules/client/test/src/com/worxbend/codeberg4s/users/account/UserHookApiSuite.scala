@@ -107,9 +107,9 @@ final class UserHookApiSuite extends AccountApiSuite:
     val backend = RecordingBackend(flakyThen(200, UserHookApiSuite.HookBody))
 
     onApi(backend): api =>
-      api.attempt.edit(Hook, EditHook.Empty.deactivated).map: outcome =>
-        assert(outcome.isLeft, s"the edit must not be retried into a success, got $outcome")
-        assertEquals(attemptsOn(backend), 1, "the PATCH was repeated")
+      api.attempt
+        .edit(Hook, EditHook.Empty.deactivated)
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was repeated"))
 
   test("deleting a hook is a DELETE by id that reads no body"):
     val backend = RecordingBackend(responding(204, ""))

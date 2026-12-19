@@ -19,7 +19,7 @@ import scala.concurrent.{ExecutionContext, Future}
 import scala.util.Success
 
 import java.io.{IOException, UncheckedIOException}
-import java.net.URISyntaxException
+import java.net.{MalformedURLException, URISyntaxException}
 import java.nio.charset.StandardCharsets
 import java.util.{Base64, Locale}
 import javax.net.ssl.SSLException
@@ -310,26 +310,40 @@ final class SttpHttpPortProps extends PropertyBase:
           case other                                                           =>
             Prop.falsified.label(s"expected ConnectionFailed, got $other")
 
+  private val unicodeBlankGen: Gen[String] =
+    Gen
+      .choose(0, 6)
+      .flatMap(n =>
+        Gen.listOfN(n, Gen.oneOf(' ', '\t', '\u00A0', '\u2003', '\u2007', '\u202F', '\u3000')).map(_.mkString)
+      )
+
   private val unsafeMediaTypeGen: Gen[String] =
-    val blank = Gen.choose(0, 6).flatMap(n => Gen.listOfN(n, Gen.oneOf(' ', '\t')).map(_.mkString))
-    val bad   =
+    val bad =
       for
         prefix <- Gen.choose(0, 10).flatMap(n => Gen.listOfN(n, Gen.alphaNumChar).map(_.mkString))
         ch     <- Gen.oneOf('\r', '\n', '\u0000', '\t', '\u001F', '\u007F', '\u0100', '☃', 'Ж')
         suffix <- Gen.choose(0, 10).flatMap(n => Gen.listOfN(n, Gen.alphaNumChar).map(_.mkString))
       yield s"$prefix$ch$suffix"
-    Gen.frequency(1 -> blank, 4 -> bad)
+    Gen.frequency(2 -> unicodeBlankGen, 3 -> bad)
 
   private val unsafeBodyGen: Gen[(RequestBody, String)] =
-    val payload = Array[Byte](1, 2, 3)
-    val textBad = unsafeMediaTypeGen.map(mt => (RequestBody.Text("hi", mt), SttpHttpPort.UnsafeMediaType))
-    val binBad  = unsafeMediaTypeGen.map(mt => (RequestBody.Binary(payload, mt), SttpHttpPort.UnsafeMediaType))
-    val mpBadMt = unsafeMediaTypeGen.map(mt =>
+    val payload    = Array[Byte](1, 2, 3)
+    val textBad    = unsafeMediaTypeGen.map(mt => (RequestBody.Text("hi", mt), SttpHttpPort.UnsafeMediaType))
+    val binBad     = unsafeMediaTypeGen.map(mt => (RequestBody.Binary(payload, mt), SttpHttpPort.UnsafeMediaType))
+    val mpBadMt    = unsafeMediaTypeGen.map(mt =>
       (RequestBody.Multipart("file", "notes.txt", payload, mt), SttpHttpPort.UnsafeMultipartMediaType)
     )
-    Gen.oneOf(textBad, binBad, mpBadMt)
+    val mpBadField = unicodeBlankGen.map(field =>
+      (RequestBody.Multipart(field, "notes.txt", payload, "text/plain"), SttpHttpPort.UnsafeMultipartName)
+    )
+    val mpBadFile  = unicodeBlankGen.map(file =>
+      (RequestBody.Multipart("file", file, payload, "text/plain"), SttpHttpPort.UnsafeMultipartName)
+    )
+    Gen.oneOf(textBad, binBad, mpBadMt, mpBadField, mpBadFile)
 
-  property("malformed or non-Latin-1 RequestBody media types are refused at preflight".tag(Property)):
+  property("malformed, Unicode-blank, or non-Latin-1 RequestBody media types and multipart names are refused".tag(
+    Property
+  )):
     forAll(unsafeBodyGen): (body, expectedDetail) =>
       val backend = RecordingBackend(BackendStub.asynchronousFuture.whenAnyRequest.thenRespondOk())
       val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
@@ -348,9 +362,9 @@ final class SttpHttpPortProps extends PropertyBase:
       ioSecret    <- tokenValueGen
       statusCode  <- Gen.oneOf(400, 401, 403, 500, 502)
       redirects   <- Gen.choose(1, 20)
-      reason      <- Gen.oneOf("Malformed query", "   ", "Illegal escape")
-      shape       <- Gen.choose(0, 7)
-      wrapMode    <- Gen.choose(0, 6)
+      reason      <- Gen.oneOf("Malformed query", "   ", "\u00A0", "\u2007", "\u202F", "\u2003", "Illegal escape")
+      shape       <- Gen.choose(0, 8)
+      wrapMode    <- Gen.choose(0, 7)
     yield
       val host               = s"host-$hostSlug.invalid"
       val secretQ            = s"qsec-$querySecret"
@@ -376,6 +390,8 @@ final class SttpHttpPortProps extends PropertyBase:
           )
         case 6 =>
           ResponseException.UnexpectedStatusCode(secretB, meta)
+        case 7 =>
+          MalformedURLException(s"no protocol: $rawUri")
         case _ => URISyntaxException(rawUri, reason)
       val wrapped: Throwable = wrapMode match
         case 0 => inner
@@ -384,13 +400,14 @@ final class SttpHttpPortProps extends PropertyBase:
         case 3 => UncheckedIOException(IOException(inner))
         case 4 => IllegalArgumentException(inner.getMessage, inner)
         case 5 => IOException(inner.getMessage, inner)
+        case 6 => SttpClientException.ConnectException(sttpReq, Exception(inner))
         case _ =>
           val selfCyclic = new IOException(s"https://$host/api/v1?token=$secretQ&$secretB&$secretIo"):
             override def getCause: Throwable = this
           selfCyclic
       (wrapped, List(host, secretQ, secretB, secretIo))
 
-  property("secret-bearing URIs and response bodies are scrubbed on SttpClientException and URISyntaxException"
+  property("secret-bearing URIs and response bodies are scrubbed on SttpClientException, URISyntaxException, and MalformedURLException"
     .tag(Property)):
     forAll(secretUriFailureGen): (error, forbidden) =>
       val config = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
@@ -401,6 +418,56 @@ final class SttpHttpPortProps extends PropertyBase:
           Prop.propBoolean(forbidden.forall(secret => !rendered.contains(secret)))
             .label(s"forbidden secret from $forbidden leaked in $rendered")
         case Right(other)  =>
+          Prop.falsified.label(s"expected Left failure, got $other")
+
+  property("MalformedURLException scrubs secrets, classifies as Unknown, and preserves outer specific wrappers".tag(
+    Property
+  )):
+    forAll(tokenValueGen, tokenValueGen, Gen.choose(0, 7)): (hostSlug, querySecret, wrapMode) =>
+      val host              = s"host-$hostSlug.invalid"
+      val secretQ           = s"qsec-$querySecret"
+      val rawUrl            = s"https://$host/api/v1/probe?token=$secretQ"
+      val sttpReq           = basicRequest.get(Uri.unsafeParse(rawUrl))
+      val malformed         = MalformedURLException(s"no protocol: $rawUrl")
+      val (error, expected) = wrapMode match
+        case 0 => (malformed: Throwable, TransportCause.Unknown("invalid request URI"): TransportCause)
+        case 1 =>
+          (SttpClientException.ConnectException(sttpReq, malformed), TransportCause.Unknown("invalid request URI"))
+        case 2 => (SttpClientException.ReadException(sttpReq, malformed), TransportCause.Unknown("invalid request URI"))
+        case 3 => (IOException(malformed), TransportCause.Unknown("invalid request URI"))
+        case 4 => (UncheckedIOException(malformed), TransportCause.Unknown("invalid request URI"))
+        case 5 =>
+          (IllegalArgumentException(malformed.getMessage, malformed), TransportCause.Unknown("invalid request URI"))
+        case 6 => (SSLException(malformed), TransportCause.Tls("invalid request URI"))
+        case _ => (SSLException(malformed.getMessage, malformed), TransportCause.Tls("invalid request URI"))
+      val config            = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port              = SttpHttpPort(rawFailingBackend(error), config, Idle)
+      runSync(port, requestWith(Nil)) match
+        case Left(TransportFailure(cause)) =>
+          val rendered = cause.toString
+          (cause ?= expected) &&
+          Prop.propBoolean(!rendered.contains(host) && !rendered.contains(secretQ))
+            .label(s"secret leaked in $rendered")
+        case Right(other)                  =>
+          Prop.falsified.label(s"expected Left failure, got $other")
+
+  property("Unicode-blank URISyntaxException reasons fall back to invalid request URI without leaking secrets".tag(
+    Property
+  )):
+    forAll(tokenValueGen, tokenValueGen, unicodeBlankGen): (hostSlug, querySecret, blankReason) =>
+      val host    = s"host-$hostSlug.invalid"
+      val secretQ = s"qsec-$querySecret"
+      val rawUri  = s"https://$host/api/v1/probe?token=$secretQ"
+      val error   = URISyntaxException(rawUri, blankReason)
+      val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port    = SttpHttpPort(rawFailingBackend(error), config, Idle)
+      runSync(port, requestWith(Nil)) match
+        case Left(TransportFailure(cause)) =>
+          val rendered = cause.toString
+          (cause ?= TransportCause.Unknown("invalid request URI")) &&
+          Prop.propBoolean(!rendered.contains(host) && !rendered.contains(secretQ))
+            .label(s"secret leaked in $rendered")
+        case Right(other)                  =>
           Prop.falsified.label(s"expected Left failure, got $other")
 
   property("ResponseHandlingException wrapping DeserializationException with inner IOException stays scrubbed Unknown"

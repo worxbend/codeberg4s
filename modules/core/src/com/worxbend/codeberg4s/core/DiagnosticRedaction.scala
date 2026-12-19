@@ -8,7 +8,7 @@ import scala.annotation.tailrec
 
 import java.lang.StringBuilder as JStringBuilder
 import java.nio.charset.StandardCharsets
-import java.util.Base64
+import java.util.{Arrays, Base64}
 
 /** Scrubs configured credentials from diagnostics, never from response data handed to a decoder. */
 private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[String], headerSecrets: Vector[String]):
@@ -32,12 +32,11 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
     val limit = DiagnosticText.prefixLength(value, emitUntil)
     if matches.isEmpty || limit <= 0 then DiagnosticText.prefix(value, limit)
     else
-      val firstMatch = DiagnosticRedaction.nextMatchStart(value, matches, 0, limit)
-      if firstMatch < 0 then DiagnosticText.prefix(value, limit)
+      val initial = DiagnosticRedaction.firstMatchAndCache(value, matches, limit)
+      if initial.firstMatch < 0 then DiagnosticText.prefix(value, limit)
       else
         val result                                           = JStringBuilder(limit)
-        val nextPositions                                    =
-          if matches.size > 1 then Array.fill(matches.size)(-2) else DiagnosticRedaction.EmptyPositions
+        val nextPositions                                    = initial.nextPositions
         @tailrec def append(pos: Int, matchStart: Int): Unit =
           if matchStart < 0 then result.append(value, pos, limit).discard
           else
@@ -48,9 +47,9 @@ private[codeberg4s] final class DiagnosticRedaction private (secrets: Vector[Str
               val nextStart =
                 if nextPositions.nonEmpty then
                   DiagnosticRedaction.nextMatchStartCached(value, matches, nextPositions, spanEnd, limit)
-                else DiagnosticRedaction.nextMatchStart(value, matches, spanEnd, limit)
+                else DiagnosticRedaction.boundedIndexOf(value, matches(0), spanEnd, limit)
               append(spanEnd, nextStart)
-        append(0, firstMatch)
+        append(0, initial.firstMatch)
         val sanitized                                        = result.toString
         // A short credential can coincide with the mask, or be recreated where a mask meets ordinary text.
         if DiagnosticRedaction.containsAny(sanitized, matches) then "" else sanitized
@@ -94,18 +93,55 @@ private[codeberg4s] object DiagnosticRedaction:
         val raw  = password.reveal
         val wire = Base64.getEncoder.encodeToString(s"$username:$raw".getBytes(StandardCharsets.UTF_8))
         (Vector(raw, wire), Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim, raw.strip()).distinct)
-    val secrets                   = rawSecrets.filter(_.nonEmpty).flatMap(withPercentEncoded).distinct
+    val secrets                   = rawSecrets.filter(_.nonEmpty).flatMap(withEncodedForms).distinct
     new DiagnosticRedaction(
       secrets,
-      (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withPercentEncoded)).distinct,
+      (secrets ++ headerEdges.filter(_.nonEmpty).flatMap(withEncodedForms)).distinct,
     )
+
+  private final class InitialScan(val firstMatch: Int, val nextPositions: Array[Int])
 
   /** Shared empty array used by single-pattern scrubs so they allocate no cache. */
   private val EmptyPositions: Array[Int] = Array.emptyIntArray
 
+  /** Shared sentinel returned when no pattern matches in the initial scan, avoiding allocation on clean strings. */
+  private val NoMatch: InitialScan = new InitialScan(-1, EmptyPositions)
+
+  /** Finds the earliest match in `[0, limit)` and, for multi-pattern scrubs, populates the per-call cache with the
+    * patterns checked during the initial scan (`-2` unqueried, `-1` absent in `[0, limit)`, `>= 0` first index).
+    * Allocates nothing when no pattern matches.
+    */
   // Non-empty elements are guaranteed by `DiagnosticRedaction.apply`.
-  private def nextMatchStart(value: String, matches: Vector[String], from: Int, limit: Int): Int =
-    findEarliestMatch(value, matches, EmptyPositions, from, limit)
+  private def firstMatchAndCache(value: String, matches: Vector[String], limit: Int): InitialScan =
+    @tailrec def scanInitial(matchIndex: Int): InitialScan =
+      if matchIndex >= matches.size then NoMatch
+      else
+        val found = boundedIndexOf(value, matches(matchIndex), 0, limit)
+        if found < 0 then scanInitial(matchIndex + 1)
+        else if matches.size <= 1 then new InitialScan(found, EmptyPositions)
+        else
+          val nextPositions = Array.fill(matches.size)(-2)
+          Arrays.fill(nextPositions, 0, matchIndex, -1)
+          nextPositions(matchIndex) = found
+          val earliest = scanRemaining(value, matches, nextPositions, matchIndex + 1, found, limit)
+          new InitialScan(earliest, nextPositions)
+    scanInitial(0)
+
+  @tailrec
+  private def scanRemaining(
+      value: String,
+      matches: Vector[String],
+      nextPositions: Array[Int],
+      matchIndex: Int,
+      earliest: Int,
+      limit: Int,
+  ): Int =
+    if matchIndex >= matches.size || earliest <= 0 then earliest
+    else
+      val found = boundedIndexOf(value, matches(matchIndex), 0, limit)
+      nextPositions(matchIndex) = found
+      val nextEarliest = if found >= 0 && found < earliest then found else earliest
+      scanRemaining(value, matches, nextPositions, matchIndex + 1, nextEarliest, limit)
 
   /** Multi-pattern next-match lookup backed by a per-call cache (`-2` unqueried, `-1` absent in `[..., limit)`). */
   private def nextMatchStartCached(
@@ -115,27 +151,15 @@ private[codeberg4s] object DiagnosticRedaction:
       from: Int,
       limit: Int,
   ): Int =
-    findEarliestMatch(value, matches, nextPositions, from, limit)
-
-  private def findEarliestMatch(
-      value: String,
-      matches: Vector[String],
-      nextPositions: Array[Int],
-      from: Int,
-      limit: Int,
-  ): Int =
-    val useCache                                           = nextPositions.nonEmpty
-    @tailrec def loop(matchIndex: Int, earliest: Int): Int =
+    @tailrec def scanEarliest(matchIndex: Int, earliest: Int): Int =
       if matchIndex >= matches.size || (earliest >= 0 && earliest <= from) then earliest
       else
-        val found        =
-          if useCache then cachedIndexOf(value, matches(matchIndex), nextPositions, matchIndex, from, limit)
-          else boundedIndexOf(value, matches(matchIndex), from, limit)
+        val found        = cachedIndexOf(value, matches(matchIndex), nextPositions, matchIndex, from, limit)
         val nextEarliest =
           if found >= 0 && (earliest < 0 || found < earliest) then found
           else earliest
-        loop(matchIndex + 1, nextEarliest)
-    loop(0, -1)
+        scanEarliest(matchIndex + 1, nextEarliest)
+    scanEarliest(0, -1)
 
   private def boundedIndexOf(value: String, pattern: String, from: Int, limit: Int): Int =
     val idx = value.indexOf(pattern, from)
@@ -158,38 +182,96 @@ private[codeberg4s] object DiagnosticRedaction:
       stored
 
   private def expandMatchSpan(value: String, matches: Vector[String], start: Int, limit: Int): Int =
-    @tailrec def loop(cursor: Int, end: Int): Int =
+    @tailrec def expandSpan(cursor: Int, end: Int): Int =
       if cursor >= end || end >= limit then end
-      else loop(cursor + 1, math.max(end, maxMatchEnd(value, matches, cursor)))
-    loop(start + 1, maxMatchEnd(value, matches, start))
+      else expandSpan(cursor + 1, math.max(end, maxMatchEnd(value, matches, cursor)))
+    expandSpan(start + 1, maxMatchEnd(value, matches, start))
 
   private def maxMatchEnd(value: String, matches: Vector[String], index: Int): Int =
-    @tailrec def loop(matchIndex: Int, end: Int): Int =
+    @tailrec def scanMatchEnd(matchIndex: Int, end: Int): Int =
       if matchIndex >= matches.size then end
       else
         val secret  = matches(matchIndex)
         val nextEnd = if value.startsWith(secret, index) then math.max(end, index + secret.length) else end
-        loop(matchIndex + 1, nextEnd)
-    loop(0, index)
+        scanMatchEnd(matchIndex + 1, nextEnd)
+    scanMatchEnd(0, index)
 
   private def containsAny(text: String, matches: Vector[String]): Boolean =
-    @tailrec def loop(index: Int): Boolean =
+    @tailrec def scanContains(index: Int): Boolean =
       if index >= matches.size then false
       else if text.contains(matches(index)) then true
-      else loop(index + 1)
-    loop(0)
+      else scanContains(index + 1)
+    scanContains(0)
 
-  private def withPercentEncoded(secret: String): Vector[String] =
-    val upper = Redaction.percentEncode(secret)
-    if upper.contentEquals(secret) then Vector(secret)
+  private def withEncodedForms(secret: String): Vector[String] =
+    val forms        = Vector.newBuilder[String]
+    forms.addOne(secret)
+    val upperPercent = Redaction.percentEncode(secret)
+    if !upperPercent.contentEquals(secret) then
+      forms.addOne(upperPercent)
+      val lowerPercent = lowerPercentHex(upperPercent)
+      if !lowerPercent.contentEquals(upperPercent) then forms.addOne(lowerPercent)
+    val rfcJson      = jsonEscaped(secret, escapeHtml = false, upperHex = false)
+    if !rfcJson.contentEquals(secret) then forms.addOne(rfcJson)
+    if hasJsonHtmlChar(secret) then
+      val htmlLower = jsonEscaped(secret, escapeHtml = true, upperHex = false)
+      forms.addOne(htmlLower)
+      val htmlUpper = jsonEscaped(secret, escapeHtml = true, upperHex = true)
+      if !htmlUpper.contentEquals(htmlLower) then forms.addOne(htmlUpper)
+    forms.result()
+
+  private def jsonEscaped(value: String, escapeHtml: Boolean, upperHex: Boolean): String =
+    val first = firstJsonEscapable(value, escapeHtml)
+    if first < 0 then value
     else
-      val lower = lowerPercentHex(upper)
-      if lower.contentEquals(upper) then Vector(secret, upper)
-      else Vector(secret, upper, lower)
+      val builder                                      = JStringBuilder(value.length + 8)
+      builder.append(value, 0, first).discard
+      @tailrec def appendJsonEscaped(index: Int): Unit =
+        if index < value.length then
+          appendJsonChar(builder, value.charAt(index), escapeHtml, upperHex)
+          appendJsonEscaped(index + 1)
+      appendJsonEscaped(first)
+      builder.toString
+
+  private def appendJsonChar(
+      builder: JStringBuilder,
+      char: Char,
+      escapeHtml: Boolean,
+      upperHex: Boolean,
+  ): Unit =
+    char match
+      case '\\'              => builder.append("\\\\").discard
+      case '"'               => builder.append("\\\"").discard
+      case '<' if escapeHtml => builder.append(if upperHex then "\\u003C" else "\\u003c").discard
+      case '>' if escapeHtml => builder.append(if upperHex then "\\u003E" else "\\u003e").discard
+      case '&' if escapeHtml => builder.append("\\u0026").discard
+      case _                 => builder.append(char).discard
+
+  private def firstJsonEscapable(value: String, escapeHtml: Boolean): Int =
+    @tailrec def scanJsonEscapable(index: Int): Int =
+      if index >= value.length then -1
+      else if isJsonEscapable(value.charAt(index), escapeHtml) then index
+      else scanJsonEscapable(index + 1)
+    scanJsonEscapable(0)
+
+  private def isJsonEscapable(char: Char, escapeHtml: Boolean): Boolean =
+    char match
+      case '\\' | '"'       => true
+      case '<'  | '>' | '&' => escapeHtml
+      case _ => false
+
+  private def hasJsonHtmlChar(value: String): Boolean =
+    @tailrec def scanJsonHtml(index: Int): Boolean =
+      if index >= value.length then false
+      else
+        value.charAt(index) match
+          case '<' | '>' | '&' => true
+          case _ => scanJsonHtml(index + 1)
+    scanJsonHtml(0)
 
   private def lowerPercentHex(encoded: String): String =
-    val builder                         = JStringBuilder(encoded.length)
-    @tailrec def loop(index: Int): Unit =
+    val builder                                 = JStringBuilder(encoded.length)
+    @tailrec def lowerHexLoop(index: Int): Unit =
       if index < encoded.length then
         encoded.charAt(index) match
           case '%' if index + 2 < encoded.length =>
@@ -198,11 +280,11 @@ private[codeberg4s] object DiagnosticRedaction:
               .append(lowerAsciiHex(encoded.charAt(index + 1)))
               .append(lowerAsciiHex(encoded.charAt(index + 2)))
               .discard
-            loop(index + 3)
+            lowerHexLoop(index + 3)
           case char                              =>
             builder.append(char).discard
-            loop(index + 1)
-    loop(0)
+            lowerHexLoop(index + 1)
+    lowerHexLoop(0)
     builder.toString
 
   private def lowerAsciiHex(char: Char): Char =

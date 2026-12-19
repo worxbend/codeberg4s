@@ -54,9 +54,7 @@ final class UserKeyApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .createKey(command)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("reading one SSH key addresses it by its row id"):
     val backend = RecordingBackend(responding(200, UserKeyApiSuite.PublicKeyBody))
@@ -151,8 +149,7 @@ final class UserKeyApiSuite extends FunSuite with ClientSuiteHarness:
           assertEquals(methodOf(backend), "POST")
           assertEquals(pathOf(backend), s"$Root/user/gpg_key_verify")
           assertEquals(bodyOf(backend), """{"key_id":"3AA5C34371567BD2","armored_signature":"SIG"}""")
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the POST was retried")
+          assertAttemptNotRetried(backend, outcome, "the POST was retried")
 
   test("a successful verification returns the key marked verified"):
     onApi(responding(201, UserKeyApiSuite.VerifiedGpgKeyBody)): api =>

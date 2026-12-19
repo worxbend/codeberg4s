@@ -35,4 +35,4 @@ private[codeberg4s] object SearchKeyword:
     TrimmedText
       .rejectHardControl(field, value)
       .flatMap(raw => TrimmedText.rejectControl(field, raw.trim))
-      .map(trimmed => Option.when(trimmed.nonEmpty)(trimmed))
+      .map(trimmed => Option.when(!TrimmedText.isBlankText(trimmed))(trimmed))

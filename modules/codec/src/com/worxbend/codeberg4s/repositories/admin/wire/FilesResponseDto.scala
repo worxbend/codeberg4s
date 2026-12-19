@@ -51,10 +51,9 @@ object FilesResponseDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.nested(fields, at, CommitKey)(FileCommitDto.validateMembers)
-      _ <- NestedMembers.nullableObjectArray(fields, at, FilesKey)
-    yield ()
+    NestedMembers.nested(fields, at, CommitKey)(FileCommitDto.validateMembers) match
+      case Right(_) => NestedMembers.nullableObjectArray(fields, at, FilesKey)
+      case left     => left
 
   /** Reads a `FilesResponse` object. */
   given JsonDecoder[FilesResponseDto] =

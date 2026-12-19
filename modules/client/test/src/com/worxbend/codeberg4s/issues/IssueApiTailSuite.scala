@@ -117,9 +117,7 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .setDeadline(Handle, Name, Number, Instant.parse("2026-09-01T00:00:00Z"))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("pinning POSTs to /pin with no body, and is never retried"):
     val backend = RecordingBackend(flakyThen(204, ""))
@@ -203,9 +201,7 @@ final class IssueApiTailSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.dependencies.attempt
         .addDependency(Handle, Name, Number, Other)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("removing a dependency is a DELETE with a body, and is retried"):
     val backend = RecordingBackend(flakyThen(200, IssueBody))

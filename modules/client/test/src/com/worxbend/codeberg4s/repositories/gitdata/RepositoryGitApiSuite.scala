@@ -178,9 +178,7 @@ final class RepositoryGitApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .setNote(Handle, Name, Sha, "seen")
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a note write must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("removing a note is a DELETE that reads no body"):
     val backend = RecordingBackend(responding(204, ""))
@@ -200,9 +198,7 @@ final class RepositoryGitApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .removeNote(Handle, Name, Sha)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a note delete must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the DELETE was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the DELETE was retried"))
 
   // --- refs and tags --------------------------------------------------------
 

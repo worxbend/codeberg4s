@@ -61,9 +61,7 @@ final class UserAccountApiSuite extends AccountApiSuite:
     onApi(backend): api =>
       api.attempt
         .updateSettings(UpdateUserSettings.Empty.hidingActivity)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a partial PATCH must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the PATCH was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the PATCH was retried"))
 
   // --- avatar ---------------------------------------------------------------
 

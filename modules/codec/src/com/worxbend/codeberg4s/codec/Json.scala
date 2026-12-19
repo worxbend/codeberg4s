@@ -1,7 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.core.{Decode, DecodeFailure, ResponseBody}
-import com.worxbend.codeberg4s.{CodebergConfig, DiagnosticText, JsonPath}
+import com.worxbend.codeberg4s.{CodebergConfig, DiagnosticText, JsonPath, TrimmedText}
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{ReaderConfig, readFromArray, readFromString, writeToString}
 
@@ -158,14 +158,40 @@ object Json:
     * message, so the guarantee has to be proved on the method itself.
     */
   private[codec] def reasonOf(error: Throwable): String =
-    val trimmed   = DiagnosticText.nonBlankMessage(error).trim
-    val lineEnd   = firstLineTerminator(trimmed, 0)
-    val firstLine = if lineEnd < 0 then trimmed else trimmed.substring(0, lineEnd)
-    bound(firstLine)
+    Option(error.getMessage) match
+      case None      => bound(error.getClass.getName)
+      case Some(raw) =>
+        val lineStart  = skipLeadingPadding(raw, 0)
+        val lineEnd    = firstLineTerminator(raw, lineStart)
+        val trimmedEnd = skipTrailingPadding(raw, lineEnd, lineStart)
+        if lineStart < trimmedEnd then
+          val line =
+            if lineStart <= 0 && trimmedEnd >= raw.length then raw
+            else raw.substring(lineStart, trimmedEnd)
+          bound(line)
+        else bound(error.getClass.getName)
+
+  private def isReasonPadding(char: Char): Boolean =
+    char <= ' ' || TrimmedText.isUnicodeWhitespace(char) ||
+    (char match
+      case '\u0085' => true
+      case _        => false)
+
+  @tailrec
+  private def skipLeadingPadding(text: String, index: Int): Int =
+    if index >= text.length then text.length
+    else if isReasonPadding(text.charAt(index)) then skipLeadingPadding(text, index + 1)
+    else index
+
+  @tailrec
+  private def skipTrailingPadding(text: String, end: Int, start: Int): Int =
+    if end <= start then start
+    else if isReasonPadding(text.charAt(end - 1)) then skipTrailingPadding(text, end - 1, start)
+    else end
 
   @tailrec
   private def firstLineTerminator(text: String, index: Int): Int =
-    if index >= text.length then -1
+    if index >= text.length then text.length
     else
       text.charAt(index) match
         case '\n' | '\r' | '\u0085' | '\u2028' | '\u2029' => index

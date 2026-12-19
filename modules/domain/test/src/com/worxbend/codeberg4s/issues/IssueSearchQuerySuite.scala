@@ -68,6 +68,8 @@ final class IssueSearchQuerySuite extends FunSuite:
     assertEquals(search.withMilestones(Vector(Next)), search.copy(milestones = Vector(Next)))
     assertEquals(search.matching("smart HTTP"), Right(search.copy(text = Some("smart HTTP"))))
     assertEquals(search.matching("   "), Right(search.copy(text = None)))
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u2003\u3000\u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(search.matching(blank), Right(search.copy(text = None)))
     assertEquals(search.matching("smart\u0000HTTP").swap.toOption.map(_.field), Some("text"))
     assertEquals(search.prioritising(99L), search.copy(priorityRepoId = Some(99L)))
     assertEquals(search.onlyOf(IssueKind.Pulls), search.copy(kind = Some(IssueKind.Pulls)))

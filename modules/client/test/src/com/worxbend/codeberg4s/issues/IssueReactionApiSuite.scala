@@ -64,9 +64,7 @@ final class IssueReactionApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .addToIssue(Handle, Name, Number, ThumbsUp)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("adding a comment reaction POSTs the content to the comment's reactions"):
     val backend = RecordingBackend(responding(201, ReactionBody))
@@ -86,9 +84,7 @@ final class IssueReactionApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .addToComment(Handle, Name, CommentRef, ThumbsUp)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("removing a reaction is a DELETE that carries the content in its body, because the URL cannot say which"):
     val backend = RecordingBackend(responding(200, ""))

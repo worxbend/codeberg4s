@@ -105,9 +105,7 @@ final class IssueLabelApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .addToIssue(Handle, Name, Number, LabelUpdate.byId(Vector(Bug)))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on an add must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("replacing is a PUT and IS retried, because the body states the complete set"):
     val backend = RecordingBackend(flakyThen(200, LabelListBody))
@@ -170,9 +168,7 @@ final class IssueLabelApiSuite extends FunSuite with IssueLaneHarness:
     onApi(backend): api =>
       api.attempt
         .removeFromIssue(Handle, Name, Number, label, LabelRemoval.Empty)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a ByName removal must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the ByName removal was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the ByName removal was retried"))
 
   test("clearing every label targets the issue's labels with no identifier, and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))

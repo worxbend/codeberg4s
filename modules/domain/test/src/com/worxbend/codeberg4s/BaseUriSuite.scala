@@ -195,6 +195,14 @@ final class BaseUriSuite extends FunSuite:
     assertEquals(SaturatingSum.of(Seq(Long.MinValue, -1L)), Long.MinValue)
     assertEquals(SaturatingSum.of(Seq(Long.MaxValue, 1L)), Long.MaxValue)
 
+  test("stripPadding handles empty, all-padding, single-character, and padded inputs"):
+    assertEquals(BaseUri.stripPadding(""), "")
+    assertEquals(BaseUri.stripPadding(" \t\u00a0\u2007\u202f\ufeff "), "")
+    assertEquals(BaseUri.stripPadding("a"), "a")
+    assertEquals(BaseUri.stripPadding(" \u00a0a\u202f "), "a")
+    assertEquals(BaseUri.stripPadding("ab"), "ab")
+    assertEquals(BaseUri.stripPadding("\u00a0ab\u202f"), "ab")
+
   private val ControlMessage: String = "must not contain a control character"
   private val HostMessage: String    = "must have a host after the scheme"
 

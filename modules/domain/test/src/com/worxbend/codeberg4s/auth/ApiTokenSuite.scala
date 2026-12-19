@@ -26,8 +26,9 @@ final class ApiTokenSuite extends FunSuite:
   test("a leading hard control is rejected rather than trimmed off the token"):
     assertEquals(field(ApiToken.from("\u0001" + Secret)), Some("apiToken"))
 
-  test("rejects a Unicode-blank value as blank"):
-    assertEquals(ApiToken.from("\u2003"), Left(ValidationError("apiToken", "must not be blank")))
+  test("rejects a Unicode-blank or space-separator-only value as blank"):
+    Vector("\u2003", "\u3000", "\u00a0", "\u2007", "\u202f", " \u00a0\u2007\u202f\n ").foreach: blank =>
+      assertEquals(ApiToken.from(blank), Left(ValidationError("apiToken", "must not be blank")))
 
   test("rejects non-Latin-1 characters without echoing the rejected token"):
     val rejected = ApiToken.from(s"$Secret☃")

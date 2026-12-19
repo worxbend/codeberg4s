@@ -142,8 +142,7 @@ final class UserSocialApiSuite extends FunSuite with ClientSuiteHarness:
         assertEquals(methodOf(backend), "POST")
         assertEquals(pathOf(backend), s"$Root/user/activitypub/follow")
         assertEquals(bodyOf(backend), """{"target":"https://social.example/users/x"}""")
-        assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-        assertEquals(attemptsOn(backend), 1, "the POST was retried")
+        assertAttemptNotRetried(backend, outcome, "the POST was retried")
 
   // --- stars and watches ----------------------------------------------------
 

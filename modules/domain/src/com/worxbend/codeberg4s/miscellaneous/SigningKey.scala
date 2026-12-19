@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.miscellaneous
 
+import com.worxbend.codeberg4s.TrimmedText
+
 /** The instance's default OpenPGP public key, as `GET /signing-key.gpg` serves it.
   *
   * This is the key Forgejo signs commits and tags with when a repository asks it to. A caller verifies a signature
@@ -24,4 +26,4 @@ object SigningKey:
     * The body is kept verbatim; only the emptiness test ignores surrounding whitespace.
     */
   def from(body: String): Option[SigningKey] =
-    Option.when(body.trim.nonEmpty)(SigningKey(body))
+    Option.when(!TrimmedText.isBlankText(body))(SigningKey(body))

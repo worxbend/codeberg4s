@@ -151,9 +151,7 @@ final class UserTokenApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .create(Handle, orFail(CreateAccessToken.named("ci")))
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on a POST must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("a failed creation puts nothing token-shaped into the error a caller would log"):
     onApi(responding(403, s"""{"message":"rejected ${UserTokenApiSuite.Material}"}""")): api =>
@@ -212,8 +210,7 @@ final class UserTokenApiSuite extends FunSuite with ClientSuiteHarness:
         .delete(Handle, ByName)
         .map: outcome =>
           assertEquals(pathOf(backend), s"$Root/users/earl-warren/tokens/ci")
-          assert(outcome.isLeft, s"a delete by name must not be retried into a success, got $outcome")
-          assertEquals(attemptsOn(backend), 1, "a delete by name was retried")
+          assertAttemptNotRetried(backend, outcome, "a delete by name was retried")
 
   test("the two eligibilities are chosen from the reference, not from the endpoint"):
     assertEquals(UserTokenApi.deleteEligibility(ById).allows(HttpMethod.Delete), true)

@@ -230,9 +230,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
     onApi(backend): api =>
       api.attempt
         .cancelRun(Handle, Name, Run)
-        .map: outcome =>
-          assert(outcome.isLeft, s"a 503 on cancel must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "the POST was retried")
+        .map(outcome => assertAttemptNotRetried(backend, outcome, "the POST was retried"))
 
   test("actions.runs.artifacts.list scopes the artifact listing to one run"):
     val backend = RecordingBackend(responding(200, "[]"))
@@ -506,8 +504,7 @@ final class RepositoryActionApiSuite extends FunSuite with ClientSuiteHarness:
       api.config.attempt
         .updateVariable(Handle, Name, Variable, command)
         .map: outcome =>
-          assert(outcome.isLeft, s"a renaming update must not be retried into a success, got $outcome")
-          assertEquals(backend.allInteractions.size, 1, "a renaming update was retried")
+          assertAttemptNotRetried(backend, outcome, "a renaming update was retried")
           assertEquals(bodyOf(backend), """{"value":"production","name":"STAGE"}""")
 
   test("the two eligibilities are chosen from the command, not from the endpoint"):

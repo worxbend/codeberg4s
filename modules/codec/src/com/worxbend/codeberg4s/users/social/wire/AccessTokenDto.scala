@@ -127,10 +127,9 @@ object AccessTokenDto:
 
   /** Validates only consumed array members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- com.worxbend.codeberg4s.codec.NestedMembers.objectArray(fields, at, "repositories")
-      _ <- com.worxbend.codeberg4s.codec.NestedMembers.strings(fields, at, "scopes")
-    yield ()
+    com.worxbend.codeberg4s.codec.NestedMembers.objectArray(fields, at, "repositories") match
+      case Right(_) => com.worxbend.codeberg4s.codec.NestedMembers.strings(fields, at, "scopes")
+      case left     => left
 
   /** Reads an `AccessToken` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

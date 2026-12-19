@@ -204,8 +204,23 @@ final class IdentifierProps extends PropertyBase:
   private val headerHostileText: Gen[String] =
     Gen.frequency(
       3 -> PropertyBase.hostileText,
-      1 -> Gen.oneOf("\u2003", "\u3000", " \u2003\n", "codeberg4s/☃", "text/plain; charset=日", "codeberg4s/é"),
-      1 -> Gen.nonEmptyListOf(Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '☃', 'é')).map(_.mkString),
+      1 -> Gen.oneOf(
+        "\u2003",
+        "\u3000",
+        "\u00a0",
+        "\u2007",
+        "\u202f",
+        " \u2003\u00a0\u2007\u202f\n",
+        "codeberg4s/☃",
+        "text/plain; charset=日",
+        "codeberg4s/é",
+      ),
+      1 ->
+        Gen
+          .nonEmptyListOf(
+            Gen.oneOf('a', 'Z', '0', ' ', '\t', '\n', '\u0000', '\u2003', '\u00a0', '\u2007', '\u202f', '☃', 'é')
+          )
+          .map(_.mkString),
     )
 
   private val base64Char: Gen[Char] =
@@ -299,6 +314,9 @@ final class IdentifierProps extends PropertyBase:
 
   private def isUriWhitespace(char: Char): Boolean =
     char.isWhitespace || Character.isSpaceChar(char)
+
+  private def isUnicodeBlank(value: String): Boolean =
+    !value.exists(c => c > ' ' && !isUriWhitespace(c))
 
   /** A scheme (sometimes one this client cannot speak, or none), hostile text, then sometimes a path, a query, a
     * fragment, Unicode space separators, or user information — so the base URI property reaches both its accepted and
@@ -498,7 +516,7 @@ final class IdentifierProps extends PropertyBase:
         "UserAgent",
         "userAgent",
         PropertyBase.plainSegment,
-        value => promise(value) && !value.isBlank && !value.exists(_ > 0xFF),
+        value => promise(value) && !isUnicodeBlank(value) && !value.exists(_ > 0xFF),
         text  => UserAgent.from(text).map(_.value),
       ),
       StringIdentifier(
@@ -592,7 +610,7 @@ final class IdentifierProps extends PropertyBase:
           val first = value.indexOf(EmailAddress.At.toInt)
           val last  = value.lastIndexOf(EmailAddress.At.toInt)
           value.nonEmpty &&
-          !value.exists(_.isWhitespace) &&
+          !value.exists(c => c.isWhitespace || Character.isSpaceChar(c)) &&
           !value.exists(_.isControl) &&
           isTrimmed(value) &&
           first > 0 &&
@@ -862,7 +880,7 @@ final class IdentifierProps extends PropertyBase:
       val trimmed  = raw.trim
       val accepted =
         !TrimmedText.hasHardControl(raw) &&
-        !trimmed.isBlank &&
+        !isUnicodeBlank(trimmed) &&
         !trimmed.exists(_.isControl) &&
         !trimmed.exists(_ > 0xFF)
       val ua       = UserAgent.from(raw)

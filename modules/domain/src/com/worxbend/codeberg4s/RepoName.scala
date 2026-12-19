@@ -2,7 +2,9 @@ package com.worxbend.codeberg4s
 
 /** The repository half of `owner/name`.
   *
-  * Validated exactly like [[Owner]], as a URI path segment, so it cannot forge a path. See [[PathSegment]].
+  * Validated as a URI path segment via [[PathSegment]] so it cannot forge a path, applying standard `PathSegment` rules
+  * without the extra colon (`:`) rejection that [[Owner]] enforces for
+  * [[com.worxbend.codeberg4s.pulls.PullRequestHead.crossRepository]].
   */
 opaque type RepoName = String
 

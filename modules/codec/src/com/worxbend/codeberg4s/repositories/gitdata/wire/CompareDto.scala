@@ -43,10 +43,9 @@ object CompareDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.objects(fields, at, CommitsKey)(CommitDto.validateMembers)
-      _ <- NestedMembers.objectArray(fields, at, FilesKey)
-    yield ()
+    NestedMembers.objects(fields, at, CommitsKey)(CommitDto.validateMembers) match
+      case Right(_) => NestedMembers.objectArray(fields, at, FilesKey)
+      case left     => left
 
   /** Reads a `Compare` object. */
   given JsonDecoder[CompareDto] =
