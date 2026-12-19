@@ -76,7 +76,7 @@ runs:
     # Pinned by version *and* by checksum, for the same reason scripts/cpd.sh
     # pins PMD: a toolchain fetched from the network without verification is a
     # supply-chain hole in a workflow that also signs and publishes artifacts.
-    # The digest below is of the v1.15.0 x86_64-linux asset, verified by
+    # The digest below is of the v1.20.0 x86_64-linux asset, verified by
     # downloading it and running `scala-cli version --cli-version`.
     - name: Install scala-cli
       shell: bash

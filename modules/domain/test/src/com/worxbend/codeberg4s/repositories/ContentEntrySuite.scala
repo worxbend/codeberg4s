@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.repositories
 
 import com.worxbend.codeberg4s.ValidationError
+import com.worxbend.codeberg4s.repositories.admin.RemoteCredential
 
 import munit.FunSuite
 
@@ -77,9 +78,57 @@ final class ContentEntrySuite extends FunSuite:
     val unrecorded = ContentEntry.Submodule(meta("vendor"), None)
 
     assertEquals(unrecorded.kind, ContentKind.Submodule)
+    assertEquals(unrecorded.toString, s"Submodule(${unrecorded.meta},None)")
     unrecorded match
       case ContentEntry.Submodule(_, gitUrl) => assertEquals(gitUrl, None)
       case other                             => fail(s"expected a submodule, got ${other.kind.wireName}")
+
+  test("ContentEntry.Submodule.toString masks credential-bearing HTTP, SSH, and SCP gitUrl values"):
+    val subMeta = meta("vendor")
+    Vector(
+      "https://user:secret@codeberg.org/owner/sub.git"       -> Vector("user:", "secret"),
+      "http://token@codeberg.org/owner/sub.git"              -> Vector("token@"),
+      "//user:secret@codeberg.org/owner/sub.git"             -> Vector("user:", "secret"),
+      "ssh://git:secret@codeberg.org/owner/sub.git"          -> Vector("git:", "secret"),
+      "ssh://git:p?ss@codeberg.org/owner/sub.git"            -> Vector("git:", "p?ss"),
+      "git+ssh://git:p#ss@codeberg.org/owner/sub.git"        -> Vector("git:", "p#ss"),
+      "git:secret@codeberg.org:owner/sub.git"                -> Vector("git:", "secret"),
+      "alice@corp:secret@codeberg.org:owner/sub.git"         -> Vector("alice@corp:", "secret"),
+      "\u2003https://user:secret@codeberg.org/owner/sub.git" -> Vector("user:", "secret"),
+      "\u0000ssh://git:secret@codeberg.org/owner/sub.git"    -> Vector("git:", "secret"),
+    ).foreach: (gitUrl, leakedMarkers) =>
+      val sub: ContentEntry.Submodule = ContentEntry.Submodule(subMeta, Some(gitUrl))
+      val asEntry: ContentEntry       = sub
+      val expected                    = s"Submodule($subMeta,Some(${RemoteCredential.Redacted}))"
+
+      assertEquals(sub.gitUrl, Some(gitUrl))
+      assertEquals(sub.toString, expected)
+      assertEquals(asEntry.toString, expected)
+      leakedMarkers.foreach: marker =>
+        assert(!sub.toString.contains(marker), s"credential marker '$marker' leaked in '${sub.toString}'")
+
+  test("ContentEntry.Submodule.toString preserves credential-free SSH, SCP, and HTTPS gitUrl values"):
+    val subMeta = meta("vendor")
+    Vector(
+      "https://codeberg.org/owner/sub.git",
+      "https://codeberg.org/@org/sub.git",
+      "ssh://git@codeberg.org/owner/sub.git",
+      "git+ssh://git@codeberg.org/owner/sub.git",
+      "git@codeberg.org:owner/sub.git",
+      "git@codeberg.org:@org/sub.git",
+      "git@codeberg.org:repo@v2.git",
+      "git@[::1]:@org/sub.git",
+    ).foreach: safeUrl =>
+      val sub = ContentEntry.Submodule(subMeta, Some(safeUrl))
+      assertEquals(sub.toString, s"Submodule($subMeta,Some($safeUrl))")
+
+  test("ContentEntry.toString preserves File, Directory, and Symlink Product rendering"):
+    assertEquals(
+      Blob.toString,
+      s"File($Meta,${Some(FileContent.Base64("aGk="))},${Some("https://codeberg.org/raw/README.md")})",
+    )
+    assertEquals(Tree.toString, s"Directory(${Tree.meta})")
+    assertEquals(Link.toString, s"Symlink(${Link.meta},${Some("../v1/README.md")})")
 
   private def meta(name: String): ContentMeta =
     ContentMeta(

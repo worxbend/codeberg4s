@@ -19,6 +19,7 @@ import com.worxbend.codeberg4s.organizations.OrgName
 import com.worxbend.codeberg4s.organizations.TeamId
 import com.worxbend.codeberg4s.organizations.TeamInviteId
 import com.worxbend.codeberg4s.organizations.TeamName
+import com.worxbend.codeberg4s.pulls.PullRequestHead
 import com.worxbend.codeberg4s.pulls.PullRequestNumber
 import com.worxbend.codeberg4s.pulls.ReviewCommentId
 import com.worxbend.codeberg4s.pulls.ReviewId
@@ -62,6 +63,7 @@ import com.worxbend.codeberg4s.users.account.EmailAddress
 import com.worxbend.codeberg4s.users.account.OAuth2ApplicationId
 import com.worxbend.codeberg4s.users.social.AccessTokenId
 import com.worxbend.codeberg4s.users.social.AccessTokenName
+import com.worxbend.codeberg4s.users.social.ArmoredSignature
 import com.worxbend.codeberg4s.users.social.BlockId
 import com.worxbend.codeberg4s.users.social.GpgKeyId
 import com.worxbend.codeberg4s.users.social.GpgKeyToken
@@ -910,6 +912,39 @@ final class IdentifierProps extends PropertyBase:
       val parsed   = GpgKeyToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.value ?= trimmed)
+    }
+
+  property("ArmoredSignature accepts every non-empty string verbatim and rejects only the empty string".tag(Property)):
+    forAll(PropertyBase.hostileText) { raw =>
+      val parsed = ArmoredSignature.from(raw)
+      if raw.isEmpty then parsed ?= Left(ValidationError("armoredSignature", "must not be empty"))
+      else parsed.map(_.value) ?= Right(raw)
+    }
+
+  property("PullRequestHead renders branch and cross-repository heads unambiguously without colons in components".tag(
+    Property
+  )):
+    forAll(PropertyBase.plainSegment, segmentedText) { (ownerText, branchText) =>
+      val built =
+        for
+          owner  <- Owner.from(ownerText)
+          branch <- BranchName.from(branchText)
+        yield (owner, branch)
+      built match
+        case Left(error)            => Prop.falsified.label(s"unexpected fixture failure: ${error.message}")
+        case Right((owner, branch)) =>
+          val sameRepo = PullRequestHead.branch(branch)
+          val forkHead = PullRequestHead.crossRepository(owner, branch)
+          val colonIdx = forkHead.value.indexOf(':')
+          val lastIdx  = forkHead.value.lastIndexOf(':')
+          (sameRepo.value ?= branch.value) &&
+          Prop.propBoolean(!sameRepo.value.contains(':')).label(s"same-repo head had colon: ${sameRepo.value}") &&
+          Prop.propBoolean(!sameRepo.value.exists(_.isControl)).label("same-repo head had control char") &&
+          (forkHead.value ?= s"${owner.value}:${branch.value}") &&
+          (colonIdx ?= lastIdx) &&
+          (forkHead.value.substring(0, colonIdx) ?= owner.value) &&
+          (forkHead.value.substring(colonIdx + 1) ?= branch.value) &&
+          Prop.propBoolean(!forkHead.value.exists(_.isControl)).label("fork head had control char")
     }
 
   property("AvatarImage.ofBase64 agrees with canonical padded java.util.Base64 decoding, trimming, and hard-control rules"

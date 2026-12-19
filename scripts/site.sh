@@ -99,6 +99,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ ! "$port" =~ ^[1-9][0-9]*$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+  echo "site.sh: --port must be an integer in 1..65535 (got '$port')" >&2
+  exit 2
+fi
+
 step=0
 
 announce() {
@@ -231,8 +236,16 @@ if [[ -n "${CODEBERG4S_SITE_CLASSPATH:-}" ]]; then
 else
   [[ -x "$ROOT/mill" ]] || die "no ./mill launcher, and CODEBERG4S_SITE_CLASSPATH is not set"
   note "asking Mill for modules.client.runClasspath"
-  raw=$("$ROOT/mill" show modules.client.runClasspath 2>/dev/null) ||
-    die "./mill show modules.client.runClasspath failed. If another Mill task holds the out/ lock, wait for it, or set CODEBERG4S_SITE_CLASSPATH to a colon-separated classpath and re-run."
+  mill_err=$(mktemp)
+  trap 'rm -f "$mill_err"' EXIT
+  if ! raw=$("$ROOT/mill" show modules.client.runClasspath 2>"$mill_err"); then
+    mill_err_text=$(cat "$mill_err")
+    rm -f "$mill_err"
+    trap - EXIT
+    die "./mill show modules.client.runClasspath failed. If another Mill task holds the out/ lock, wait for it, or set CODEBERG4S_SITE_CLASSPATH to a colon-separated classpath and re-run.${mill_err_text:+$'\n'$mill_err_text}"
+  fi
+  rm -f "$mill_err"
+  trap - EXIT
   classpath=$(printf '%s' "$raw" |
     jq -r 'if type == "object" then .value else . end | .[]' |
     strip_pathref |
@@ -715,6 +728,6 @@ if $serve; then
   # A plain static server, because the site is plain static files. Every link is
   # relative, so the server root is as good a mount point as any other.
   need python3
-  printf '\n   http://localhost:%s/\n\n' "$port"
-  exec python3 -m http.server "$port" --directory "$HTML_OUT"
+  printf '\n   http://127.0.0.1:%s/\n\n' "$port"
+  exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$HTML_OUT"
 fi

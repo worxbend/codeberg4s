@@ -1,5 +1,7 @@
 package com.worxbend.codeberg4s.repositories
 
+import com.worxbend.codeberg4s.repositories.admin.PushMirror
+
 /** One entry in a repository's contents, with the fields its [[ContentKind]] actually populates.
   *
   * `docs/HAZARDS.md` §3 measured which fields depend on the entry's `type`: `content` and `encoding` arrive only for a
@@ -37,7 +39,9 @@ enum ContentEntry:
   /** Another repository mounted at this path.
     *
     * @param gitUrl
-    *   the submodule's clone URL as `.gitmodules` records it, absent when the repository does not record one
+    *   the submodule's clone URL as `.gitmodules` records it, absent when the repository does not record one. Any
+    *   credential-bearing URL (userinfo on non-SSH `<scheme>://` or `//` URLs, or an embedded `user:pass@` password on
+    *   SSH or SCP-like addresses) is masked by `toString`, while credential-free SSH and HTTPS URLs remain visible
     */
   case Submodule(meta: ContentMeta, gitUrl: Option[String])
 
@@ -51,3 +55,11 @@ enum ContentEntry:
       case Directory(_)    => ContentKind.Directory
       case Symlink(_, _)   => ContentKind.Symlink
       case Submodule(_, _) => ContentKind.Submodule
+
+  /** Renders the entry while masking any embedded credential in [[ContentEntry.Submodule]]'s `gitUrl`. */
+  override def toString: String =
+    this match
+      case File(meta, content, downloadUrl) => s"File($meta,$content,$downloadUrl)"
+      case Directory(meta)                  => s"Directory($meta)"
+      case Symlink(meta, target)            => s"Symlink($meta,$target)"
+      case Submodule(meta, gitUrl)          => s"Submodule($meta,${PushMirror.redactRemoteAddress(gitUrl)})"

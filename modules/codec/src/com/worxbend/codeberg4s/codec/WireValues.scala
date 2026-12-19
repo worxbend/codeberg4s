@@ -41,18 +41,18 @@ private[codeberg4s] object WireValues:
 
   /** A JSON array of strings extracted from `values`, in the order given, without intermediate vector allocation. */
   def stringsOf[A](values: Vector[A])(extract: A => String): JsonValue =
-    arrayOf(values)(value => JsonValue.Str(extract(value)))
+    arrayOf(values)(value => str(extract(value)))
 
   /** Appends `key -> JsonValue.Str(value)` to `builder` when `value` is present. */
   def appendStr(builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[String]): Unit =
-    appendValue(builder, key, value)(JsonValue.Str.apply)
+    appendValue(builder, key, value)(str)
 
   /** Appends `key -> JsonValue.Str(extract(value))` to `builder` when `value` is present. */
   def appendStrOf[A](builder: VectorBuilder[(String, JsonValue)], key: String, value: Option[A])(
       extract: A => String
   ): Unit =
     value match
-      case Some(present) => builder.addOne(key -> JsonValue.Str(extract(present))).discard
+      case Some(present) => builder.addOne(key -> str(extract(present))).discard
       case None          => ()
 
   /** The cached JSON boolean singleton for `value`, avoiding per-field `JsonValue.Bool` allocation. */
@@ -112,7 +112,10 @@ private[codeberg4s] object WireValues:
       case Some(present) => builder.addOne(key -> encode(present)).discard
       case None          => ()
 
-  private def arrayOf[A](values: Vector[A])(render: A => JsonValue): JsonValue =
+  private def str(value: String): JsonValue =
+    if value.isEmpty then JsonValue.EmptyStr else JsonValue.Str(value)
+
+  private inline def arrayOf[A](values: Vector[A])(inline render: A => JsonValue): JsonValue =
     if values.isEmpty then JsonValue.EmptyArr
     else
       val builder                         = Vector.newBuilder[JsonValue]

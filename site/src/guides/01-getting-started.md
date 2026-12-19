@@ -39,6 +39,11 @@ def mvnDeps = Seq(mvn"com.worxbend::codeberg4s-client:0.1.1")
 libraryDependencies += "com.worxbend" %% "codeberg4s-client" % "0.1.1"
 ```
 
+**Requires a Java 25 runtime.** The published jars target Java 25 (class-file
+major version 69); running on Java 21 or earlier fails at class-load time with
+`UnsupportedClassVersionError` ("class file version 69.0"). Check with
+`java -version` before adding the dependency.
+
 `codeberg4s-client` is the artifact you want. It pulls in `codeberg4s-transport`,
 `codeberg4s-codec`, `codeberg4s-core` and `codeberg4s-domain` transitively.
 
@@ -213,8 +218,10 @@ turns it into a `Future[Long]` without waiting for it.
 The returned `Future` fails — that is, holds a failure rather than a value — when
 the call does not succeed, carrying a `CodebergException` around the actual
 error. There is a second rail, `client.repos.attempt.get`, that returns
-`Future[Either[CodebergError, Repository]]` and never fails. Which to pick, and
-what the failures mean, is [Errors](./03-errors.md).
+`Future[Either[CodebergError, Repository]]`: library `CodebergError` failures
+arrive as `Left`, while defects, closed-client lifecycle failures, and fatal
+effects remain failed `Future`s. Which to pick, and what the failures mean, is
+[Errors](./03-errors.md).
 
 ### Waiting, once, at the edge
 

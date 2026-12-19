@@ -105,7 +105,11 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
     yield ()
 
   test("myInvitations and myInvitation target /user/team_invitations, retry 503, and agree on error"):
-    val listBackend = RecordingBackend(responding(200, s"[${TeamInvitationApiSuite.InviteBody}]"))
+    val listHeaders = List(
+      Header("Link", s"""<$Root/user/team_invitations?page=3&limit=10>; rel="next""""),
+      Header("X-Total-Count", "25"),
+    )
+    val listBackend = RecordingBackend(responding(200, s"[${TeamInvitationApiSuite.InviteBody}]", listHeaders))
     val listFlaky   = RecordingBackend(flakyThen(200, s"[${TeamInvitationApiSuite.InviteBody}]"))
     val listErr     = responding(401, """{"message":"token required"}""")
     val getBackend  = RecordingBackend(responding(200, TeamInvitationApiSuite.InviteBody))
@@ -114,12 +118,16 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
     for
       _ <- onApi(listBackend): api =>
              for
-               page   <- api.myInvitations(PageParams.First)
-               either <- api.attempt.myInvitations(PageParams.First)
+               page   <- api.myInvitations(window(2, 10))
+               either <- api.attempt.myInvitations(window(2, 10))
              yield
+               assertEquals(methodOf(listBackend), "GET")
                assertEquals(pathOf(listBackend), s"$Root/user/team_invitations")
-               assertEquals(page.items.size, 1)
-               assertEquals(either.map(_.items), Right(page.items))
+               assertEquals(queryOf(listBackend), List("page" -> "2", "limit" -> "10"))
+               assertEquals(page.items.map(_.id.value), Vector(88L))
+               assertEquals(page.nextPage.map(_.value), Some(3))
+               assertEquals(page.totalCount, Some(25))
+               assertEquals(either, Right(page))
       _ <- onApi(listFlaky): api =>
              api.myInvitations(PageParams.First).map: page =>
                assertEquals(page.items.size, 1)
@@ -247,6 +255,8 @@ final class TeamInvitationApiSuite extends FunSuite with ClientSuiteHarness:
              api.attempt.myInvitation(Invite).map(assertRedacted(truncatedSingle, _))
       _ <- onApi(responding(200, truncatedList)): api =>
              api.attempt.teamInvitations(Team, PageParams.First).map(assertRedacted(truncatedList, _))
+      _ <- onApi(responding(200, truncatedList)): api =>
+             api.attempt.myInvitations(PageParams.First).map(assertRedacted(truncatedList, _))
     yield ()
 
 object TeamInvitationApiSuite:

@@ -65,9 +65,10 @@ final case class UploadAttachment private (
   /** Declares the part's own `Content-Type`, for an instance or a proxy that acts on it.
     *
     * The value is written into the multipart body as a header, so it is checked by `ContentType.from`: a control
-    * character other than padding is refused anywhere in it, then padding is trimmed and a blank result or any
-    * remaining control character is refused. A carriage return or a newline in it would end the part's header line and
-    * let whatever follows be read as headers of the caller's choosing.
+    * character other than padding is refused anywhere in it, then padding is trimmed and any blank result (including
+    * Unicode-only whitespace), remaining control character, or non-Latin-1 (`> 0xFF`) character is refused without
+    * echoing input. A carriage return or a newline in it would end the part's header line and let whatever follows be
+    * read as headers of the caller's choosing.
     *
     * @return
     *   the upload sent under `media`, or a [[ValidationError]] on the `"mediaType"` field

@@ -313,8 +313,16 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * [[com.worxbend.codeberg4s.CodebergConfig.maxDownloadBodyBytes]]. For step filtering, substring matching, or NDJSON
     * output, use the [[JobLogQuery]] overload.
     *
-    * '''Failures.''' The group contract above.
+    * '''Failures.''' The group contract above, except [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] is
+    * unreachable because the body is read verbatim through `com.worxbend.codeberg4s.client.PlainText.decoder` with no
+    * parsing.
     *
+    * @param owner
+    *   the repository owner
+    * @param name
+    *   the repository name
+    * @param id
+    *   the workflow job identifier
     * @param attempt
     *   which execution of the job to read, one-based; `None` asks for the latest — see [[JobAttempt]] for why that is
     *   not spelled as a zero
@@ -326,9 +334,22 @@ final class RepositoryActionApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`.
     *
     * When `format=ndjson`, the response body is newline-delimited JSON (`application/x-ndjson`) returned verbatim as a
-    * `String`.
+    * `String`. Under Forgejo 17, setting `q` ([[JobLogQuery.query]]) or `format=ndjson` ([[JobLogFormat.Ndjson]]) drops
+    * `Accept-Ranges` and disables HTTP `Range` / `206` partial responses because the filtered length is not known until
+    * the scan finishes, so Forgejo returns the full filtered body as `200`.
     *
-    * '''Failures.''' The group contract above.
+    * '''Failures.''' The group contract above, except [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] is
+    * unreachable because the body (plaintext or NDJSON) is read verbatim through
+    * `com.worxbend.codeberg4s.client.PlainText.decoder` with no parsing.
+    *
+    * @param owner
+    *   the repository owner
+    * @param name
+    *   the repository name
+    * @param id
+    *   the workflow job identifier
+    * @param query
+    *   the optional log filters and output format; [[JobLogQuery.Empty]] fetches the latest attempt as plaintext
     */
   def jobLogs(owner: Owner, name: RepoName, id: JobId, query: JobLogQuery): Future[String] =
     pipeline.call(RepositoryActionApi.jobLogsRequest(owner, name, id, query), RetryEligibility.IdempotentOnly)(using

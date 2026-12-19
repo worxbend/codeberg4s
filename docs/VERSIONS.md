@@ -144,7 +144,7 @@ test sweep.
 | --- | --- | --- | --- | --- |
 | scoverage | `2.5.2` | `build.mill` → `Versions.scoverage` | `2.5.2` | current |
 | Scalafmt | `3.11.5` | `.scalafmt.conf` → `version` | `3.11.5` | current |
-| Scalafix | via Mill's `__.fix` | `.scalafix.conf` + `build.mill` (`scalafix-interfaces:0.14.10`) | `scalafix-core` `0.14.10` | pinned in `build.mill` for Scala 3.10.x support |
+| Scalafix | via Mill's `__.fix` | `.scalafix.conf` + `build.mill` (`scalafix-interfaces:0.14.10`) | `scalafix-core` `0.14.10` | pinned in `build.mill` for Scala 3.9.x support |
 | Stryker4s | not yet wired | — | — | scaffold only when the task calls for it (`CONTRIBUTING.md` § Tests; `docs/CONSTITUTION_MAPPING.md` § Stryker4s records what has been proven) |
 
 ### scoverage `2.5.2`

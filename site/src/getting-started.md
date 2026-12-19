@@ -21,6 +21,11 @@ libraryDependencies += "com.worxbend" %% "codeberg4s-client" % "0.1.1"
 //> using dep com.worxbend::codeberg4s-client:0.1.1
 ```
 
+**Requires a Java 25 runtime.** The published jars target Java 25 (class-file
+major version 69); running on Java 21 or earlier fails at class-load time with
+`UnsupportedClassVersionError` ("class file version 69.0"). Check with
+`java -version` before adding the dependency.
+
 `codeberg4s-client` pulls in `-transport`, `-codec`, `-core` and `-domain`
 transitively. Depend on a narrower artifact if you want less: `codeberg4s-domain`
 is the models and the error ADT with no dependencies at all, which is enough to
@@ -108,8 +113,10 @@ the username. Create a personal access token at
 
 `ApiToken` is a redacting type: its `toString` is `***`, interpolating it gives
 `***`, and `reveal` is the only way to get the material out — a method name you
-will notice in review. No `CodebergError` can carry a credential either; the
-URI inside a `CallContext` is redacted before the context is built.
+will notice in review. Client-produced `CodebergError` and `CallContext`
+diagnostics scrub configured credentials before clipping or telemetry and
+withhold payload-derived failure material on sensitive operations, while
+ordinary server text remains untrusted.
 
 Do not assume the anonymous paths are anonymous. The pinned Swagger spec
 carries no per-endpoint security information at all, and codeberg.org answers
@@ -140,7 +147,8 @@ def readOrFallback(
 
 Any case you do not handle stays a failed `Future`, carrying the same value.
 
-The typed rail never fails the `Future`:
+The typed rail returns library `CodebergError` failures as `Left` (defects,
+closed-client lifecycle failures, and fatal effects remain failed `Future`s):
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.{CodebergClient, CodebergError, Owner, RepoName}

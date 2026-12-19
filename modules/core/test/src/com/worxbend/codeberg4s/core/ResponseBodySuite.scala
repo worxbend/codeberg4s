@@ -228,6 +228,42 @@ final class ResponseBodySuite extends FunSuite:
     val utf16Le = ResponseBody.of("x".repeat(2000).getBytes(StandardCharsets.UTF_16LE), StandardCharsets.UTF_16LE)
     assertEquals(utf16Le.excerpt(512), "x".repeat(512))
 
+    // Malformed high-surrogate + BMP unit consumes 4 bytes for 1 replacement char in UTF-16BE/LE,
+    // so a 2-byte/char slice would cut a subsequent valid surrogate pair across the boundary.
+    val malformedBe = Array[Byte](
+      0x00,
+      0x61, // 'a'
+      0xD8.toByte,
+      0x00,
+      0x00,
+      0x62, // unpaired high surrogate + 'b' -> 1 replacement char (4 bytes)
+      0xD8.toByte,
+      0x3D,
+      0xDE.toByte,
+      0x00, // valid surrogate pair '😀'
+      0x00,
+      0x63, // 'c'
+    )
+    val bodyBe      = ResponseBody.of(malformedBe, StandardCharsets.UTF_16BE)
+    assertEquals(bodyBe.excerpt(3), s"a$replacement")
+
+    val malformedLe = Array[Byte](
+      0x61,
+      0x00,        // 'a'
+      0x00,
+      0xD8.toByte,
+      0x62,
+      0x00,        // unpaired high surrogate + 'b' -> 1 replacement char (4 bytes)
+      0x3D,
+      0xD8.toByte,
+      0x00,
+      0xDE.toByte, // valid surrogate pair '😀'
+      0x63,
+      0x00,        // 'c'
+    )
+    val bodyLe      = ResponseBody.of(malformedLe, StandardCharsets.UTF_16LE)
+    assertEquals(bodyLe.excerpt(3), s"a$replacement")
+
     val shiftJis = Charset.forName("Shift_JIS")
     assert(shiftJis.canEncode)
     val jpBody   = ResponseBody.of("あ".repeat(100).getBytes(shiftJis), shiftJis)

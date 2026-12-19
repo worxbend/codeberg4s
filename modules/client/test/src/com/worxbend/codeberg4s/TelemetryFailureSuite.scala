@@ -3,6 +3,7 @@ package com.worxbend.codeberg4s
 import com.worxbend.codeberg4s.auth.Auth
 import com.worxbend.codeberg4s.client.GuardedTelemetry
 import com.worxbend.codeberg4s.core.Telemetry
+import com.worxbend.codeberg4s.syntax.discard
 
 import sttp.client4.Backend
 import sttp.client4.testing.BackendStub
@@ -13,6 +14,7 @@ import munit.FunSuite
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.concurrent.Promise
 
 /** The promise on [[CodebergClient.apply]]: a telemetry sink that breaks must not break the call it was watching.
   *
@@ -77,6 +79,67 @@ final class TelemetryFailureSuite extends FunSuite:
 
     guarded.onRequest(TelemetryFailureSuite.SomeCall).failed.map: thrown =>
       assertEquals(rootCause(thrown).getClass, classOf[InterruptedException])
+
+  test("a pending sink Promise that later fails does not break the call on either rail"):
+    val reqPromise1 = Promise[Unit]()
+    val reqFuture1  = onClient(TelemetryFailureSuite.pendingRequest(reqPromise1)): client =>
+      val out = client.version.get().map(version => assertEquals(version.raw, TelemetryFailureSuite.Version))
+      reqPromise1.failure(TelemetryFailureSuite.boom).discard
+      out
+
+    val reqPromise2 = Promise[Unit]()
+    val reqFuture2  = onClient(TelemetryFailureSuite.pendingRequest(reqPromise2)): client =>
+      val out = client.version.attempt
+        .get()
+        .map(result => assertEquals(result.map(_.raw), Right(TelemetryFailureSuite.Version)))
+      reqPromise2.failure(TelemetryFailureSuite.boom).discard
+      out
+
+    for
+      _ <- reqFuture1
+      _ <- reqFuture2
+    yield ()
+
+  test("a pending sink Promise failing with a fatal error or interrupt is not swallowed"):
+    val fatalPromise     = Promise[Unit]()
+    val interruptPromise = Promise[Unit]()
+    val fatalOut         = GuardedTelemetry(TelemetryFailureSuite.pendingRequest(fatalPromise))
+      .onRequest(TelemetryFailureSuite.SomeCall)
+    val interruptOut     = GuardedTelemetry(TelemetryFailureSuite.pendingRequest(interruptPromise))
+      .onRequest(TelemetryFailureSuite.SomeCall)
+
+    assertEquals(fatalOut.value, None)
+    assertEquals(interruptOut.value, None)
+
+    val fatalErr     = OutOfMemoryError("pending heap gone")
+    val interruptErr = InterruptedException("pending cancelled")
+    fatalPromise.failure(fatalErr).discard
+    interruptPromise.failure(interruptErr).discard
+
+    for
+      thrownFatal     <- fatalOut.failed
+      thrownInterrupt <- interruptOut.failed
+    yield
+      assert(rootCause(thrownFatal).eq(fatalErr), s"fatal identity lost: $thrownFatal")
+      assert(rootCause(thrownInterrupt).eq(interruptErr), s"interrupt identity lost: $thrownInterrupt")
+
+  test("a direct synchronous raw InterruptedException from a sink is not swallowed on either rail"):
+    val raw    = InterruptedException("raw synchronous cancelled")
+    val direct =
+      try
+        GuardedTelemetry(TelemetryFailureSuite.throwingInterrupt(raw))
+          .onRequest(TelemetryFailureSuite.SomeCall)
+          .discard
+        None
+      catch case caught: InterruptedException => Some(caught)
+    assert(direct.exists(_.eq(raw)), "direct raw InterruptedException was swallowed")
+
+    for
+      raised <- onClient(TelemetryFailureSuite.throwingInterrupt(raw))(_.version.get()).failed
+      typed  <- onClient(TelemetryFailureSuite.throwingInterrupt(raw))(_.version.attempt.get()).failed
+    yield
+      assert(rootCause(raised).eq(raw), s"exception rail hid raw InterruptedException: $raised")
+      assert(rootCause(typed).eq(raw), s"typed rail hid raw InterruptedException: $typed")
 
   // --- assertions -----------------------------------------------------------
 
@@ -158,6 +221,12 @@ object TelemetryFailureSuite:
 
   /** Reports that someone asked for cancellation. Swallowing that would turn a cancellation into a hang. */
   private def interrupted: Telemetry[Future] = brokenSink(Future.failed(InterruptedException("cancelled")))
+
+  /** Returns an incomplete Promise future from onRequest so tests exercise the async transform path. */
+  private def pendingRequest(promise: Promise[Unit]): Telemetry[Future] = brokenSink(request = promise.future)
+
+  /** Throws a raw InterruptedException synchronously from onRequest without pre-boxing it in a Future. */
+  private def throwingInterrupt(error: InterruptedException): Telemetry[Future] = brokenSink(request = throw error)
 
   /** A context to hand a callback that is being tested on its own, away from a request. */
   private val SomeCall: CallContext = CallContext("version.get", HttpMethod.Get, "https://forge.example", None, 0L)

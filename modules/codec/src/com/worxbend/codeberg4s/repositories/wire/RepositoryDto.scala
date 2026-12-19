@@ -15,14 +15,13 @@ import scala.annotation.tailrec
   *
   * Every key observed across the thirteen repository objects in the golden fixtures —
   * `golden/repository/repo-single.json`, `repo-single-community.json`, `search.json`, `forks-list.json`,
-  * `golden/user/user-repos-list.json` and `golden/organization/org-repos-list.json` — is represented here. Two keys are
-  * deliberately not:
+  * `golden/user/user-repos-list.json` and `golden/organization/org-repos-list.json` — is represented here. Three keys
+  * are deliberately omitted:
   *
-  *   - `repo_transfer` is `null` on all thirteen. It carries a pending-transfer record whose payload includes a `Team`
-  *     model no wave owns yet, and inventing a shape for a field nobody has ever seen populated would be a guess.
+  *   - `repo_transfer` is `null` on all thirteen captures; it carries a pending-transfer record that has not been
+  *     observed populated in any fixture, so inventing a shape for it would be a guess.
   *   - `external_tracker` and `external_wiki` never appear at all — `docs/HAZARDS.md` records that Forgejo omits them
-  *     entirely when unconfigured — so there is no observed evidence to model them from. They belong to the wave that
-  *     first meets a repository using an external tracker.
+  *     entirely when unconfigured — so there is no observed evidence to model them from.
   *
   * Both omissions are safe: [[com.worxbend.codeberg4s.codec.JsonFields]] ignores keys the DTO does not name, so a
   * payload carrying them still decodes.

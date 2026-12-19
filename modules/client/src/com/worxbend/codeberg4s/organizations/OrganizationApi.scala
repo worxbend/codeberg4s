@@ -41,7 +41,7 @@ import java.time.LocalDate
   * ==Most of this group needs a token, whatever the specification says==
   *
   * `docs/HAZARDS.md` §2 measured that the pinned spec declares `security` once, globally, with '''zero''' per-operation
-  * overrides across all 506 operations. It therefore carries no per-endpoint authentication information at all, and the
+  * overrides across all 519 operations. It therefore carries no per-endpoint authentication information at all, and the
   * "optional" in `docs/API_INVENTORY.md` is derived from path shape rather than from the spec. What was actually
   * measured against codeberg.org, and recorded in `golden/MANIFEST.md`:
   *
@@ -359,7 +359,7 @@ final class OrganizationApi private[codeberg4s] (pipeline: ApiPipeline[Future])(
     pipeline.call(OrganizationApi.createRepositoryRequest(org, command), RetryEligibility.Never)(using
       OrganizationDecoders.repository)
 
-  // --- members --------------------------------------------------------------
+  // --- teams ----------------------------------------------------------------
 
   /** Lists an organisation's teams — `GET /orgs/{org}/teams`.
     *

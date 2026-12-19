@@ -152,7 +152,7 @@ jobs:
       # Two things it is honest about: the models are built from captured
       # fixtures, not from this spec (docs/HAZARDS.md records where the two
       # disagree), so a drift here is a prompt to re-probe rather than a defect
-      # report. And the diff is truncated, because the spec is 326 paths long.
+      # report. And the diff is truncated, because the spec is 337 paths long.
       - name: Compare the live spec against the pinned copy
         run: |
           set -euo pipefail

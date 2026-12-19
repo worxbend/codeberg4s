@@ -8,8 +8,8 @@ import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod, TransportCa
 import sttp.capabilities.{Effect, StreamMaxLengthExceededException}
 import sttp.client4.testing.{BackendStub, RecordingBackend}
 import sttp.client4.wrappers.DelegateBackend
-import sttp.client4.{Backend, GenericRequest, Response, SttpClientException, basicRequest}
-import sttp.model.Uri
+import sttp.client4.{Backend, GenericRequest, Response, ResponseException, SttpClientException, basicRequest}
+import sttp.model.{ResponseMetadata, StatusCode, Uri}
 
 import munit.FunSuite
 
@@ -18,12 +18,12 @@ import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.util.control.ControlThrowable
 import scala.util.{Failure, Try}
 
-import java.io.IOException
+import java.io.{IOException, UncheckedIOException}
 import java.net.{ConnectException, URISyntaxException, UnknownHostException}
-import java.nio.channels.UnresolvedAddressException
+import java.nio.channels.{ClosedByInterruptException, ClosedChannelException, UnresolvedAddressException}
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import java.util.concurrent.{ExecutionException, RejectedExecutionException}
 import javax.net.ssl.SSLException
 
@@ -54,6 +54,11 @@ final class TransportFailureRegressionSuite extends FunSuite:
       TransportCause.ResponseTooLarge("Stream length limit of 64 bytes exceeded")
     ),
     ("interrupt", () => InterruptedException("nested interrupt"), TransportCause.Interrupted("nested interrupt")),
+    (
+      "closed by interrupt",
+      ()             => ClosedByInterruptException(),
+      TransportCause.Interrupted("java.nio.channels.ClosedByInterruptException")
+    ),
   )
 
   for (name, makeError, expected) <- specialized do
@@ -75,6 +80,23 @@ final class TransportFailureRegressionSuite extends FunSuite:
       assert(invocation.isSuccess, s"send threw synchronously: $invocation")
       val result     = Await.result(invocation.get, 3.seconds)
       assertEquals(result, Left(TransportFailure(TransportCause.Dns("java.nio.channels.UnresolvedAddressException"))))
+
+    test(
+      s"${mode(synchronous)} direct ClosedByInterruptException classifies as Interrupted while ClosedChannelException stays ConnectionFailed"
+    ):
+      val interruptedPort = SttpHttpPort(rawFailure(ClosedByInterruptException(), synchronous), config, idle)
+      val interruptedRes  = Await.result(interruptedPort.send(request, "redacted", 64L), 3.seconds)
+      assertEquals(
+        interruptedRes,
+        Left(TransportFailure(TransportCause.Interrupted("java.nio.channels.ClosedByInterruptException"))),
+      )
+
+      val closedPort = SttpHttpPort(rawFailure(ClosedChannelException(), synchronous), config, idle)
+      val closedRes  = Await.result(closedPort.send(request, "redacted", 64L), 3.seconds)
+      assertEquals(
+        closedRes,
+        Left(TransportFailure(TransportCause.ConnectionFailed("java.nio.channels.ClosedChannelException"))),
+      )
 
     test(s"${mode(synchronous)} SttpClientException.TimeoutException wrapping IOException classifies as Timeout"):
       val error      = SttpClientException.TimeoutException(sttpProbeRequest, IOException("sttp read timed out"))
@@ -102,12 +124,66 @@ final class TransportFailureRegressionSuite extends FunSuite:
           TransportCause.Unknown("Illegal character"),
         URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "  ")                ->
           TransportCause.Unknown("invalid request URI"),
+        IOException(URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad"))  ->
+          TransportCause.ConnectionFailed("Bad"),
+        SSLException(URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad")) ->
+          TransportCause.Tls("Bad"),
+        UncheckedIOException(
+          IOException(URISyntaxException("https://codeberg.org/api/v1/probe?token=query-secret-probe", "Bad"))
+        )                                                                                                     ->
+          TransportCause.ConnectionFailed("Bad"),
+        IOException(SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull))   ->
+          TransportCause.ConnectionFailed("connection failed"),
+        SSLException(SttpClientException.TimeoutException(sttpProbeRequest, Option.empty[Exception].orNull))  ->
+          TransportCause.Tls("request timed out"),
+        UncheckedIOException(
+          IOException(SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull))
+        )                                                                                                     ->
+          TransportCause.ConnectionFailed("connection failed"),
+        SttpClientException.ResponseHandlingException(
+          sttpProbeRequest,
+          ResponseException.UnexpectedStatusCode(
+            "secret-response-body-probe",
+            ResponseMetadata(StatusCode.InternalServerError, "Internal Server Error", Nil),
+          ),
+        )                                                                                                     ->
+          TransportCause.Unknown("response handling failed (HTTP 500)"),
+        SttpClientException.ResponseHandlingException(
+          sttpProbeRequest,
+          ResponseException.DeserializationException(
+            "secret-response-body-probe",
+            RuntimeException("secret-response-body-probe"),
+            ResponseMetadata(StatusCode.BadGateway, "Bad Gateway", Nil),
+          ),
+        )                                                                                                     ->
+          TransportCause.Unknown("response handling failed (HTTP 502)"),
       )
       for (error, expected) <- cases do
         val port       = SttpHttpPort(rawFailure(error, synchronous), config, idle)
         val invocation = Try(port.send(request, "redacted", 64L))
         assert(invocation.isSuccess, s"send threw synchronously for $error: $invocation")
         val result     = Await.result(invocation.get, 3.seconds)
+        assertEquals(result, Left(TransportFailure(expected)))
+        assert(!result.toString.contains("codeberg.org"), result.toString)
+        assert(!result.toString.contains("query-secret-probe"), result.toString)
+        assert(!result.toString.contains("secret-response-body-probe"), result.toString)
+
+    test(s"${mode(synchronous)} cyclic SttpClientException chains terminate without leaking URI or query secret"):
+      val selfCyclic  = new SttpClientException.ReadException(sttpProbeRequest, Option.empty[Exception].orNull):
+        override def getCause: Throwable = this
+      val cycleHolder = AtomicReference[Throwable]()
+      val nodeA       = new SttpClientException.ConnectException(sttpProbeRequest, Option.empty[Exception].orNull):
+        override def getCause: Throwable = cycleHolder.get()
+      val nodeB       = SttpClientException.ReadException(sttpProbeRequest, nodeA)
+      cycleHolder.set(nodeB)
+
+      val cycleCases = List(
+        selfCyclic -> TransportCause.Unknown("transport request failed"),
+        nodeA      -> TransportCause.ConnectionFailed("connection failed"),
+      )
+      for (error, expected) <- cycleCases do
+        val port   = SttpHttpPort(rawFailure(error, synchronous), config, idle)
+        val result = Await.result(port.send(request, "redacted", 64L), 3.seconds)
         assertEquals(result, Left(TransportFailure(expected)))
         assert(!result.toString.contains("codeberg.org"), result.toString)
         assert(!result.toString.contains("query-secret-probe"), result.toString)

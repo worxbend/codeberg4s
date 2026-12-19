@@ -94,6 +94,12 @@ if [[ ! -x "$PMD_DIR/bin/pmd" ]]; then
     echo "        an installation you have verified yourself." >&2
     exit 2
   fi
+  for tool in curl sha256sum unzip; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "cpd.sh: '$tool' is required to download and verify PMD $PMD_V (or set PMD_HOME)" >&2
+      exit 2
+    fi
+  done
   echo "  fetching PMD $PMD_V into $TOOL_DIR (once) ..."
   mkdir -p "$TOOL_DIR"
   stage_dir=$(mktemp -d "$TOOL_DIR/.pmd-install.XXXXXX")
@@ -114,6 +120,7 @@ if [[ ! -x "$PMD_DIR/bin/pmd" ]]; then
     exit 2
   fi
   unzip -q -o "$zip" -d "$stage_dir"
+  rm -rf "$PMD_DIR"
   mv "$stage_dir/pmd-bin-$PMD_V" "$PMD_DIR"
   rm -rf "$stage_dir"
   trap - EXIT

@@ -17,6 +17,7 @@ import com.worxbend.codeberg4s.organizations.{AcceptTeamInvite, TeamId, TeamInvi
 import com.worxbend.codeberg4s.users.wire.UserDto
 
 import scala.annotation.tailrec
+import scala.util.hashing.MurmurHash3
 
 /** Forgejo's `TeamInvite` response model — returned by `/teams/{teamid}/invitations*` and `/user/team_invitations*`.
   *
@@ -44,6 +45,23 @@ final case class TeamInviteDto(
   /** Renders the fields with any present token masked, so logging the DTO cannot leak the invitation credential. */
   override def toString: String =
     s"TeamInviteDto($id,$orgId,$teamId,$inviter,$invited,$email,${token.map(_ => TeamInviteToken.Redacted)},$isExpired,$createdAt,$expiresAt)"
+
+  /** Hashes the fields while routing `token` through [[com.worxbend.codeberg4s.SecretHash.of]] instead of raw
+    * `String.hashCode`.
+    */
+  override def hashCode(): Int =
+    val h0  = MurmurHash3.mix(MurmurHash3.productSeed, "TeamInviteDto".hashCode)
+    val h1  = MurmurHash3.mix(h0, id.##)
+    val h2  = MurmurHash3.mix(h1, orgId.##)
+    val h3  = MurmurHash3.mix(h2, teamId.##)
+    val h4  = MurmurHash3.mix(h3, inviter.##)
+    val h5  = MurmurHash3.mix(h4, invited.##)
+    val h6  = MurmurHash3.mix(h5, email.##)
+    val h7  = MurmurHash3.mix(h6, token.map(com.worxbend.codeberg4s.SecretHash.of).##)
+    val h8  = MurmurHash3.mix(h7, isExpired.##)
+    val h9  = MurmurHash3.mix(h8, createdAt.##)
+    val h10 = MurmurHash3.mix(h9, expiresAt.##)
+    MurmurHash3.finalizeHash(h10, 10)
 
   /** Converts to the domain, reporting failure paths relative to `at`. */
   def toDomainAt(at: JsonPath): Either[DecodeFailure, TeamInvite] =

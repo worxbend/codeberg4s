@@ -85,7 +85,11 @@ unset unit_modules covered_modules production_src module
 #
 # MEASURED, NOT RECALLED: `scripts/cpd.sh --report` on 2026-12-19 against
 # modules/{domain,core,codec,transport,client}/src with PMD 7.30.0 at 40
-# tokens — 97 groups, after centralizing scoped Actions, Webhook, and Quota
+# tokens — 96 groups, after removing the redundant 3-arity `NestedMembers`
+# `objectArrays`/`stringArrays`/`kindArray3` overloads and chaining the two
+# 3-field callers (`PullRequestDto`, `PayloadCommitDto`) through the 2-arity +
+# 1-arity helpers. Previously on 2026-12-19 with PMD 7.30.0 it read 97 groups,
+# after centralizing scoped Actions, Webhook, and Quota
 # pipeline execution in `ActionScopeRequests`, `WebhookScopeRequests`, and
 # `QuotaScopeRequests` and removing companion-private `*Request` forwarders
 # across the 8 scoped API classes. Previously on 2026-12-19 with PMD 7.30.0 it
@@ -168,7 +172,7 @@ unset unit_modules covered_modules production_src module
 #
 # Deliberately not overridable from the environment: moving the baseline has to
 # appear in a diff, with a commit message saying why.
-readonly CPD_BASELINE_GROUPS=97
+readonly CPD_BASELINE_GROUPS=96
 
 with_slow=false
 nightly=false
@@ -393,13 +397,13 @@ executed=$(sum_executed "$test_log")
 # grow towards. It sat at 100 against a suite thirty-six times that size, which
 # would have let four of the five modules vanish unnoticed.
 #
-# MEASURED, NOT RECALLED: the routine gate executed 6018 tests on 2026-12-19
-# (domain 1470, core 516, codec 2160, transport 392, client 1500 — the per-module
-# figures from the JUnit reports below, which count the 20 ignored as well).
-# 5400 leaves room for suites to be merged or trimmed and none for a module to
+# MEASURED, NOT RECALLED: the routine gate executed 6247 tests on 2026-12-19
+# (domain 1490, core 524, codec 2190, transport 453, client 1614 — the per-module
+# figures from the JUnit reports below, which count the 24 ignored as well).
+# 5600 leaves room for suites to be merged or trimmed and none for a module to
 # drop out. To remeasure, read the "tests executed" line of a green run and the
 # per-module lines under it, then move both this number and this comment.
-readonly UNIT_TEST_FLOOR=5400
+readonly UNIT_TEST_FLOOR=5600
 if [[ "$executed" -lt "$UNIT_TEST_FLOOR" ]]; then
   fail "only $executed tests executed, floor is $UNIT_TEST_FLOOR — the suite is not actually running"
 fi
@@ -441,7 +445,7 @@ echo "  no property suite ran inside the gate"
 announce "Architecture boundary check"
 # These are the reviewer's veto list from PLAN.md §8, cheap enough to automate.
 #
-# Usage: boundary_violation PATTERN WHY DIR...
+# Usage: boundary_violation [--exclude EXCLUDE_PATTERN] PATTERN WHY DIR...
 #
 # The directories are separate arguments, and that is load-bearing. Until
 # 2026-09-29 the multi-directory calls below passed their roots as ONE quoted,
@@ -453,6 +457,11 @@ announce "Architecture boundary check"
 # directories and asserts this function sees it, so the check cannot go inert
 # again without failing the gate.
 boundary_violation() {
+  local exclude=""
+  if [[ "${1:-}" == "--exclude" ]]; then
+    exclude="$2"
+    shift 2
+  fi
   local pattern="$1" why="$2"
   shift 2
   local dir
@@ -467,6 +476,10 @@ boundary_violation() {
   # check did not run — which is exactly what used to pass silently.
   local hits status=0
   hits=$(grep -rInE "$pattern" --include='*.scala' -- "$@" 2>&1) || status=$?
+  if [[ "$status" -eq 0 && -n "$exclude" ]]; then
+    hits=$(grep -vE "$exclude" <<<"$hits" || true)
+    [[ -n "$hits" ]] || status=1
+  fi
   case "$status" in
     1) return 0 ;;
     0) printf '\033[31m  %s\033[0m\n' "$why" ;;
@@ -503,19 +516,39 @@ boundary_self_test() {
     'import scala.concurrent.*' \
     'import scala.concurrent._' \
     'import scala.concurrent.{' \
-    'def f: scala.concurrent.Future[Unit] = ???'; do
+    'def f: scala.concurrent.Future[Unit] = ???' \
+    '  import sttp.client4.*'; do
     printf 'package p\n\n%s\n' "$form" >"$planted/Bad.scala"
     if boundary_violation "$FORBIDDEN_IN_DOMAIN_AND_CORE" 'self-test' "$clean" "$planted" >/dev/null; then
-      fail "boundary self-test: the Future ban does not match \`$form\`"
+      fail "boundary self-test: the domain/core ban does not match \`$form\`"
     fi
   done
+  printf 'package p\n\n  import sttp.client4.*\n' >"$planted/Bad.scala"
+  if boundary_violation "$FORBIDDEN_IN_CODEC" 'self-test' "$clean" "$planted" >/dev/null; then
+    fail 'boundary self-test: the codec ban does not match indented `  import sttp.client4.*`'
+  fi
   printf 'package p\n\nimport scala.concurrent.duration.*\nimport scala.concurrent.duration.{Duration, FiniteDuration}\n' \
     >"$planted/Bad.scala"
   if ! boundary_violation "$FORBIDDEN_IN_DOMAIN_AND_CORE" 'self-test' "$clean" "$planted" >/dev/null; then
     fail "boundary self-test: scala.concurrent.duration was reported as a violation"
   fi
+
+  printf 'package p\n\nobject Bad:\n  val e = RuntimeException("x")\n' >"$planted/Bad.scala"
+  if boundary_violation --exclude "$ALLOWED_EXCEPTION_EXTENDS" "$FORBIDDEN_BARE_EXCEPTION" 'self-test' "$clean" "$planted" >/dev/null; then
+    fail 'boundary self-test: bare exception ban does not match `RuntimeException("x")`'
+  fi
+  printf 'package p\n\nfinal class Ok extends RuntimeException("x")\n' >"$planted/Bad.scala"
+  if ! boundary_violation --exclude "$ALLOWED_EXCEPTION_EXTENDS" "$FORBIDDEN_BARE_EXCEPTION" 'self-test' "$clean" "$planted" >/dev/null; then
+    fail 'boundary self-test: `final class Ok extends RuntimeException("x")` was reported as a violation'
+  fi
+
+  printf 'package p\n\nobject Bad:\n  val req = CodebergRequest.apply(???)\n' >"$planted/Bad.scala"
+  if boundary_violation "$FORBIDDEN_REQUEST_CTOR" 'self-test' "$clean" "$planted" >/dev/null; then
+    fail 'boundary self-test: CodebergRequest constructor ban does not match `CodebergRequest.apply(`'
+  fi
+
   rm -rf "$root"
-  echo "  self-test: a planted violation is seen, a duration import is not"
+  echo "  self-test: planted violations are seen, permitted forms are not"
 }
 
 # scala.concurrent.duration is fine everywhere — FiniteDuration is how timeouts
@@ -526,7 +559,8 @@ boundary_self_test() {
 # projection is the client module, and transport is Future-aware by design —
 # SttpHttpPort implements `HttpPort[Future]` over sttp's `Backend[Future]` — so
 # neither is in this list. Nor is codec: CONTRIBUTING.md § "Architecture
-# boundaries" gives it one rule, no sttp, and that is what is checked below.
+# boundaries" gives it one rule, no sttp (and no jsoniter-scala macros), and
+# that is what is checked below.
 # (An earlier version of this comment said "below the client module", which
 # would have included transport; the directory list never did.)
 #
@@ -544,11 +578,11 @@ boundary_self_test() {
 # there costs one alternation and catches the day somebody adds it, which is the
 # only day this check has anything to say.
 #
-# Matching imports rather than the build graph is deliberate: the graph already
-# gives domain and core no `mvnDeps` at all, so a violation needs a `mvnDeps`
-# edit as well as an import. This grep is what makes the import half fail
-# loudly, and it is also what covers the case where the offending symbol arrives
-# through a module that is on the graph.
+# Matching imports and qualified references rather than only the build graph is
+# deliberate: the graph already gives domain and core no `mvnDeps` at all, so a
+# violation needs a `mvnDeps` edit as well as a reference. This grep is what
+# makes the source half fail loudly, and it is also what covers the case where
+# the offending symbol arrives through a module that is on the graph.
 readonly FORBIDDEN_JSON='com\.github\.plokhotnyuk|upickle|ujson|io\.circe|play\.api\.libs\.json|zio\.json|com\.fasterxml\.jackson|org\.json4s|com\.google\.gson'
 
 # The concurrency half, in every spelling Scala allows: a plain import, a braced
@@ -563,7 +597,13 @@ readonly FORBIDDEN_JSON='com\.github\.plokhotnyuk|upickle|ujson|io\.circe|play\.
 # alternative must follow `scala.concurrent.` directly, and the braced
 # alternative names the banned members rather than matching any brace.
 readonly FORBIDDEN_CONCURRENT='scala\.concurrent\.(\{[^}]*\b(Future|ExecutionContext|Await|Promise|blocking)\b|\{[^}]*$|[*_]|(Future|ExecutionContext|Await|Promise|blocking)\b)'
-readonly FORBIDDEN_IN_DOMAIN_AND_CORE="^import (sttp|$FORBIDDEN_JSON)|$FORBIDDEN_CONCURRENT"
+# Requiring an identifier character after `sttp.` avoids matching prose ending in `sttp.`.
+readonly FORBIDDEN_IN_DOMAIN_AND_CORE="^[[:space:]]*import (sttp|$FORBIDDEN_JSON)|sttp\.[[:alnum:]_]|($FORBIDDEN_JSON)|$FORBIDDEN_CONCURRENT"
+readonly FORBIDDEN_IN_CODEC='^[[:space:]]*import sttp|sttp\.[[:alnum:]_]|jsoniter_scala\.macros'
+readonly FORBIDDEN_IN_TRANSPORT="^[[:space:]]*import ($FORBIDDEN_JSON)|($FORBIDDEN_JSON)"
+readonly FORBIDDEN_BARE_EXCEPTION='(^|[^.[:alnum:]_])(java\.lang\.)?(Exception|RuntimeException|IllegalStateException)\('
+readonly ALLOWED_EXCEPTION_EXTENDS='(:|[[:space:]])extends[[:space:]]+(java\.lang\.)?RuntimeException\('
+readonly FORBIDDEN_REQUEST_CTOR='(^|[^.[:alnum:]_])CodebergRequest(\.apply)?\('
 
 boundary_self_test
 
@@ -572,16 +612,16 @@ boundary_violation "$FORBIDDEN_IN_DOMAIN_AND_CORE" \
   'domain must depend on nothing but the standard library' modules/domain/src || boundaries_ok=false
 boundary_violation "$FORBIDDEN_IN_DOMAIN_AND_CORE" \
   'core must not know about sttp, a JSON library or Future' modules/core/src || boundaries_ok=false
-boundary_violation '^import sttp' \
-  'codec must not know about the transport' modules/codec/src || boundaries_ok=false
+boundary_violation "$FORBIDDEN_IN_CODEC" \
+  'codec must not know about the transport or jsoniter-scala macros' modules/codec/src || boundaries_ok=false
 # The mirror image of the line above, and stated in docs/adr/0003 as the reason
 # the unused sttp-upickle integration was dropped: the transport reads every
 # body as a String and hands it to codec, so the JSON library stays out of it.
-boundary_violation "^import ($FORBIDDEN_JSON)" \
+boundary_violation "$FORBIDDEN_IN_TRANSPORT" \
   'transport must not know about a JSON library — it reads bodies as String' modules/transport/src || boundaries_ok=false
 boundary_violation 'Await\.(result|ready)' \
   'Await is banned in production code' "${PRODUCTION_SRC[@]}" || boundaries_ok=false
-boundary_violation 'new (Exception|RuntimeException|IllegalStateException)\(' \
+boundary_violation --exclude "$ALLOWED_EXCEPTION_EXTENDS" "$FORBIDDEN_BARE_EXCEPTION" \
   'bare exceptions are banned — every failure carries a CallContext' "${PRODUCTION_SRC[@]}" || boundaries_ok=false
 # The security contract on `CodebergRequest` says no call site can set an
 # `Authorization` header, and the reason it holds is that no endpoint spells the
@@ -594,7 +634,7 @@ boundary_violation 'new (Exception|RuntimeException|IllegalStateException)\(' \
 # builds a request bearing an Authorization header on purpose, to prove the
 # transport strips it, and that test is the evidence for the other half of the
 # contract.
-boundary_violation '[^.[:alnum:]]CodebergRequest\(' \
+boundary_violation "$FORBIDDEN_REQUEST_CTOR" \
   'build requests with the CodebergRequest builders, not the constructor' \
   modules/codec/src modules/transport/src modules/client/src || boundaries_ok=false
 $boundaries_ok || fail "architecture boundaries"

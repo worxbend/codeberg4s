@@ -1,6 +1,6 @@
 package com.worxbend.codeberg4s
 
-import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.{Json, WireModel}
 import com.worxbend.codeberg4s.issues.LockIssue
 import com.worxbend.codeberg4s.issues.wire.{EditDeadlineOptionDto, IssueLockOptionDto}
 import com.worxbend.codeberg4s.organizations.wire.{AcceptTeamInviteOptionDto, TeamInviteDto}
@@ -11,6 +11,8 @@ import com.worxbend.codeberg4s.repositories.gitdata.CommitInclude
 import com.worxbend.codeberg4s.repositories.gitdata.wire.GitDataQueries
 
 import munit.FunSuite
+
+import scala.util.hashing.MurmurHash3
 
 import java.time.Instant
 
@@ -73,6 +75,41 @@ final class Forgejo17CodecSuite extends FunSuite:
     assertEquals(negNum.left.toOption.map(_.path.render), Some("$.steps[0].number"))
     assertEquals(negNum.left.toOption.map(_.message), Some("must not be negative"))
 
+  test("ActionRunJobDetailsDto handles omitted/null steps, malformed base arrays, sentinels, and path rebasing"):
+    Vector("""{"id":7}""", """{"id":7,"steps":null}""").foreach: body =>
+      val details = Json
+        .decode[ActionRunJobDetailsDto](body)
+        .flatMap(_.toDomain)
+        .fold(f => fail(s"decode failed for $body: $f"), identity)
+      assertEquals(details.job.id.value, 7L)
+      assertEquals(details.steps, Vector.empty)
+
+    val badNeeds = Json.decode[ActionRunJobDetailsDto]("""{"id":7,"needs":[42]}""")
+    assertEquals(badNeeds.left.toOption.map(_.path.render), Some("$.needs[0]"))
+
+    val badRunsOn = Json.decode[ActionRunJobDetailsDto]("""{"id":7,"runs_on":[42]}""")
+    assertEquals(badRunsOn.left.toOption.map(_.path.render), Some("$.runs_on[0]"))
+
+    val sentinelStep = Json
+      .decode[ActionRunJobStepDto](
+        """{"number":0,"name":"Setup","status":"unexpected_state","started":"0001-01-01T00:00:00Z","stopped":"1970-01-01T00:00:00Z"}"""
+      )
+      .flatMap(_.toDomain)
+      .fold(f => fail(s"decode failed: $f"), identity)
+    assertEquals(sentinelStep.status, None)
+    assertEquals(sentinelStep.startedAt, None)
+    assertEquals(sentinelStep.stoppedAt, None)
+
+    val rebasedBase = Json
+      .decode[ActionRunJobDetailsDto]("""{"name":"no-id"}""")
+      .flatMap(_.toDomainAt(JsonPath.Root.index(2)))
+    assertEquals(rebasedBase.left.toOption.map(_.path.render), Some("$[2].id"))
+
+    val rebasedStep = Json
+      .decode[ActionRunJobDetailsDto]("""{"id":7,"steps":[{"number":0},{"number":-1}]}""")
+      .flatMap(_.toDomainAt(JsonPath.Root.index(2)))
+    assertEquals(rebasedStep.left.toOption.map(_.path.render), Some("$[2].steps[1].number"))
+
   test("ActionRunJobStepDto decodes directly and rejects missing or negative step numbers"):
     val fullPayload =
       """{"number": 3, "name": "Build", "status": "running", "started": "2026-12-01T10:00:00Z", "stopped": "2026-12-01T10:01:00Z"}"""
@@ -113,6 +150,13 @@ final class Forgejo17CodecSuite extends FunSuite:
     )
     assertEquals(ActionQueries.jobLogsQuery(JobLogQuery.Empty), Nil)
     assertEquals(ActionQueries.jobLogs(Some(attempt)), List("attempt" -> "2"))
+
+    val stepZero  = JobStepNumber.from(0L).fold(e => fail(e.message), identity)
+    val textQuery = JobLogQuery.Empty.forStep(stepZero).matching("error").matchingCase.asText
+    assertEquals(
+      ActionQueries.jobLogsQuery(textQuery),
+      List("step" -> "0", "q" -> "error", "qi" -> "false", "format" -> "text"),
+    )
 
   test("GitDataQueries.compareInclude emits verification and files and drops stat"):
     val include = CommitInclude.Default.withStatIncluded.withoutVerification.withFilesIncluded
@@ -219,6 +263,43 @@ final class Forgejo17CodecSuite extends FunSuite:
     Vector(0L, -1L).foreach: badId =>
       val failed = Json.decode[TeamInviteDto](s"""{"id":$badId}""").flatMap(_.toDomain)
       assertEquals(failed.left.toOption.map(_.path.render), Some("$.id"))
+
+  test("TeamInviteDto handles zero-time expires_at sentinels, WireModel.all path rebasing, and SecretHash hashCode"):
+    Vector(
+      """{"id":20,"expires_at":"0001-01-01T00:00:00Z"}""",
+      """{"id":20,"expires_at":["0001-01-01T00:00:00Z"]}""",
+      """{"id":20,"expires_at":"1970-01-01T00:00:00Z"}""",
+    ).foreach: payload =>
+      val invite = Json
+        .decode[TeamInviteDto](payload)
+        .flatMap(_.toDomain)
+        .fold(f => fail(s"decode failed for $payload: $f"), identity)
+      assertEquals(invite.expiresAt, None, payload)
+
+    val listDtos = Json
+      .decode[Vector[TeamInviteDto]]("""[{"id":1},{"email":"missing-id@example.org"}]""")
+      .fold(f => fail(s"list decode failed: $f"), identity)
+    assertEquals(WireModel.all(JsonPath.Root, listDtos).left.toOption.map(_.path.render), Some("$[1].id"))
+
+    val nestedListDtos = Json
+      .decode[Vector[TeamInviteDto]]("""[{"id":1},{"id":2,"inviter":{"id":9}}]""")
+      .fold(f => fail(s"list decode failed: $f"), identity)
+    assertEquals(
+      WireModel.all(JsonPath.Root, nestedListDtos).left.toOption.map(_.path.render),
+      Some("$[1].inviter.login"),
+    )
+
+    val withTokenPayload = """{"id":7,"token":"super-secret-invite-tok"}"""
+    val first            = Json.decode[TeamInviteDto](withTokenPayload).fold(f => fail(f.message), identity)
+    val second           = Json.decode[TeamInviteDto](withTokenPayload).fold(f => fail(f.message), identity)
+    val withoutToken     = Json.decode[TeamInviteDto]("""{"id":7}""").fold(f => fail(f.message), identity)
+    assertEquals(first, second)
+    assertEquals(first.hashCode(), second.hashCode())
+    assertNotEquals(first.hashCode(), MurmurHash3.caseClassHash(first))
+    assertEquals(
+      withoutToken.hashCode(),
+      Json.decode[TeamInviteDto]("""{"id":7}""").fold(f => fail(f.message), identity).hashCode()
+    )
 
   test("AcceptTeamInviteOptionDto renders empty object or hide_membership flag"):
     assertEquals(AcceptTeamInviteOptionDto.render(AcceptTeamInvite.Empty), "{}")

@@ -108,7 +108,11 @@ object JsonDecoder:
 
   /** Reader for DTOs whose only additional boundary rule is that named arrays contain objects. */
   private[codeberg4s] def objectWithMembers[A](build: JsonFields => A, names: String*): JsonDecoder[A] =
-    checkedObjectOf(build)((fields, at) => NestedMembers.objectArrays(fields, at, names*))
+    names match
+      case Seq(single) =>
+        checkedObjectOf(build)((fields, at) => NestedMembers.objectArray(fields, at, single))
+      case _           =>
+        checkedObjectOf(build)((fields, at) => NestedMembers.objectArrays(fields, at, names*))
 
   /** Contextual reader for an object envelope carrying a decoded element array under `entriesKey`. */
   private[codeberg4s] def envelopeOf[A, E](entriesKey: String)(

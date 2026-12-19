@@ -43,7 +43,7 @@ jobs:
       validated-sha: ${{ steps.commit.outputs.sha }}
     name: verify.sh
     runs-on: ubuntu-latest
-    # The fast gate compiles five modules and runs ~3500 tests from a cold
+    # The fast gate compiles five modules and runs ~6200 tests from a cold
     # Coursier cache on a cache miss. 45 minutes is generous; a run that takes
     # longer has hung, not slowed down.
     timeout-minutes: 45
@@ -100,7 +100,7 @@ jobs:
   properties:
     name: verify.sh --properties
     runs-on: ubuntu-latest
-    # Nineteen ScalaCheck suites, compiled from a cold cache on a miss. Until
+    # Twenty-four ScalaCheck suites, compiled from a cold cache on a miss. Until
     # 2026-09-29 this job ran only in nightly.yml, which meant a property broken
     # by a pull request was found the following morning, after the merge. It
     # runs here now, on the same commit as the routine gate. 30 minutes is the

@@ -70,6 +70,14 @@ final case class ContentEntryDto(
     downloadUrl: Option[String],
 ) extends WireModel[ContentEntry]:
 
+  /** Renders the fields with any credential-bearing `submoduleGitUrl` masked, so logging a DTO cannot leak embedded URL
+    * credentials.
+    */
+  override def toString: String =
+    val safeSubmoduleGitUrl = com.worxbend.codeberg4s.repositories.admin.PushMirror.redactRemoteAddress(submoduleGitUrl)
+    s"ContentEntryDto($name,$path,$sha,$lastCommitSha,$lastCommitWhen,$contentType,$size,$encoding,$content,$target," +
+      s"$safeSubmoduleGitUrl,$url,$htmlUrl,$gitUrl,$downloadUrl)"
+
   /** Converts to the domain, reporting failure paths relative to `at`.
     *
     * Four things are required. `name`, `path` and `sha` identify the entry, and `path` and `sha` additionally go

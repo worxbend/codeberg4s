@@ -185,7 +185,7 @@ final class RepositoryPublishingApi private[codeberg4s] (pipeline: ApiPipeline[F
   def deleteReleaseByTag(owner: Owner, name: RepoName, tag: TagName): Future[Unit] =
     pipeline.callUnit(RepositoryPublishingApi.deleteReleaseByTagRequest(owner, name, tag), RetryEligibility.Never)
 
-  // --- release assets -------------------------------------------------------
+  // --- tags -----------------------------------------------------------------
 
   /** Creates a tag — `POST /repos/{owner}/{repo}/tags`.
     *

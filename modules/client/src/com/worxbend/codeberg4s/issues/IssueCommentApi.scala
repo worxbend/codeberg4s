@@ -41,8 +41,8 @@ import scala.concurrent.Future
   *   - [[com.worxbend.codeberg4s.CodebergError.Api]] with status `404` when the repository or the comment does not
   *     exist '''or''' is private to credentials the client does not have — Forgejo does not distinguish the two, on
   *     purpose — `401` when a token was required and none was sent, and `403` when the token lacks the scope. `422`
-  *     '''and''' `400` both mean the request was rejected as invalid, per `docs/HAZARDS.md` §4. Three of these
-  *     operations additionally declare a `500`, which arrives as an `Api` failure like any other status.
+  *     '''and''' `400` both mean the request was rejected as invalid, per `docs/HAZARDS.md` §4. All four operations
+  *     additionally declare a `500`, which arrives as an `Api` failure like any other status.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
   *     names the offending field.

@@ -73,6 +73,13 @@ final class ActionSecrecySuite extends FunSuite:
       Some("runnerRegistrationToken"),
     )
 
+  test("a registration token rejects Unicode-only whitespace without echoing input"):
+    Vector("\u2003", "\u3000", " \u2003\u3000\n ").foreach: blank =>
+      assertEquals(
+        RunnerRegistrationToken.from(blank),
+        Left(ValidationError("runnerRegistrationToken", "must not be blank")),
+      )
+
   test("a registration token with an edge control character is rejected, not trimmed into a credential"):
     val rejected = Left(ValidationError("runnerRegistrationToken", "must not contain a control character"))
 

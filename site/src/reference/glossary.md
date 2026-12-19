@@ -148,8 +148,9 @@ The **convenience rail** is the method on the group: `client.repos.get(...)`
 returns `Future[Repository]` and fails the `Future` with `CodebergException`.
 
 The **typed rail** is the same operation under `.attempt`:
-`client.repos.attempt.get(...)` returns `Future[Either[CodebergError, Repository]]`
-and never fails.
+`client.repos.attempt.get(...)` returns `Future[Either[CodebergError, Repository]]`,
+turning library `CodebergError` failures into `Left` while defects,
+closed-client lifecycle failures, and fatal effects remain failed `Future`s.
 
 They are one implementation. `.attempt` is the convenience rail with its failure
 channel materialised, so the two cannot drift. Pick one per call site; see

@@ -165,13 +165,8 @@ object FutureTimer:
 
     def attach(task: ScheduledFuture[?]): Unit =
       val armed = SlotState.Scheduled(task)
-      if compareAndSet(SlotState.Unassigned, armed) then
-        if timer.closed.get() && compareAndSet(armed, SlotState.Cancelled) then
-          task.cancel(false).discard
-      else
-        get() match
-          case SlotState.Cancelled => task.cancel(false).discard
-          case _                   => ()
+      if compareAndSet(SlotState.Unassigned, armed) && timer.closed.get() && compareAndSet(armed, SlotState.Cancelled)
+      then task.cancel(false).discard
 
     def failAdmission(reason: Throwable): Unit =
       markDone()
@@ -187,15 +182,12 @@ object FutureTimer:
     @tailrec
     private def claimCancel(): Boolean =
       get() match
-        case SlotState.Unassigned              =>
-          if compareAndSet(SlotState.Unassigned, SlotState.Cancelled) then true
-          else claimCancel()
         case state @ SlotState.Scheduled(task) =>
           if compareAndSet(state, SlotState.Cancelled) then
             task.cancel(false).discard
             true
           else claimCancel()
-        case SlotState.Done | SlotState.Cancelled => false
+        case SlotState.Unassigned | SlotState.Done | SlotState.Cancelled => false
 
   private final class SleepCancelledException(message: String)
       extends CancellationException(message)

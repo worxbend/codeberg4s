@@ -30,8 +30,11 @@ import scala.concurrent.Future
   *
   * ==Failures==
   *
-  * The four remote failures are exactly those [[RepositoryHookApi]] lists, and are not repeated here. What is worth
-  * repeating is that `403` is the ordinary answer to any write from a non-administrator, and that
+  * Every operation here can produce the same four remote failures [[RepositoryHookApi]] lists (`Api`, `Transport`,
+  * `DecodingFailed`, `RetriesExhausted`), and unlike [[RepositoryHookApi]]'s webhook routes, these routes are
+  * non-sensitive: decoding failures report the offending field `path` and a bounded body excerpt, and non-2xx API
+  * errors retain server error fields and [[com.worxbend.codeberg4s.CallContext.requestId]]. What is worth repeating is
+  * that `403` is the ordinary answer to any write from a non-administrator, and that
   * [[com.worxbend.codeberg4s.CodebergError.Validation]] is never produced: a flag that could forge a path is rejected
   * by [[RepositoryFlag.from]] before a client is involved.
   *

@@ -8,13 +8,12 @@ import com.worxbend.codeberg4s.syntax.discard
 
 import munit.FunSuite
 
-import scala.concurrent.ExecutionContext
-import scala.concurrent.Future
-import scala.util.Failure
-import scala.util.Success
-import scala.util.Try
+import scala.concurrent.{ExecutionContext, Future, Promise}
+import scala.util.{Failure, Success, Try}
 
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{CancellationException, RejectedExecutionException}
 
 /** The `Future` instance of [[com.worxbend.codeberg4s.core.Exec]].
   *
@@ -80,10 +79,108 @@ final class FutureExecSuite extends FunSuite:
     assertEquals(context.queued, 0, "already-completed safe CodebergException must not enqueue an EC task")
 
     val withOrdinaryCause = CodebergException(Failed)
-    withOrdinaryCause.initCause(java.io.IOException("ordinary cause")).discard
+    withOrdinaryCause.initCause(IOException("ordinary cause")).discard
     val wrappedSafe       = exec.attempt(Future.failed[Int](withOrdinaryCause))
     assertEquals(wrappedSafe.value, Some(Success(Left(Failed))))
     assertEquals(context.queued, 0, "safe CodebergException with ordinary cause must not enqueue an EC task")
+
+  test("attempt fast-paths already-failed defects, lifecycle errors, and unsafe wrappers on a rejecting EC"):
+    val dispatches  = AtomicInteger(0)
+    val rejectingEc = new ExecutionContext:
+      override def execute(runnable: Runnable): Unit     =
+        dispatches.incrementAndGet().discard
+        throw RejectedExecutionException("rejecting EC must not be called for completed futures")
+      override def reportFailure(cause: Throwable): Unit = cause.discard
+    val exec        = FutureExec(using rejectingEc)
+
+    val lifecycle = CancellationException("timer closed")
+    val fatal     = LinkageError("synthetic fatal")
+    val interrupt = InterruptedException("synthetic interrupt")
+
+    Vector[Throwable](Defect, lifecycle, fatal, interrupt).foreach: error =>
+      val failed   = Future.failed[Int](error)
+      val expected = failed.value match
+        case Some(Failure(original)) => original
+        case other                   => fail(s"expected already-failed Future fixture, got $other")
+      val out      = exec.attempt(failed)
+      out.value match
+        case Some(Failure(delivered)) =>
+          assert(delivered.eq(expected), s"exact Throwable identity changed for ${error.getClass.getSimpleName}")
+        case other                    =>
+          fail(s"expected immediate failure for ${error.getClass.getSimpleName}, got $other")
+
+    Vector[() => Throwable](
+      () => LinkageError("synthetic nested fatal"),
+      () => InterruptedException("synthetic nested interrupt"),
+    ).foreach: mkUnsafe =>
+      val reads        = AtomicInteger(0)
+      val countingNode = new IOException("counting wrapper", mkUnsafe()):
+        override def getCause: Throwable =
+          reads.incrementAndGet().discard
+          super.getCause
+      val primary      = CodebergException(Failed)
+      primary.initCause(countingNode).discard
+
+      val out = exec.attempt(Future.failed[Int](primary))
+      out.value match
+        case Some(Failure(delivered)) =>
+          assert(delivered.eq(primary), "unsafe CodebergException did not preserve exact Throwable identity")
+        case other                    =>
+          fail(s"unsafe CodebergException did not stay failed: $other")
+      assertEquals(reads.get(), 1, "unsafe CodebergException cause graph must be traversed only once")
+
+    assertEquals(dispatches.get(), 0, "already-failed futures must trigger zero EC dispatches")
+
+  test("attempt handles pending Promise futures completing asynchronously across all outcomes"):
+    val context = QueuedExecutionContext()
+    val exec    = execOn(context)
+
+    val okPromise = Promise[Int]()
+    val okFuture  = exec.attempt(okPromise.future)
+    assertEquals(okFuture.value, None)
+    assertEquals(context.queued, 0)
+    okPromise.success(99)
+    assertEquals(okFuture.value, None)
+    assert(context.queued > 0, "pending Promise completion must schedule transform on EC")
+    assertEquals(settled(okFuture, context), Success(Right(99)))
+
+    val safePromise = Promise[Int]()
+    val safeFuture  = exec.attempt(safePromise.future)
+    assertEquals(safeFuture.value, None)
+    safePromise.failure(CodebergException(Failed))
+    assertEquals(safeFuture.value, None)
+    assertEquals(settled(safeFuture, context), Success(Left(Failed)))
+
+    val defectPromise = Promise[Int]()
+    val defectFuture  = exec.attempt(defectPromise.future)
+    assertEquals(defectFuture.value, None)
+    defectPromise.failure(Defect)
+    assertEquals(defectFuture.value, None)
+    settled(defectFuture, context) match
+      case Failure(delivered) => assert(delivered.eq(Defect), "raw defect identity changed across async Promise")
+      case other              => fail(s"expected raw defect failure, got $other")
+
+    for
+      (label, mkUnsafe) <- List[(String, () => Throwable)](
+                             ("fatal", ()     => LinkageError("synthetic async fatal")),
+                             ("interrupt", () => InterruptedException("synthetic async interrupt")),
+                           )
+      suppressed        <- List(false, true)
+    do
+      val primary = CodebergException(Failed)
+      val unsafe  = mkUnsafe()
+      if suppressed then primary.addSuppressed(unsafe)
+      else primary.initCause(unsafe).discard
+      val promise = Promise[Int]()
+      val result  = exec.attempt(promise.future)
+      assertEquals(result.value, None, s"$label (${if suppressed then "suppressed" else "cause"}) must start pending")
+      promise.failure(primary)
+      assertEquals(result.value, None, s"$label completion must wait for EC drain")
+      settled(result, context) match
+        case Failure(delivered) =>
+          assert(delivered.eq(primary), s"async poisoned CodebergException ($label) lost Throwable identity")
+        case other              =>
+          fail(s"async poisoned CodebergException ($label) was not kept failed: $other")
 
   test("suspend does not evaluate its thunk before the effect it belongs to runs"):
     val context = QueuedExecutionContext()

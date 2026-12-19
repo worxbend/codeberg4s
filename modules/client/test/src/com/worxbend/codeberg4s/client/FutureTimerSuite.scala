@@ -538,6 +538,80 @@ final class FutureTimerSuite extends FunSuite:
       try timer.close()
       finally scheduler.dispose()
 
+  test("canceling an armed sleep after timer.close preserves the close outcome and leaves no pending promises"):
+    val scheduler = FutureTimerTestScheduler()
+    val timer     = FutureTimerTestScheduler.timer(scheduler)
+    try
+      val armed = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+      timer.close()
+
+      val closedOutcome = armed.effect.value
+      closedOutcome match
+        case Some(Failure(err: CancellationException)) =>
+          assertEquals(err.getMessage, "codeberg4s timer closed while a retry was still waiting")
+        case other                                     =>
+          fail(s"expected close CancellationException before armed.cancel(), got $other")
+
+      armed.cancel()
+      armed.cancel()
+
+      assertEquals(armed.effect.value, closedOutcome, "armed.cancel() after close must not alter the settled outcome")
+      assert(scheduler.onlyTask.isCancelled, "scheduled task must remain cancelled")
+      assertEquals(FutureTimerSuite.pendingCount(timer), 0)
+      assertEquals(scheduler.originExecutions, 0)
+    finally
+      try timer.close()
+      finally scheduler.dispose()
+
+  test("concurrent armed.cancel and dequeued task completion settle exactly once with a consistent outcome"):
+    val workers = Executors.newFixedThreadPool(2)
+    try
+      (1 to 64).foreach: round =>
+        val scheduler   = FutureTimerTestScheduler()
+        val timer       = FutureTimerTestScheduler.timer(scheduler)
+        val ready       = CountDownLatch(2)
+        val start       = CountDownLatch(1)
+        val completions = AtomicInteger(0)
+        try
+          val armed             = timer.sleepCancelable(FutureTimerSuite.UnreachableDelay)
+          armed.effect.onComplete(_ => completions.incrementAndGet().discard)(using ExecutionContext.parasitic)
+          val dequeued          = scheduler.onlyTask
+          scheduler.dequeue(dequeued)
+          def enterRace(): Unit =
+            ready.countDown()
+            FutureTimerSuite.awaitGate(start, s"cancel/run race start round $round")
+          val cancelWorker      = workers.submit[Unit](new Callable[Unit]:
+            override def call(): Unit =
+              enterRace()
+              armed.cancel())
+          val runWorker         = workers.submit[Unit](new Callable[Unit]:
+            override def call(): Unit =
+              enterRace()
+              dequeued.run())
+          FutureTimerSuite.awaitGate(ready, s"cancel/run race participants round $round")
+          start.countDown()
+          cancelWorker.get(5L, TimeUnit.SECONDS)
+          runWorker.get(5L, TimeUnit.SECONDS)
+          val outcome           = Try(Await.result(armed.effect, FutureTimerSuite.CompletionBound))
+          outcome match
+            case Success(())                         => ()
+            case Failure(err: CancellationException) =>
+              assertEquals(err.getMessage, "codeberg4s timer sleep cancelled", s"round $round: unexpected message")
+            case other                               =>
+              fail(s"round $round: cancel/run race did not settle cleanly: $other")
+          val settled           = armed.effect.value
+          armed.cancel()
+          dequeued.run()
+          timer.close()
+          assertEquals(armed.effect.value, settled, s"round $round: late cancel/run/close changed settled outcome")
+          assertEquals(completions.get(), 1, s"round $round: callback count")
+          assertEquals(FutureTimerSuite.pendingCount(timer), 0, s"round $round: leaked pending promise")
+        finally
+          start.countDown()
+          try timer.close()
+          finally scheduler.dispose()
+    finally FutureTimerSuite.stopWorkers(workers)
+
   test("a fatal throw from scheduler.schedule propagates without leaking the registered promise in pending"):
     val scheduler = FutureTimerTestScheduler()
     val timer     = FutureTimerTestScheduler.timer(scheduler)

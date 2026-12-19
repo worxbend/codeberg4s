@@ -31,19 +31,21 @@ import scala.concurrent.{Await, ExecutionContext, Future}
   *
   *   - '''Callbacks run on the client's execution path.''' One that blocks slows every request down. Hand work to the
   *     application's own executor rather than doing it inline; this example prints, which is cheap and is the point.
-  *   - '''A telemetry failure never fails the call it observed.''' Instrumentation that breaks must not break the
-  *     application it instruments.
+  *   - '''A non-fatal telemetry failure never fails the call it observed.''' Non-fatal sink errors are isolated so
+  *     broken instrumentation does not break the application it instruments; fatal and interrupt causes still
+  *     propagate.
   *   - '''`onRequest` fires once per attempt.''' A retried call produces several, which is exactly how a retry storm
   *     becomes visible.
   *   - '''`onError` fires once per failed attempt, and once more for the failure the caller finally receives.''' A line
   *     appearing twice is the contract, not a bug.
   *
-  * ==Nothing here can leak a credential==
+  * ==Diagnostic redaction boundary==
   *
-  * A [[com.worxbend.codeberg4s.CallContext]] carries the redacted URI — the client's request pipeline redacts it before
-  * the context is built, and nothing downstream re-derives a URI from the configuration — and a
-  * [[com.worxbend.codeberg4s.CodebergError]] renders through `describe`, which is built only from that context and from
-  * server-supplied text. An implementation therefore cannot leak a token by logging what it is handed.
+  * Before a [[com.worxbend.codeberg4s.CallContext]] or [[com.worxbend.codeberg4s.CodebergError]] reaches telemetry or
+  * callers, the client redacts the URI, scrubs configured credentials from diagnostic fields before clipping, and
+  * withholds payload-derived failure material on sensitive operations. Ordinary server text remains untrusted and is
+  * not scanned for arbitrary unrelated or transformed secrets, so a production sink should keep its normal log policy
+  * and escaping rules.
   */
 object ObservingRequests:
 

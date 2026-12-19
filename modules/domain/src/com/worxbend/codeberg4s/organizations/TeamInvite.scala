@@ -59,12 +59,15 @@ object TeamInviteToken:
   /** The mask returned by [[TeamInviteToken.redacted]] and by `toString`. */
   val Redacted: String = "***"
 
-  /** Parses an invitation token, trimming surrounding whitespace and rejecting blank values or control characters.
+  /** Parses an invitation token, trimming surrounding whitespace and rejecting blank values (including Unicode-only
+    * whitespace) or control characters.
     *
     * The returned [[ValidationError]] reports on `"teamInviteToken"` and never echoes the rejected input.
     */
   def from(value: String): Either[ValidationError, TeamInviteToken] =
-    TrimmedText.from("teamInviteToken", value).map(new TeamInviteToken(_))
+    TrimmedText.from("teamInviteToken", value).flatMap: trimmed =>
+      if trimmed.isBlank then Left(ValidationError("teamInviteToken", "must not be blank"))
+      else Right(new TeamInviteToken(trimmed))
 
 /** An invitation of a user (or email address) to join a team — Forgejo's `TeamInvite` model.
   *

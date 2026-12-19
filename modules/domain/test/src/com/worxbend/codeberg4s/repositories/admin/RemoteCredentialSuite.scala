@@ -117,7 +117,11 @@ final class RemoteCredentialSuite extends FunSuite:
       "https://TOKEN@example.test/a/b.git"      -> Vector("TOKEN@"),
       "//bot:SECRET@example.test/a/b.git"       -> Vector("bot:", "SECRET"),
       "ssh://git:SECRET@example.test/a/b.git"   -> Vector("git:", "SECRET"),
+      "ssh://git:p?SECRET@example.test/a/b.git" -> Vector("git:", "p?SECRET"),
+      "ssh://git:p#SECRET@example.test/a/b.git" -> Vector("git:", "p#SECRET"),
       "git:SECRET@example.test:a/b.git"         -> Vector("git:", "SECRET"),
+      "git:p#SECRET@example.test:a/b.git"       -> Vector("git:", "p#SECRET"),
+      "alice@corp:SECRET@example.test:a/b.git"  -> Vector("alice@corp:", "SECRET"),
     ).foreach: (remote, leakedMarkers) =>
       val command  = CreatePushMirror.to(remote)
       val rendered = command.toString
@@ -130,6 +134,9 @@ final class RemoteCredentialSuite extends FunSuite:
     Vector(
       "ssh://git@example.test/a/b.git",
       "git@example.test:a/b.git",
+      "git@example.test:@org/repo.git",
+      "git@example.test:repo@v2.git",
+      "git@[::1]:@org/repo.git",
       "https://example.test/a/b.git",
     ).foreach: remote =>
       val rendered = CreatePushMirror.to(remote).toString

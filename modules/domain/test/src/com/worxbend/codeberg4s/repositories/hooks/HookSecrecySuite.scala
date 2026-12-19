@@ -143,6 +143,35 @@ final class HookSecrecySuite extends FunSuite:
     assertEquals(written.entries, Map.empty[String, String])
     assertEquals(read.entries, Map.empty[String, String])
 
+  test("Unicode-whitespace and ASCII-control padded keys and URLs are still refused"):
+    val paddedKeys = Vector(
+      "\u2003secret\u3000"               -> "hunter2",
+      "\u0000secret"                     -> "hunter2",
+      "\u3000AUTHORIZATION_HEADER\u2003" -> "token abc123",
+      "\u0000authorization_header"       -> "token abc123",
+      "\u2003url\u3000"                  -> UserInfoUrl,
+      "\u0000URL"                        -> UserInfoUrl,
+    )
+    paddedKeys.foreach: (key, value) =>
+      val fromMap  = HookConfig.from(Map(key -> value))
+      val viaEntry = HookConfig.Empty.withEntry(key, value)
+      assertEquals(fromMap.entries, Map.empty[String, String], s"from kept refused key '$key'")
+      assertEquals(viaEntry.entries, Map.empty[String, String], s"withEntry kept refused key '$key'")
+
+    Vector(
+      "\u2003https://bot:token@hooks.example/hook",
+      "\u3000//bot:token@hooks.example/hook",
+      "\u2003ssh://git:token@hooks.example/hook",
+      "\u0000https://bot:token@hooks.example/hook",
+      "\u0000//bot:token@hooks.example/hook",
+    ).foreach: paddedUrl =>
+      val ofConfig   = HookConfig.of(paddedUrl, HookContentType.Json)
+      val fromConfig = HookConfig.from(Map("url" -> paddedUrl))
+      assertEquals(ofConfig.url, None, s"HookConfig.of kept '$paddedUrl'")
+      assertEquals(fromConfig.url, None, s"HookConfig.from kept '$paddedUrl'")
+      assert(!ofConfig.toString.contains("token"), ofConfig.toString)
+      assert(!fromConfig.toString.contains("token"), fromConfig.toString)
+
   test("an at sign in the webhook path is not user information"):
     val url = "https://hooks.example/services/@me"
 

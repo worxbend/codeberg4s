@@ -1,15 +1,20 @@
 package com.worxbend.codeberg4s.paging
 
+import com.worxbend.codeberg4s.client.QueuedExecutionContext
 import com.worxbend.codeberg4s.core.{CodebergResponse, Pages, ResponseBody}
 import com.worxbend.codeberg4s.syntax.discard
 import com.worxbend.codeberg4s.{CodebergError, CodebergException, PropertyBase}
 
 import org.scalacheck.Prop.forAll
-import org.scalacheck.{Gen, Prop}
+import org.scalacheck.rng.Seed
+import org.scalacheck.util.Pretty
+import org.scalacheck.{Gen, Prop, Test}
 
 import scala.collection.mutable.ListBuffer
-import scala.concurrent.{ExecutionContext, Future}
+import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.util.{Failure, Success, Try}
+
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Property-based laws for [[PageWalk]] across both rails and its composition with [[Pages.from]]. */
 final class PageWalkProps extends PropertyBase:
@@ -282,3 +287,141 @@ final class PageWalkProps extends PropertyBase:
       ))).label("sequential pages") &&
       Prop.propBoolean(requested.forall(_.size.equals(requestedSize))).label("page size preserved")
     }
+
+  property("deferred-async walks under QueuedExecutionContext fetch strictly sequentially and match sync walks"):
+    forAll(chainGen) { fixture =>
+      val syncVisited = ListBuffer.empty[PageNumber]
+      val syncOutcome = settled(PageWalk.all(fixture.start) { params =>
+        syncVisited.append(params.page)
+        Future.successful(fixture.pageAt(params))
+      })
+
+      val ec          = QueuedExecutionContext()
+      val asyncVisits = ListBuffer.empty[PageNumber]
+      val inFlight    = AtomicInteger(0)
+      val maxInFlight = AtomicInteger(0)
+      val asyncFuture = PageWalk.all(fixture.start) { params =>
+        val active  = inFlight.incrementAndGet()
+        maxInFlight.accumulateAndGet(active, math.max).discard
+        asyncVisits.append(params.page)
+        val promise = Promise[Page[Int]]()
+        ec.execute: () =>
+          inFlight.decrementAndGet().discard
+          promise.success(fixture.pageAt(params)).discard
+        promise.future
+      }(using ec)
+
+      val zeroBeforeDrain = asyncVisits.isEmpty && inFlight.get() == 0 && asyncFuture.value.isEmpty
+      ec.runAll()
+
+      val attemptEc       = QueuedExecutionContext()
+      val attemptVisits   = ListBuffer.empty[PageNumber]
+      val attemptInFlight = AtomicInteger(0)
+      val attemptMax      = AtomicInteger(0)
+      val attemptFuture   = PageWalk.attempt.all(fixture.start) { params =>
+        val active  = attemptInFlight.incrementAndGet()
+        attemptMax.accumulateAndGet(active, math.max).discard
+        attemptVisits.append(params.page)
+        val promise = Promise[Either[CodebergError, Page[Int]]]()
+        attemptEc.execute: () =>
+          attemptInFlight.decrementAndGet().discard
+          promise.success(Right(fixture.pageAt(params))).discard
+        promise.future
+      }(using attemptEc)
+
+      val attemptZeroBeforeDrain =
+        attemptVisits.isEmpty && attemptInFlight.get() == 0 && attemptFuture.value.isEmpty
+      attemptEc.runAll()
+
+      val expectedAttempt = syncOutcome.map(Right(_))
+
+      Prop.propBoolean(zeroBeforeDrain).label("Future rail fetched eagerly before EC drain") &&
+      Prop.propBoolean(attemptZeroBeforeDrain).label("Attempt rail fetched eagerly before EC drain") &&
+      Prop.propBoolean(maxInFlight.get() == 1).label(s"Future rail overlapped fetches: max=${maxInFlight.get()}") &&
+      Prop.propBoolean(attemptMax.get() == 1).label(s"Attempt rail overlapped fetches: max=${attemptMax.get()}") &&
+      Prop.propBoolean(inFlight.get() == 0 && attemptInFlight.get() == 0).label("in-flight fetches leaked") &&
+      Prop.propBoolean(
+        asyncFuture.value.contains(syncOutcome)
+      ).label(s"Future parity: ${asyncFuture.value} != $syncOutcome") &&
+      Prop.propBoolean(attemptFuture.value.contains(expectedAttempt))
+        .label(s"Attempt parity: ${attemptFuture.value} != $expectedAttempt") &&
+      Prop.propBoolean(asyncVisits.toVector.equals(syncVisited.toVector)).label("Future visit order parity") &&
+      Prop.propBoolean(attemptVisits.toVector.equals(syncVisited.toVector)).label("Attempt visit order parity")
+    }
+
+  private enum UnboundedPattern:
+    case Linear
+    case Step(delta: Int)
+    case SelfCycle
+    case ShortCycle(length: Int)
+
+  private val unboundedGen: Gen[(Int, PageSize, UnboundedPattern)] =
+    for
+      startNum <- Gen.choose(1, 50)
+      size     <- pageSizeGen
+      pattern  <- Gen.oneOf(
+                    Gen.const(UnboundedPattern.Linear),
+                    Gen.choose(2, 5).map(UnboundedPattern.Step.apply),
+                    Gen.const(UnboundedPattern.SelfCycle),
+                    Gen.choose(2, 7).map(UnboundedPattern.ShortCycle.apply),
+                  )
+    yield (startNum, size, pattern)
+
+  test("unbounded and cyclic rel=next links stop at PageWalk.MaxPages with WalkTruncated on both rails"):
+    val prop = forAll(unboundedGen) {
+      case (startNum, size, pattern) =>
+        def nextPageOf(current: Int): Int = pattern match
+          case UnboundedPattern.Linear          => current + 1
+          case UnboundedPattern.Step(delta)     => current + delta
+          case UnboundedPattern.SelfCycle       => current
+          case UnboundedPattern.ShortCycle(len) => startNum + ((current - startNum + 1) % len)
+
+        val expectedRefused: Int = pattern match
+          case UnboundedPattern.Linear          => startNum + PageWalk.MaxPages
+          case UnboundedPattern.Step(delta)     => startNum + delta * PageWalk.MaxPages
+          case UnboundedPattern.SelfCycle       => startNum
+          case UnboundedPattern.ShortCycle(len) => startNum + (PageWalk.MaxPages % len)
+
+        def pageFor(params: PageParams): Page[Int] =
+          val nextNum = nextPageOf(params.page.value)
+          pattern match
+            case UnboundedPattern.Linear    | UnboundedPattern.Step(_)       =>
+              val link     =
+                s"""<https://forge.example/api/v1/items?page=$nextNum&limit=${params.size.value}>; rel="next""""
+              val response = CodebergResponse(200, Map("Link" -> List(link)), ResponseBody.utf8("[]"))
+              Pages.from(response, params, Vector.empty[Int])
+            case UnboundedPattern.SelfCycle | UnboundedPattern.ShortCycle(_) =>
+              // Pages.from rejects non-increasing rel="next" links; pass cyclic Page values directly to verify
+              // PageWalk's own MaxPages truncation guard independently of Pages.from.
+              Page(Vector.empty[Int], params, None, Some(pageNumber(nextNum)), None)
+
+        val start        = PageParams(pageNumber(startNum), size)
+        val futureCalls  = AtomicInteger(0)
+        val attemptCalls = AtomicInteger(0)
+
+        val futureOutcome  = settled(PageWalk.fold(start, 0) { params =>
+          futureCalls.incrementAndGet().discard
+          Future.successful(pageFor(params))
+        }((count, _) => count + 1))
+        val attemptOutcome = settled(PageWalk.attempt.fold(start, 0) { params =>
+          attemptCalls.incrementAndGet().discard
+          Future.successful(Right(pageFor(params)))
+        }((count, _) => count + 1))
+
+        val expectedError = CodebergError.WalkTruncated(PageWalk.MaxPages, PageParams(pageNumber(expectedRefused), size))
+
+        Prop.propBoolean(futureCalls.get() == PageWalk.MaxPages)
+          .label(s"Future calls: ${futureCalls.get()} != ${PageWalk.MaxPages}") &&
+        Prop.propBoolean(attemptCalls.get() == PageWalk.MaxPages)
+          .label(s"Attempt calls: ${attemptCalls.get()} != ${PageWalk.MaxPages}") &&
+        Prop.propBoolean(futureOutcome.equals(Failure(CodebergException(expectedError))))
+          .label(s"Future outcome: $futureOutcome != $expectedError") &&
+        Prop.propBoolean(attemptOutcome.equals(Success(Left(expectedError))))
+          .label(s"Attempt outcome: $attemptOutcome != $expectedError")
+    }
+
+    val params = scalaCheckTestParameters
+      .withMinSuccessfulTests(16)
+      .withInitialSeed(Seed(PropertyBase.SeedValue))
+    val result = Test.check(params, prop)
+    assert(result.passed, Pretty.pretty(result))

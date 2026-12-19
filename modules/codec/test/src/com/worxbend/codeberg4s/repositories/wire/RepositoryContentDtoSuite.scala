@@ -1,11 +1,9 @@
 package com.worxbend.codeberg4s.repositories.wire
 
-import com.worxbend.codeberg4s.codec.GoldenFixtures
-import com.worxbend.codeberg4s.codec.Json
+import com.worxbend.codeberg4s.codec.{GoldenFixtures, Json}
 import com.worxbend.codeberg4s.core.DecodeFailure
-import com.worxbend.codeberg4s.repositories.ContentEntry
-import com.worxbend.codeberg4s.repositories.ContentKind
-import com.worxbend.codeberg4s.repositories.RepositoryContent
+import com.worxbend.codeberg4s.repositories.admin.RemoteCredential
+import com.worxbend.codeberg4s.repositories.{ContentEntry, ContentKind, RepositoryContent}
 
 import munit.FunSuite
 
@@ -101,6 +99,49 @@ final class RepositoryContentDtoSuite extends FunSuite with GoldenFixtures:
     val body = """{"name": "", "path": "x", "sha": "abcdef12", "type": "file", "last_commit_sha": "../nope"}"""
 
     assertEquals(failure(body), Some("$.name"))
+
+  test("ContentEntryDto and RepositoryContentDto mask credential-bearing submodule_git_url in toString"):
+    val secretUrl  = "https://token-user:super-secret-pass@codeberg.org/org/sub.git"
+    val sshPassUrl = "ssh://git:ssh-secret-pass@codeberg.org/org/sub.git"
+    val cleanSsh   = "git@codeberg.org:org/sub.git"
+    val sshScheme  = "ssh://git@codeberg.org/org/sub.git"
+
+    val secretBody =
+      s"""{"name":"sub","path":"sub","sha":"abcdef12","type":"submodule","submodule_git_url":"$secretUrl"}"""
+    val sshPwBody  =
+      s"""{"name":"sub","path":"sub","sha":"abcdef12","type":"submodule","submodule_git_url":"$sshPassUrl"}"""
+    val cleanBody  =
+      s"""{"name":"sub","path":"sub","sha":"abcdef12","type":"submodule","submodule_git_url":"$cleanSsh"}"""
+    val schemeBody =
+      s"""{"name":"sub","path":"sub","sha":"abcdef12","type":"submodule","submodule_git_url":"$sshScheme"}"""
+
+    val secretEntry = Json.decode[ContentEntryDto](secretBody).fold(f => fail(f.message), identity)
+    assertEquals(secretEntry.submoduleGitUrl, Some(secretUrl))
+    assert(!secretEntry.toString.contains("super-secret-pass"), secretEntry.toString)
+    assert(!secretEntry.toString.contains("token-user"), secretEntry.toString)
+    assert(secretEntry.toString.contains(s"Some(${RemoteCredential.Redacted})"), secretEntry.toString)
+
+    val sshPwEntry = Json.decode[ContentEntryDto](sshPwBody).fold(f => fail(f.message), identity)
+    assertEquals(sshPwEntry.submoduleGitUrl, Some(sshPassUrl))
+    assert(!sshPwEntry.toString.contains("ssh-secret-pass"), sshPwEntry.toString)
+    assert(sshPwEntry.toString.contains(s"Some(${RemoteCredential.Redacted})"), sshPwEntry.toString)
+
+    val cleanEntry = Json.decode[ContentEntryDto](cleanBody).fold(f => fail(f.message), identity)
+    assertEquals(cleanEntry.submoduleGitUrl, Some(cleanSsh))
+    assert(cleanEntry.toString.contains(s"Some($cleanSsh)"), cleanEntry.toString)
+
+    val schemeEntry = Json.decode[ContentEntryDto](schemeBody).fold(f => fail(f.message), identity)
+    assertEquals(schemeEntry.submoduleGitUrl, Some(sshScheme))
+    assert(schemeEntry.toString.contains(s"Some($sshScheme)"), schemeEntry.toString)
+
+    val singleDto = Json.decode[RepositoryContentDto](secretBody).fold(f => fail(f.message), identity)
+    assert(!singleDto.toString.contains("super-secret-pass"), singleDto.toString)
+    assert(singleDto.toString.contains(RemoteCredential.Redacted), singleDto.toString)
+
+    val listingDto = Json.decode[RepositoryContentDto](s"[$secretBody,$cleanBody]").fold(f => fail(f.message), identity)
+    assert(!listingDto.toString.contains("super-secret-pass"), listingDto.toString)
+    assert(listingDto.toString.contains(RemoteCredential.Redacted), listingDto.toString)
+    assert(listingDto.toString.contains(cleanSsh), listingDto.toString)
 
   private def decoded(fixture: String): RepositoryContent =
     convert(golden(fixture)) match

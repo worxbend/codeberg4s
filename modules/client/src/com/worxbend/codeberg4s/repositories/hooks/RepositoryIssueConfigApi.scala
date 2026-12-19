@@ -30,9 +30,12 @@ import scala.concurrent.Future
   *
   * ==Failures==
   *
-  * The four remote failures are exactly those [[RepositoryHookApi]] lists, and are not repeated here. The only status
-  * the spec declares for these three operations is `404`, which covers a repository that does not exist, one that is
-  * invisible to these credentials, and one whose issue tracker is disabled.
+  * Every operation here can produce the same four remote failures [[RepositoryHookApi]] lists (`Api`, `Transport`,
+  * `DecodingFailed`, `RetriesExhausted`), and unlike [[RepositoryHookApi]]'s webhook routes, these routes are
+  * non-sensitive: decoding failures report the offending field `path` and a bounded body excerpt, and non-2xx API
+  * errors retain server error fields and [[com.worxbend.codeberg4s.CallContext.requestId]]. The only status the spec
+  * declares for these three operations is `404`, which covers a repository that does not exist, one that is invisible
+  * to these credentials, and one whose issue tracker is disabled.
   *
   * ==Retries==
   *

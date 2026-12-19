@@ -6,7 +6,9 @@ total (8 top-level groups and 44 nested groups).
 
 Every class listed here has the same two-rail shape: the methods on the class
 itself return `Future[A]` and fail with `CodebergException`, and the identical
-set under `.attempt` returns `Future[Either[CodebergError, A]]` and never fails.
+set under `.attempt` returns `Future[Either[CodebergError, A]]`, surfacing
+library `CodebergError` failures as `Left` while defects, closed-client
+lifecycle failures, and fatal effects remain failed `Future`s.
 The counts below are of operations on the convenience rail; each is mirrored on
 the typed one. See [Errors](../guides/03-errors.md).
 

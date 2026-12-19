@@ -114,10 +114,14 @@ object Timestamps:
   /** Reads `yyyy-MM-ddTHH:mm:ss`, optional `.fraction`, then `Z` or `±HH:mm`, and answers the instant it names after
     * applying the sentinel policy directly to `(epochSecond, nanos)`.
     *
-    * Whenever the string departs from that layout in any way — including an impossible calendar date such as
-    * `2023-02-29` — this falls back directly to [[parseFallback]] (`java.time.OffsetDateTime.parse`), which is the
-    * authority on what is valid. A valid fixed-layout sentinel instant short-circuits to `None` without allocating an
-    * `Instant`/`Some` or invoking the JDK fallback.
+    * Non-fixed layouts (fewer than 20 characters or different separators), empty-fraction forms (such as `.Z`, which
+    * `ISO_LOCAL_TIME` accepts with `minWidth = 0`), and unrecognised offset spellings ([[OffsetMismatch]], such as
+    * offsets with seconds or lowercase `z`) fall back to [[parseFallback]] (`java.time.OffsetDateTime.parse`), keeping
+    * the accepted input set identical to `OffsetDateTime.parse`. Once the fixed separators match, proven-invalid
+    * date/time fields (non-digit components, impossible calendar dates such as `2023-02-29` or `0000-00-00`,
+    * out-of-range clock fields) and over-long fractions (more than 9 fractional digits) return `None` directly without
+    * throwing `DateTimeParseException` in the JDK fallback. A valid fixed-layout sentinel instant also short-circuits
+    * to `None` without allocating an `Instant`/`Some` or invoking the JDK fallback.
     *
     * The whole parse is integer arithmetic over `charAt`. On the accepted common path it allocates the resulting
     * `Instant` and `Some` and nothing else — no formatter lookup, no `LocalDate`, no `OffsetDateTime`, no closure or
@@ -132,15 +136,15 @@ object Timestamps:
       val hour   = twoDigits(value, 11)
       val minute = twoDigits(value, 14)
       val second = twoDigits(value, 17)
-      if year < 0 || !isRealDate(year, month, day) || !isRealTime(hour, minute, second) then
-        parseFallback(value, requireAfterEpoch)
+      if year < 0 || !isRealDate(year, month, day) || !isRealTime(hour, minute, second) then None
       else
         val fractionStart  = MinimumLength
         val hasFraction    = value.startsWith(".", fractionStart - 1)
         val fractionEnd    = if hasFraction then digitsEnd(value, fractionStart) else fractionStart - 1
         val fractionDigits = fractionEnd - fractionStart
-        // A dot with no digits after it, or more than nanosecond precision: rare enough to hand to the JDK.
-        if hasFraction && (fractionDigits < 1 || fractionDigits > 9) then parseFallback(value, requireAfterEpoch)
+        // ISO_LOCAL_TIME rejects >9 fractional digits, whereas an empty `.` (0 digits) is accepted by the JDK.
+        if hasFraction && fractionDigits > 9 then None
+        else if hasFraction && fractionDigits < 1 then parseFallback(value, requireAfterEpoch)
         else
           offsetSeconds(value, fractionEnd) match
             case OffsetMismatch => parseFallback(value, requireAfterEpoch)

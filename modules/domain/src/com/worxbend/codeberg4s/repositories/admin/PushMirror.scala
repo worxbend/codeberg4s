@@ -91,10 +91,10 @@ object PushMirror:
     * a password and return `false`.
     */
   private[codeberg4s] def carriesEmbeddedCredential(remoteAddress: String): Boolean =
-    val trimmed              = remoteAddress.trim
+    val trimmed              = BaseUri.stripPadding(remoteAddress)
     val schemeAuthorityStart = BaseUri.authorityStart(trimmed)
-    if schemeAuthorityStart < 0 || isSshScheme(trimmed, schemeAuthorityStart) then
-      carriesEmbeddedPassword(trimmed, if schemeAuthorityStart >= 0 then schemeAuthorityStart else 0)
+    if schemeAuthorityStart < 0 then carriesSchemelessPassword(trimmed)
+    else if isSshScheme(trimmed, schemeAuthorityStart) then carriesSshSchemePassword(trimmed, schemeAuthorityStart)
     else BaseUri.carriesUserInfo(trimmed)
 
   private def isSshScheme(trimmed: String, schemeAuthorityStart: Int): Boolean =
@@ -105,13 +105,30 @@ object PushMirror:
       WireVocabulary.asciiEqualsIgnoreCase(scheme, "git+ssh") ||
       WireVocabulary.asciiEqualsIgnoreCase(scheme, "ssh+git")
 
-  private def carriesEmbeddedPassword(trimmed: String, start: Int): Boolean =
-    val end    = BaseUri.authorityEnd(trimmed, start)
+  private def slashEnd(trimmed: String, start: Int): Int =
+    val slash = trimmed.indexOf('/', start)
+    if slash < 0 then trimmed.length else slash
+
+  private def carriesSshSchemePassword(trimmed: String, start: Int): Boolean =
+    val end    = slashEnd(trimmed, start)
     val lastAt = trimmed.lastIndexOf('@', end - 1)
     if lastAt < start then false
     else
       val colon = trimmed.indexOf(':', start)
       colon >= 0 && colon < lastAt
+
+  private def carriesSchemelessPassword(trimmed: String): Boolean =
+    val end        = slashEnd(trimmed, 0)
+    val firstAt    = trimmed.indexOf('@')
+    val firstColon = trimmed.indexOf(':')
+    if firstAt < 0 || firstAt >= end || firstColon < 0 then false
+    else if firstColon < firstAt then true
+    else
+      val lastAt = trimmed.lastIndexOf('@', end - 1)
+      if firstColon < lastAt then
+        val hostColon = trimmed.indexOf(':', lastAt + 1)
+        hostColon >= 0 && hostColon < end
+      else false
 
 /** Everything `POST /repos/{owner}/{repo}/push_mirrors` may be told, as one value.
   *

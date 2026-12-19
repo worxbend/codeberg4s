@@ -34,6 +34,10 @@ final class AccountSecrecySuite extends FunSuite:
   test("a client secret rejects a blank value"):
     assertEquals(ClientSecret.from("   ").swap.toOption.map(_.field), Some("clientSecret"))
 
+  test("a client secret rejects Unicode-only whitespace without echoing input"):
+    Vector("\u2003", "\u3000", " \u2003\u3000\n ").foreach: blank =>
+      assertEquals(ClientSecret.from(blank), Left(ValidationError("clientSecret", "must not be blank")))
+
   test("the rejection message never echoes the rejected input"):
     ClientSecret.from(s"\u0001$Material") match
       case Left(error) => assert(!error.message.contains(Material), error.message)

@@ -70,10 +70,11 @@ import scala.concurrent.Future
   * ==Retries==
   *
   * Reads use [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]]. Writes are decided per endpoint and each
-  * decision is justified where it is made; in summary, [[create]], [[test]] and [[edit]] are never retried — the first
-  * two because they create something or cause a delivery, the third because a `PATCH` whose body is a partial update is
-  * never repeated anywhere in this library — and the deletes and the Git-hook edit are, because each names one hook by
-  * an identifier or a fixed name and asserts the whole state it wants that hook to have.
+  * decision is justified where it is made; in summary, [[create]], [[test]], [[edit]] and [[editGitHook]] are never
+  * retried — the first two because they create something or cause a delivery, the latter two because content-editing
+  * `PATCH` requests are never repeated without conditional-update protection (`SECURITY.md`) — and the two deletes
+  * ([[delete]] and [[deleteGitHook]]) are, because each names one hook by an identifier or a fixed slot and asserts
+  * that it is gone or empty.
   *
   * @param pipeline
   *   the shared request pipeline; the only thing here that reaches the network
@@ -138,10 +139,9 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
     * re-applies the update against whatever the hook has become, and a lost success followed by a retry can therefore
     * overwrite a change made in between, silently. [[HookId]] is a database row id Forgejo never reuses, which
     * guarantees a repeat reaches the same hook and is what makes [[delete]] safe to repeat — it does not make a partial
-    * replacement safe, which is why [[com.worxbend.codeberg4s.issues.IssueApi.edit]] and every other partial edit in
-    * this library are [[com.worxbend.codeberg4s.core.RetryEligibility.Never]] too. [[editGitHook]] is the contrast: it
-    * assigns the hook's whole content, so a repeat cannot lose anybody's change. [[get]] resolves the uncertainty after
-    * a failed attempt.
+    * replacement safe, which is why [[com.worxbend.codeberg4s.issues.IssueApi.edit]], [[editGitHook]], and every other
+    * content-editing `PATCH` in this library are [[com.worxbend.codeberg4s.core.RetryEligibility.Never]]
+    * (`SECURITY.md`). [[get]] resolves the uncertainty after a failed attempt.
     *
     * '''What the command does not mention is left alone'''; see [[EditHook]] for how "unsubscribe from everything" is
     * spelled differently from "leave the subscriptions alone".
@@ -229,26 +229,24 @@ final class RepositoryHookApi private[codeberg4s] (pipeline: ApiPipeline[Future]
 
   /** Installs or replaces a Git hook's script — `PATCH /repos/{owner}/{repo}/hooks/git/{id}`.
     *
-    * '''Retried''', unlike [[edit]]: this `PATCH` assigns the hook's whole script rather than a partial update, so a
-    * repeat after a lost success re-assigns the same script and cannot lose anybody's change. One difference from the
-    * deletes is worth stating: the name this addresses — `pre-receive`, `update`, `post-receive` — is a fixed slot
-    * rather than an identifier the server allocates, so it is not "never reused" in the sense a row id is. It does not
-    * need to be. The request assigns a stated script to a stated slot of a stated repository, so applying it twice
-    * leaves exactly the state applying it once would, and creates nothing.
+    * '''Never retried''', per `SECURITY.md` ("`POST` and `PATCH` that create or edit are deliberately never retried"):
+    * Forgejo offers no conditional-update header (`ETag`/`If-Match`) on this route, so repeating a `PATCH` after a lost
+    * response can silently overwrite a concurrent edit to executable server-side code. A caller who knows their
+    * replacement is safe to repeat can re-issue it themselves, or read [[gitHook]] to resolve the uncertainty.
     *
     * '''This installs code the instance will execute.''' See [[EditGitHook]] for why nothing here validates it.
     *
     * '''Failures.''' The group contract above.
     */
   def editGitHook(owner: Owner, name: RepoName, hook: GitHookName, command: EditGitHook): Future[GitHook] =
-    pipeline.call(RepositoryHookApi.editGitHookRequest(owner, name, hook, command), RetryEligibility.AlwaysRetry)(using
+    pipeline.call(RepositoryHookApi.editGitHookRequest(owner, name, hook, command), RetryEligibility.Never)(using
       RepositoryHookDecoders.gitHook)
 
   /** Clears a Git hook's script — `DELETE /repos/{owner}/{repo}/hooks/git/{id}`.
     *
-    * '''Retried''', for the reason [[editGitHook]] gives: this empties a stated slot, and emptying it twice is emptying
-    * it once. Unlike [[delete]] there is no `404`-after-a-lost-success to warn about, because the slot itself survives
-    * — what is deleted is its content.
+    * '''Retried''', because it empties a fixed slot (`pre-receive`, `update`, `post-receive`) of a stated repository:
+    * emptying it twice leaves the same empty state as emptying it once, and nothing is created. Unlike [[delete]] there
+    * is no `404`-after-a-lost-success to warn about, because the slot itself survives — what is deleted is its content.
     *
     * '''Answers `204`.'''
     *

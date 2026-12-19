@@ -319,6 +319,36 @@ final class OwnedBackendLifetimeSuite extends FunSuite:
         assertEquals(error.getMessage, "HTTP backend close aborted")
       case other => fail(s"expected fallback RejectedExecutionException, got $other")
 
+  test("owned close completes released and shuts down io when delegate.close throws a synchronous fatal error"):
+    val primary            = LinkageError("delegate close fatal")
+    val (delegate, closes) = spyCloseDelegate(throw primary)
+    val io                 = ExecutionContext.fromExecutorService(Executors.newSingleThreadExecutor())
+    try
+      val backend = SttpHttpPort.owning(delegate, FailingShutdownHttpClient(() => ()), io)
+      val thrown  =
+        try Right(backend.close())
+        catch case error: LinkageError => Left(error)
+
+      assertEquals(closes.get(), 1)
+      thrown match
+        case Left(error) =>
+          assert(error.eq(primary), s"expected primary fatal error, got $error")
+          assertEquals(primary.getSuppressed.toList, Nil)
+        case other       => fail(s"expected fatal error to propagate, got $other")
+
+      assert(io.isShutdown, "owned body-I/O lane was not shut down after fatal delegate.close")
+      assert(io.awaitTermination(5L, TimeUnit.SECONDS), "owned body-I/O lane did not terminate")
+
+      val secondClose = backend.close()
+      assert(secondClose.isCompleted, "released was left incomplete after fatal delegate.close")
+      Await.ready(secondClose, 3.seconds).value match
+        case Some(Failure(error: RejectedExecutionException)) =>
+          assertEquals(error.getMessage, "HTTP backend close aborted")
+        case other => fail(s"expected fallback RejectedExecutionException, got $other")
+    finally
+      io.shutdownNow().discard
+      assert(io.awaitTermination(5L, TimeUnit.SECONDS), "owned body-I/O fixture leaked")
+
   test("OwnedClientBackend.send synchronous fatal throw resets pending count before propagating"):
     val primary  = LinkageError("sync fatal send")
     val delegate = new DelegateBackend[Future, Any](BackendStub.asynchronousFuture(using ExecutionContext.parasitic))

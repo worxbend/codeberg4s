@@ -73,10 +73,10 @@ object ClientSecret:
   /** Parses a client secret out of a creation response.
     *
     * Trims surrounding whitespace, because the value is routinely copied into a configuration file or a shell command
-    * and a stray newline would produce an authentication failure nobody can see. Rejects an empty or blank value: a
-    * blank secret authenticates nothing, so a payload carrying one is better reported than carried. Rejects a control
-    * character at either edge rather than trimming it: trimming it away would hand back a different credential from the
-    * one Forgejo issued. An interior character is kept as sent.
+    * and a stray newline would produce an authentication failure nobody can see. Rejects an empty or blank value
+    * (including Unicode-only whitespace): a blank secret authenticates nothing, so a payload carrying one is better
+    * reported than carried. Rejects a control character at either edge rather than trimming it: trimming it away would
+    * hand back a different credential from the one Forgejo issued. An interior character is kept as sent.
     *
     * '''There is no constructor for a caller.''' Nothing in this library sends a client secret, so this is the only way
     * a `ClientSecret` comes into being and every one of them was decoded from a creation or update response.
@@ -85,4 +85,6 @@ object ClientSecret:
     * input.
     */
   def from(value: String): Either[ValidationError, ClientSecret] =
-    TrimmedText.nonBlankBody("clientSecret", value).map(new ClientSecret(_))
+    TrimmedText.nonBlankBody("clientSecret", value).flatMap: trimmed =>
+      if trimmed.isBlank then Left(ValidationError("clientSecret", "must not be blank"))
+      else Right(new ClientSecret(trimmed))

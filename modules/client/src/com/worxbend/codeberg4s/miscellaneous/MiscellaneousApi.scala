@@ -55,9 +55,9 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     * [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance,
     * [[com.worxbend.codeberg4s.CodebergError.Api]] for a non-2xx status — `404` from a deployment that does not serve
     * the settings endpoints at all, and nothing else in practice, since the endpoint takes no argument to get wrong and
-    * needs no credentials — [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when the payload carries neither
-    * `max_response_items` nor `default_paging_num`, and [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]] when
-    * a retryable failure outlived the policy. `GET` is safe, so the call is retried under
+    * needs no credentials — [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when either `max_response_items`
+    * or `default_paging_num` is absent or not positive, and [[com.worxbend.codeberg4s.CodebergError.RetriesExhausted]]
+    * when a retryable failure outlived the policy. `GET` is safe, so the call is retried under
     * [[com.worxbend.codeberg4s.core.RetryEligibility.IdempotentOnly]].
     */
   def apiSettings(): Future[ServerApiSettings] =
@@ -313,8 +313,8 @@ final class MiscellaneousApi private[codeberg4s] (pipeline: ApiPipeline[Future])
     * because the body could not be parsed as one — the status is never masked by an unreadable body.
     *
     * '''Failures.''' As [[gitignoreTemplates]], with [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] at
-    * `$.version`, `$.software` or `$.software.name` when the document identifies neither its schema nor the software it
-    * describes.
+    * `$.version`, `$.software` or `$.software.name` when the document omits its schema version, its `software` block,
+    * or `software.name`.
     */
   def nodeInfo(): Future[NodeInfo] =
     pipeline.call(MiscellaneousApi.NodeInfoRequest, RetryEligibility.IdempotentOnly)(using

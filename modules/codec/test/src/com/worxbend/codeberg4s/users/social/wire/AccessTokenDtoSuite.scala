@@ -11,6 +11,8 @@ import com.worxbend.codeberg4s.users.social.TokenScope
 
 import munit.FunSuite
 
+import scala.util.hashing.MurmurHash3
+
 import java.time.Instant
 
 /** [[AccessTokenDto]] is the one DTO in the library that can hold a working user credential.
@@ -137,6 +139,16 @@ final class AccessTokenDtoSuite extends FunSuite:
     val dto = decode(AccessTokenDtoSuite.ListedToken)
 
     assert(!dto.toString.contains(ApiToken.Redacted), s"a token-free DTO printed the mask: $dto")
+
+  test("hashCode matches for equal DTOs and avoids raw String.hashCode on sha1"):
+    val first   = decode(AccessTokenDtoSuite.CreatedToken)
+    val second  = decode(AccessTokenDtoSuite.CreatedToken)
+    val noToken = decode(AccessTokenDtoSuite.ListedToken)
+
+    assertEquals(first, second)
+    assertEquals(first.hashCode(), second.hashCode())
+    assertNotEquals(first.hashCode(), MurmurHash3.caseClassHash(first))
+    assertEquals(noToken.hashCode(), decode(AccessTokenDtoSuite.ListedToken).hashCode())
 
   test("a creation response without usable material fails at sha1, and never echoes it"):
     val problem = createdFailure("""{"id": 42, "sha1": "gto_alpha\u0001omega"}""")

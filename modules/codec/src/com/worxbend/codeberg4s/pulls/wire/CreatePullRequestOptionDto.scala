@@ -22,9 +22,9 @@ import scala.collection.immutable.VectorBuilder
   * `assignees` and `labels` are emitted only when non-empty, for the same reason: an explicit `[]` is a statement, and
   * a caller who never called [[com.worxbend.codeberg4s.pulls.CreatePullRequest.labelled]] made no statement.
   *
-  * [[com.worxbend.codeberg4s.codec.Timestamps.render]] and [[com.worxbend.codeberg4s.codec.WireValues]] are the issue
-  * wave's, reused rather than copied per `docs/LEDGER.md`; both are `private[codeberg4s]` and both are listed there as
-  * candidates for promotion into `codec`.
+  * The optional fields (`body`, `assignees`, `labels`, `milestone`, `due_date`) are appended through
+  * [[com.worxbend.codeberg4s.issues.wire.EditIssueOptionDto.appendCreateOptionalFields]], which uses the shared `codec`
+  * helpers [[com.worxbend.codeberg4s.codec.Timestamps.render]] and [[com.worxbend.codeberg4s.codec.WireValues]].
   */
 private[codeberg4s] object CreatePullRequestOptionDto:
 

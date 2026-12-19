@@ -5,6 +5,8 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, NestedMembers, Ti
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, OAuth2ApplicationId}
 
+import scala.util.hashing.MurmurHash3
+
 /** Forgejo's `OAuth2Application` model, field for field.
   *
   * '''Derived from `spec/swagger.v1.json`, not from a capture.''' Every `/user/applications/oauth2` route requires a
@@ -39,6 +41,20 @@ final case class OAuth2ApplicationDto(
   /** Renders the fields with a present secret masked, so logging the DTO cannot leak the once-only credential. */
   override def toString: String =
     s"OAuth2ApplicationDto($id,$name,$clientId,${clientSecret.map(_ => ClientSecret.Redacted)},$redirectUris,$confidentialClient,$created)"
+
+  /** Hashes the fields while routing `clientSecret` through [[com.worxbend.codeberg4s.SecretHash.of]] instead of raw
+    * `String.hashCode`.
+    */
+  override def hashCode(): Int =
+    val h0 = MurmurHash3.mix(MurmurHash3.productSeed, "OAuth2ApplicationDto".hashCode)
+    val h1 = MurmurHash3.mix(h0, id.##)
+    val h2 = MurmurHash3.mix(h1, name.##)
+    val h3 = MurmurHash3.mix(h2, clientId.##)
+    val h4 = MurmurHash3.mix(h3, clientSecret.map(com.worxbend.codeberg4s.SecretHash.of).##)
+    val h5 = MurmurHash3.mix(h4, redirectUris.##)
+    val h6 = MurmurHash3.mix(h5, confidentialClient.##)
+    val h7 = MurmurHash3.mix(h6, created.##)
+    MurmurHash3.finalizeHash(h7, 7)
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

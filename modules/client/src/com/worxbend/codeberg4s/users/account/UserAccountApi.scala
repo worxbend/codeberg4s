@@ -202,15 +202,18 @@ final class UserAccountApi private[codeberg4s] (pipeline: ApiPipeline[Future])(u
     * '''Retried''', because the request is idempotent by address: it names the exact values to remove, and after any
     * number of attempts those addresses are not on the account. Nothing is created, and — unlike a delete addressed by
     * a reusable name in a shared namespace — the only actor who can re-add one of these between attempts is the account
-    * holder themselves, through [[addEmails]], which they would have to be doing concurrently. A retry after a lost
-    * success answers `204` again rather than `404`.
+    * holder themselves, through [[addEmails]], which they would have to be doing concurrently. The cost a caller should
+    * know: if the first attempt succeeded and its response was lost, the retry addresses emails the account no longer
+    * holds and answers `404`. A `404` from this call therefore means those addresses are gone, not necessarily that
+    * they were never there — [[emails]] settles it.
     *
     * '''One address plus a tail''', for the reason [[addEmails]] gives.
     *
     * '''Answers `204`.''' Nothing comes back, so [[emails]] is how the result is observed.
     *
-    * '''Failures.''' The group contract above. A `404` is what an address the account does not hold produces, and
-    * Forgejo refuses to remove the primary address — which arrives as a `4xx` rather than as a partial success.
+    * '''Failures.''' The group contract above. A `404` is what an address the account does not hold (including one
+    * already removed by an earlier attempt before a retry) produces, and Forgejo refuses to remove the primary address
+    * — which arrives as a `4xx` rather than as a partial success.
     *
     * @param first
     *   the address to remove

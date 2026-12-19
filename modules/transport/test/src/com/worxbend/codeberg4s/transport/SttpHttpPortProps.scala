@@ -1,28 +1,35 @@
 package com.worxbend.codeberg4s.transport
 
 import com.worxbend.codeberg4s.auth.{ApiToken, Auth, Password}
-import com.worxbend.codeberg4s.core.{CodebergRequest, CodebergResponse, Timer, TransportFailure}
+import com.worxbend.codeberg4s.core.{CodebergRequest, CodebergResponse, RequestBody, Timer, TransportFailure}
 import com.worxbend.codeberg4s.{BaseUri, CodebergConfig, HttpMethod, TransportCause, UserAgent}
 
+import sttp.capabilities.Effect
 import sttp.client4.testing.{BackendStub, RecordingBackend, ResponseStub}
-import sttp.model.{Header, StatusCode}
+import sttp.client4.wrappers.DelegateBackend
+import sttp.client4.{Backend, GenericRequest, Response, ResponseException, SttpClientException, basicRequest}
+import sttp.model.{Header, ResponseMetadata, StatusCode, Uri}
 
 import org.scalacheck.Prop.{AnyOperators, forAll}
 import org.scalacheck.{Gen, Prop}
 
 import scala.collection.immutable.TreeMap
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.{Duration, DurationInt, DurationLong, FiniteDuration}
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.Success
 
+import java.io.{IOException, UncheckedIOException}
+import java.net.URISyntaxException
 import java.nio.charset.StandardCharsets
 import java.util.{Base64, Locale}
+import javax.net.ssl.SSLException
 
 /** Property-based security and normalization invariants for [[SttpHttpPort]].
   *
   * Covers RFC 9110 request-header preflight acceptance/rejection, mixed-case override resistance for port-owned headers
-  * (`Authorization`, `Proxy-Authorization`, `User-Agent`), and response-header case folding and wire-order
-  * preservation.
+  * (`Authorization`, `Proxy-Authorization`, `User-Agent`, `Host`), response-header case folding and wire-order
+  * preservation, `nativeReadTimeout` clamping/rounding/saturation, `detail` credential redaction with surrogate-safe
+  * truncation, `RequestBody` media-type/multipart-name preflight rejection, and secret-bearing URI/body scrubbing.
   */
 final class SttpHttpPortProps extends PropertyBase:
 
@@ -46,7 +53,7 @@ final class SttpHttpPortProps extends PropertyBase:
     Vector('\r', '\n', '\t', '\u0000', '\u001F', '\u007F', '\u0085', '\u0100', '☃', 'Ж')
 
   private val PortOwnedLower: Set[String] =
-    Set("authorization", "proxy-authorization", "user-agent")
+    Set("authorization", "proxy-authorization", "user-agent", "host")
 
   private val validTcharTokenGen: Gen[String] =
     Gen.choose(1, 20).flatMap(len => Gen.listOfN(len, Gen.oneOf(TcharChars)).map(_.mkString))
@@ -180,7 +187,7 @@ final class SttpHttpPortProps extends PropertyBase:
       (result ?= Left(TransportFailure(TransportCause.Unknown(SttpHttpPort.UnsafeHeader)))) &&
       (backend.allInteractions.size ?= 0).label("backend must not see a refused request")
 
-  property("mixed-case Authorization, Proxy-Authorization, and User-Agent never override config".tag(Property)):
+  property("mixed-case Authorization, Proxy-Authorization, User-Agent, and Host never override config".tag(Property)):
     forAll(authGen, userAgentGen, portOwnedInjectionGen):
       case ((auth, expectedAuth), userAgent, injected) =>
         val backend = RecordingBackend(BackendStub.asynchronousFuture.whenAnyRequest.thenRespondOk())
@@ -193,10 +200,12 @@ final class SttpHttpPortProps extends PropertyBase:
             val authValues  = sent.headers.filter(_.is("authorization")).map(_.value).toList
             val proxyValues = sent.headers.filter(_.is("proxy-authorization")).map(_.value).toList
             val uaValues    = sent.headers.filter(_.is("user-agent")).map(_.value).toList
+            val hostValues  = sent.headers.filter(_.is("host")).map(_.value).toList
             (result.map(_.status) ?= Right(200)) &&
             (authValues ?= expectedAuth) &&
             (proxyValues ?= Nil) &&
-            (uaValues ?= List(userAgent.value))
+            (uaValues ?= List(userAgent.value)) &&
+            (hostValues ?= Nil)
           case None            =>
             Prop.falsified.label(s"expected request to reach backend, got $result")
 
@@ -218,3 +227,163 @@ final class SttpHttpPortProps extends PropertyBase:
           (response.headers ?= oracle)
         case Left(failure)   =>
           Prop.falsified.label(s"expected Right response, got $failure")
+
+  private val MaxRepresentableMillis: Long = Long.MaxValue / 1000000L
+
+  private val durationGen: Gen[FiniteDuration] =
+    Gen.frequency(
+      2 -> Gen.oneOf(Duration.Zero, (-1).nanosecond, (-500).nanoseconds, (-1).second),
+      2 -> Gen.choose(Long.MinValue / 2L, -1L).map(_.nanoseconds),
+      2 -> Gen.choose(1L, 999999L).map(_.nanoseconds),
+      3 -> Gen.choose(1000000L, 10000000000L).map(_.nanoseconds),
+      2 -> Gen.choose(Long.MaxValue - 2000000L, Long.MaxValue).map(_.nanoseconds),
+    )
+
+  property("nativeReadTimeout clamps non-positive durations to 1 ms, rounds positive up, and saturates".tag(Property)):
+    forAll(durationGen): duration =>
+      val native      = SttpHttpPort.nativeReadTimeout(duration)
+      val nanos       = duration.toNanos
+      val maxExactNs  = MaxRepresentableMillis * 1000000L
+      val positiveOut = Prop.propBoolean(native >= 1.millisecond && native.toNanos > 0L)
+      val exactRule   =
+        if nanos <= 0L then native ?= 1.millisecond
+        else if nanos <= maxExactNs then
+          val delta = native.toNanos - nanos
+          Prop.propBoolean(delta >= 0L && delta < 1000000L).label(s"delta=$delta for $duration -> $native")
+        else native.toMillis ?= MaxRepresentableMillis
+      positiveOut && exactRule
+
+  private val nonAnonymousAuthGen: Gen[(Auth, List[String])] =
+    val tokenAuth = tokenValueGen.flatMap: raw =>
+      ApiToken.from(raw).fold(_ => Gen.fail, tok => Gen.const((Auth.Token(tok), List(raw))))
+    val basicAuth =
+      for
+        user <- tokenValueGen
+        pass <- tokenValueGen
+        pwd  <- Password.from(pass).fold(_ => Gen.fail, Gen.const)
+      yield
+        val wire = Base64.getEncoder.encodeToString(s"$user:$pass".getBytes(StandardCharsets.UTF_8))
+        (Auth.Basic(user, pwd), List(pass, wire))
+    Gen.oneOf(tokenAuth, basicAuth)
+
+  private val surrogateAwareChunkGen: Gen[String] =
+    val atom = Gen.frequency(
+      6 -> Gen.alphaNumChar.map(_.toString),
+      2 -> Gen.oneOf(" ", "-", "é", "雪"),
+      3 -> Gen.oneOf("😀", "🚀", "𐐷"),
+    )
+    Gen.choose(0, 220).flatMap(n => Gen.listOfN(n, atom).map(_.mkString))
+
+  private def hasNoUnpairedSurrogates(value: String): Boolean =
+    @scala.annotation.tailrec
+    def loop(index: Int): Boolean =
+      if index >= value.length then true
+      else
+        val c = value.charAt(index)
+        if Character.isHighSurrogate(c) then
+          index + 1 < value.length && Character.isLowSurrogate(value.charAt(index + 1)) && loop(index + 2)
+        else if Character.isLowSurrogate(c) then false
+        else loop(index + 1)
+    loop(0)
+
+  private def rawFailingBackend(error: Throwable): Backend[Future] =
+    new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        Future.failed(error)
+
+  property("transport failure detail redacts secrets and truncates without splitting UTF-16 surrogates".tag(Property)):
+    forAll(nonAnonymousAuthGen, surrogateAwareChunkGen, surrogateAwareChunkGen):
+      case ((auth, secrets), prefix, suffix) =>
+        val embedded = secrets.head
+        val message  = s"$prefix$embedded$suffix"
+        val config   = CodebergConfig(auth).copy(baseUri = BaseUri.Codeberg)
+        val port     = SttpHttpPort(rawFailingBackend(IOException(message)), config, Idle)
+        runSync(port, requestWith(Nil)) match
+          case Left(TransportFailure(TransportCause.ConnectionFailed(detail))) =>
+            val boundedLen = Prop.propBoolean(detail.length <= SttpHttpPort.MaxDetailLength)
+              .label(s"detail length ${detail.length} exceeded ${SttpHttpPort.MaxDetailLength}")
+            val noSecrets  = Prop.propBoolean(secrets.forall(secret => !detail.contains(secret)))
+              .label(s"secret leaked in detail: $detail")
+            val validUtf16 = Prop.propBoolean(hasNoUnpairedSurrogates(detail))
+              .label(s"unpaired surrogate in detail: $detail")
+            boundedLen && noSecrets && validUtf16
+          case other                                                           =>
+            Prop.falsified.label(s"expected ConnectionFailed, got $other")
+
+  private val unsafeMediaTypeGen: Gen[String] =
+    val blank = Gen.choose(0, 6).flatMap(n => Gen.listOfN(n, Gen.oneOf(' ', '\t')).map(_.mkString))
+    val bad   =
+      for
+        prefix <- Gen.choose(0, 10).flatMap(n => Gen.listOfN(n, Gen.alphaNumChar).map(_.mkString))
+        ch     <- Gen.oneOf('\r', '\n', '\u0000', '\t', '\u001F', '\u007F', '\u0100', '☃', 'Ж')
+        suffix <- Gen.choose(0, 10).flatMap(n => Gen.listOfN(n, Gen.alphaNumChar).map(_.mkString))
+      yield s"$prefix$ch$suffix"
+    Gen.frequency(1 -> blank, 4 -> bad)
+
+  private val unsafeBodyGen: Gen[(RequestBody, String)] =
+    val payload = Array[Byte](1, 2, 3)
+    val textBad = unsafeMediaTypeGen.map(mt => (RequestBody.Text("hi", mt), SttpHttpPort.UnsafeMediaType))
+    val binBad  = unsafeMediaTypeGen.map(mt => (RequestBody.Binary(payload, mt), SttpHttpPort.UnsafeMediaType))
+    val mpBadMt = unsafeMediaTypeGen.map(mt =>
+      (RequestBody.Multipart("file", "notes.txt", payload, mt), SttpHttpPort.UnsafeMultipartMediaType)
+    )
+    Gen.oneOf(textBad, binBad, mpBadMt)
+
+  property("malformed or non-Latin-1 RequestBody media types are refused at preflight".tag(Property)):
+    forAll(unsafeBodyGen): (body, expectedDetail) =>
+      val backend = RecordingBackend(BackendStub.asynchronousFuture.whenAnyRequest.thenRespondOk())
+      val config  = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port    = SttpHttpPort(backend, config, Idle)
+      val request = requestWith(Nil).copy(method = HttpMethod.Post, body = Some(body))
+      val result  = runSync(port, request)
+
+      (result ?= Left(TransportFailure(TransportCause.Unknown(expectedDetail)))) &&
+      (backend.allInteractions.size ?= 0).label("backend must not see a refused body")
+
+  private val secretUriFailureGen: Gen[(Throwable, List[String])] =
+    for
+      hostSlug    <- tokenValueGen
+      querySecret <- tokenValueGen
+      bodySecret  <- tokenValueGen
+      statusCode  <- Gen.oneOf(400, 401, 403, 500, 502)
+      redirects   <- Gen.choose(1, 20)
+      reason      <- Gen.oneOf("Malformed query", "   ", "Illegal escape")
+      shape       <- Gen.choose(0, 5)
+      wrapMode    <- Gen.choose(0, 3)
+    yield
+      val host               = s"host-$hostSlug.invalid"
+      val secretQ            = s"qsec-$querySecret"
+      val secretB            = s"bsec-$bodySecret"
+      val rawUri             = s"https://$host/api/v1/probe?token=$secretQ"
+      val sttpReq            = basicRequest.get(Uri.unsafeParse(rawUri))
+      val meta               = ResponseMetadata(StatusCode(statusCode), "err", Nil)
+      val inner: Throwable   = shape match
+        case 0 => SttpClientException.TimeoutException(sttpReq, Option.empty[Exception].orNull)
+        case 1 => SttpClientException.ConnectException(sttpReq, Option.empty[Exception].orNull)
+        case 2 => SttpClientException.ReadException(sttpReq, Option.empty[Exception].orNull)
+        case 3 => SttpClientException.TooManyRedirectsException(sttpReq, redirects)
+        case 4 =>
+          SttpClientException.ResponseHandlingException(
+            sttpReq,
+            ResponseException.UnexpectedStatusCode(secretB, meta),
+          )
+        case _ => URISyntaxException(rawUri, reason)
+      val wrapped: Throwable = wrapMode match
+        case 0 => inner
+        case 1 => IOException(inner)
+        case 2 => SSLException(inner)
+        case _ => UncheckedIOException(IOException(inner))
+      (wrapped, List(host, secretQ, secretB))
+
+  property("secret-bearing URIs and response bodies are scrubbed on SttpClientException and URISyntaxException"
+    .tag(Property)):
+    forAll(secretUriFailureGen): (error, forbidden) =>
+      val config = CodebergConfig(Auth.Anonymous).copy(baseUri = BaseUri.Codeberg)
+      val port   = SttpHttpPort(rawFailingBackend(error), config, Idle)
+      runSync(port, requestWith(Nil)) match
+        case Left(failure) =>
+          val rendered = failure.toString
+          Prop.propBoolean(forbidden.forall(secret => !rendered.contains(secret)))
+            .label(s"forbidden secret from $forbidden leaked in $rendered")
+        case Right(other)  =>
+          Prop.falsified.label(s"expected Left failure, got $other")

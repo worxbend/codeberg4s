@@ -11,9 +11,9 @@ import scala.concurrent.Future
 
 /** [[RepositoryHookApi]] over a `BackendStub`: which URI is dialled, which body is sent, and which writes are repeated.
   *
-  * The retry assertions are the point of this suite. `delete`, `editGitHook` and `deleteGitHook` are retried; `create`,
-  * `edit` and `test` are not. The difference is a promise the Scaladoc makes on each of them — a promise a comment
-  * cannot keep.
+  * The retry assertions are the point of this suite. `delete` and `deleteGitHook` are retried; `create`, `edit`,
+  * `test`, and `editGitHook` are not. The difference is a promise the Scaladoc makes on each of them — a promise a
+  * comment cannot keep.
   */
 final class RepositoryHookApiSuite extends FunSuite with HookStubs:
 
@@ -165,17 +165,29 @@ final class RepositoryHookApiSuite extends FunSuite with HookStubs:
         assertEquals(pathOf(backend), s"$Repository/hooks/git/pre-receive")
         assertEquals(hook.content, Some("#!/bin/sh\nexit 0\n"))
 
-  test("a Git hook edit PATCHes the script and is retried, because it assigns a stated slot"):
-    val backend = RecordingBackend(flakyThen(200, RepositoryHookApiSuite.GitHookBody))
+  test("a Git hook edit PATCHes the script and is never retried"):
+    val ok      = RecordingBackend(responding(200, RepositoryHookApiSuite.GitHookBody))
+    val flaky   = RecordingBackend(flakyThen(200, RepositoryHookApiSuite.GitHookBody))
+    val command = EditGitHook.of("#!/bin/sh\nexit 0\n")
 
-    onApi(backend): api =>
-      api
-        .editGitHook(Handle, Name, PreReceive, EditGitHook.of("#!/bin/sh\nexit 0\n"))
-        .map: _ =>
-          assertEquals(methodOf(backend), "PATCH")
-          assertEquals(pathOf(backend), s"$Repository/hooks/git/pre-receive")
-          assertEquals(bodyOf(backend), """{"content":"#!/bin/sh\nexit 0\n"}""")
-          assertEquals(backend.allInteractions.size, 2, "the 503 was not retried")
+    for
+      _ <- onApi(ok): api =>
+             api
+               .editGitHook(Handle, Name, PreReceive, command)
+               .map: hook =>
+                 assertEquals(methodOf(ok), "PATCH")
+                 assertEquals(pathOf(ok), s"$Repository/hooks/git/pre-receive")
+                 assertEquals(bodyOf(ok), """{"content":"#!/bin/sh\nexit 0\n"}""")
+                 assertEquals(hook.name.value, "pre-receive")
+      _ <- onApi(flaky): api =>
+             api.attempt
+               .editGitHook(Handle, Name, PreReceive, command)
+               .map: outcome =>
+                 assertEquals(methodOf(flaky), "PATCH")
+                 assertEquals(pathOf(flaky), s"$Repository/hooks/git/pre-receive")
+                 assertEquals(bodyOf(flaky), """{"content":"#!/bin/sh\nexit 0\n"}""")
+                 assertAttemptNotRetried(flaky, outcome, "the Git-hook PATCH was repeated")
+    yield ()
 
   test("a Git hook delete clears the slot and is retried"):
     val backend = RecordingBackend(flakyThen(204, ""))

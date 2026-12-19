@@ -229,9 +229,10 @@ behind it is a nuisance to embed: it collides with whatever the application
 already uses, and it emits output nobody asked for.
 
 Implement `Telemetry[Future]` and pass it at construction. That is one small
-trait between your logging and this code, and the callbacks receive only
-already-redacted values, so an implementation cannot leak a credential by logging
-what it is handed. See [Observability](../guides/06-observability.md).
+trait between your logging and this code: configured credentials are scrubbed
+before clipping or telemetry and sensitive operations withhold payload-derived
+failure material, while ordinary server text remains untrusted. See
+[Observability](../guides/06-observability.md).
 
 ## Why does it not surface rate-limit headers?
 
@@ -309,5 +310,8 @@ repository to report a bug or propose a change. For security issues, follow
 `SECURITY.md` rather than opening a public issue.
 
 For a decoding failure specifically, the useful bug report is
-`error.describe`: it carries the operation, the redacted URI, the JSON path and a
-bounded excerpt of the body, and it cannot contain a credential.
+`error.describe`: it carries the operation, the redacted URI, the JSON path and
+a bounded excerpt of the body — with configured credentials scrubbed before
+clipping and payload-derived details withheld on sensitive operations, though
+ordinary server text remains untrusted and should still be reviewed before
+posting.

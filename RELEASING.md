@@ -164,7 +164,8 @@ It is wired. `build.mill`'s header declares the plugin
 and `Codeberg4sPublishModule` mixes in `com.github.lolgab.mill.mima.Mima`.
 The two colons before the version are Mill's "add the Mill platform suffix"
 spelling: Mill resolves that coordinate to `mill-mima_mill1_3`, the build for
-the Mill 1.x line that `.mill-version` pins at `1.1.7`. `0.2.2` was the latest
+the Mill 1.x line that `.mill-version` pins at `1.4.1` (originally bootstrapped
+at `1.1.7`). `0.2.2` was the latest
 stable version in
 `repo1.maven.org/maven2/com/github/lolgab/mill-mima_mill1_3/maven-metadata.xml`
 when this was written.

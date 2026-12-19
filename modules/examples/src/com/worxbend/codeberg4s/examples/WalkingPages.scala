@@ -159,8 +159,12 @@ object WalkingPages:
         )
 
         page.nextPage match
-          case Some(next) => describeEachPage(fetch, params.at(next), remaining - 1)
-          case None       =>
+          // Guard against instances that keep advertising a next page after an empty one.
+          case Some(next) if page.items.nonEmpty => describeEachPage(fetch, params.at(next), remaining - 1)
+          case Some(_)                           =>
+            ExampleConsole.line("  stopping on an empty page — some instances advertise a next page forever")
+            Future.successful(())
+          case None                              =>
             ExampleConsole.line("  the response offered no next page — that, and only that, is the end")
             Future.successful(())
 
@@ -187,8 +191,9 @@ object WalkingPages:
         val folded = page.items.foldLeft(zero)(combine)
 
         page.nextPage match
-          case Some(next) => foldPages(fetch, params.at(next), folded, remaining - 1, combine)
-          case None       => Future.successful(folded)
+          // Guard against instances that keep advertising a next page after an empty one.
+          case Some(next) if page.items.nonEmpty => foldPages(fetch, params.at(next), folded, remaining - 1, combine)
+          case _                                 => Future.successful(folded)
 
   /** What the fold carries: two counters and nothing else.
     *

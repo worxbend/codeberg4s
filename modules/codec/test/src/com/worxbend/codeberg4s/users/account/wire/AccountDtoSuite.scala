@@ -10,6 +10,8 @@ import com.worxbend.codeberg4s.users.account.UserSettings
 
 import munit.FunSuite
 
+import scala.util.hashing.MurmurHash3
+
 /** Decoding the three object shapes that are new to the account group: an application, an address, and the settings.
   *
   * '''Payloads written by hand from `spec/swagger.v1.json`, not captured.''' Every endpoint in this group requires a
@@ -49,6 +51,16 @@ final class AccountDtoSuite extends FunSuite:
     assert(!withSecret.contains("gto_51f0c9a2"), withSecret)
     assert(withSecret.contains(s"Some(${ClientSecret.Redacted})"), withSecret)
     assertEquals(withoutSecret, "OAuth2ApplicationDto(Some(7),Some(deploy-bot),None,None,Vector(),None,None)")
+
+  test("OAuth2ApplicationDto hashCode matches for equal DTOs and avoids raw String.hashCode on clientSecret"):
+    val first         = decodeApplication(AccountDtoSuite.ApplicationBody)
+    val second        = decodeApplication(AccountDtoSuite.ApplicationBody)
+    val withoutSecret = decodeApplication("""{"id":7,"name":"deploy-bot"}""")
+
+    assertEquals(first, second)
+    assertEquals(first.hashCode(), second.hashCode())
+    assertNotEquals(first.hashCode(), MurmurHash3.caseClassHash(first))
+    assertEquals(withoutSecret.hashCode(), decodeApplication("""{"id":7,"name":"deploy-bot"}""").hashCode())
 
   test("a read response carries no secret, which is the API's behaviour and not a gap in the payload"):
     assertEquals(application("""{"id":7,"name":"deploy-bot"}""").carriesSecret, false)

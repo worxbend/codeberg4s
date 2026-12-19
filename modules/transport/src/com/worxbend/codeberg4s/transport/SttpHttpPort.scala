@@ -27,6 +27,7 @@ import sttp.client4.{
   PartialRequest,
   Request,
   Response,
+  ResponseException,
   SttpClientException,
   asInputStreamAlwaysUnsafe,
   basicRequest,
@@ -43,7 +44,7 @@ import scala.util.{Failure, Success, Try}
 import java.io.IOException
 import java.net.http.{HttpClient, HttpTimeoutException}
 import java.net.{Authenticator, PasswordAuthentication, SocketTimeoutException, URISyntaxException, UnknownHostException}
-import java.nio.channels.UnresolvedAddressException
+import java.nio.channels.{ClosedByInterruptException, UnresolvedAddressException}
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{Executor, Executors, RejectedExecutionException, TimeoutException}
@@ -71,13 +72,14 @@ import java.util.{Base64, Locale}
   * last body byte. Already refused/elapsed deadlines do not admit a send. Deadline failure settles the logical wrapper
   * as the original failed Future, not a retryable TransportCause. Small completion callbacks run parasitically,
   * independently of the caller pool. The original logical duration is exact; the native header timeout is rounded up to
-  * millisecond resolution (saturated at FiniteDuration's extreme representability edge). Native timeouts can abort a
-  * header wait, but the logical timeout '''abandons, does not cancel''' the underlying Future/body read. An abandoned
-  * read retains its connection and owned I/O worker until eventual reader exit. Completed sends cancel an armed
-  * [[com.worxbend.codeberg4s.core.CancelableTimer]] sleep immediately; plain [[com.worxbend.codeberg4s.core.Timer]]
-  * implementations without cancellation leave the sleep armed until it elapses, without retaining the completed
-  * response. Connect timeout is backend-wide and therefore applies only to defaultBackend or a correctly configured
-  * injection. This is a per-exchange bound, not a total call/walk deadline or aggregate outstanding-send budget.
+  * millisecond resolution, clamped to at least 1 ms for non-positive durations, and saturated at FiniteDuration's
+  * extreme representability edge. Native timeouts can abort a header wait, but the logical timeout '''abandons, does
+  * not cancel''' the underlying Future/body read. An abandoned read retains its connection and owned I/O worker until
+  * eventual reader exit. Completed sends cancel an armed [[com.worxbend.codeberg4s.core.CancelableTimer]] sleep
+  * immediately; plain [[com.worxbend.codeberg4s.core.Timer]] implementations without cancellation leave the sleep armed
+  * until it elapses, without retaining the completed response. Connect timeout is backend-wide and therefore applies
+  * only to defaultBackend or a correctly configured injection. This is a per-exchange bound, not a total call/walk
+  * deadline or aggregate outstanding-send budget.
   *
   * '''Response size.''' Every status uses InputStream acquisition after decompression and a response-description map.
   * The reader owns decoded-stream closure, avoiding a native callback finalizer that could replace a primary failure.
@@ -158,7 +160,7 @@ final class SttpHttpPort(
   ): Future[Either[TransportFailure, CodebergResponse]] =
     preflight(request, maxBodyBytes) match
       case Left(failure) => Future.successful(Left(failure))
-      case Right(built)  => bounded(dispatch(built))
+      case Right(built)  => bounded(SttpHttpPort.guarded(built.send(backend)))
 
   /** Deliberately opaque: this object holds the configured credentials, so it renders nothing about its state. */
   override def toString: String = "SttpHttpPort"
@@ -173,23 +175,17 @@ final class SttpHttpPort(
     if maxBodyBytes < 0L then Left(TransportFailure(TransportCause.Unknown(BoundedResponseBody.NegativeLimit)))
     else root.flatMap(uri => build(request, uri, maxBodyBytes))
 
-  /** Guard backend invocation, then adapt its outcome once. */
-  private def dispatch(
-      built: Request[Either[TransportFailure, Array[Byte]]],
-  ): Future[Either[TransportFailure, CodebergResponse]] =
-    val sending = SttpHttpPort.guarded:
-      built.send(backend).map(SttpHttpPort.succeed)(using ExecutionContext.parasitic)
-    sending.transform(result => SttpHttpPort.adapt(result, redaction))(using ExecutionContext.parasitic)
-
   /** Required deadlines are armed before admission. Timeout abandons the physical Future; failure propagates as a
     * failed effect. The tiny race callbacks never wait on the caller execution context.
     */
-  private def bounded[A](sending: => Future[Either[TransportFailure, A]]): Future[Either[TransportFailure, A]] =
-    val outcome = Promise[Either[TransportFailure, A]]()
+  private def bounded(
+      sending: => Future[Response[Either[TransportFailure, Array[Byte]]]],
+  ): Future[Either[TransportFailure, CodebergResponse]] =
+    val outcome = Promise[Either[TransportFailure, CodebergResponse]]()
     // Whichever side settles first takes the promise out of the slot, so a late
     // completion from either side cannot alter or retain the settled outcome.
-    val slot    = AtomicReference[Option[Promise[Either[TransportFailure, A]]]](Some(outcome))
-    def settle(result: Try[Either[TransportFailure, A]]): Unit =
+    val slot    = AtomicReference[Option[Promise[Either[TransportFailure, CodebergResponse]]]](Some(outcome))
+    def settle(result: Try[Either[TransportFailure, CodebergResponse]]): Unit =
       slot.getAndSet(None).foreach(_.tryComplete(result).discard)
 
     val armed = armDeadline()
@@ -207,12 +203,19 @@ final class SttpHttpPort(
     // A refused (or already elapsed) deadline cannot admit an unbounded exchange.
     // Refusal concurrent with admission can still abandon a physical Future; it
     // always settles the logical wrapper, and never becomes a retryable failure.
-    if !outcome.isCompleted then
+    if slot.get().isDefined then
       val attached = AtomicBoolean(false)
       try
         sending.onComplete { result =>
-          settle(result)
-          cancelSettled()
+          try
+            slot.getAndSet(None).foreach: promise =>
+              try promise.tryComplete(SttpHttpPort.adaptResponse(result, redaction)).discard
+              catch
+                case fatal: Throwable =>
+                  promise.tryFailure(fatal).discard
+                  throw fatal // scalafix:ok DisableSyntax
+            cancelSettled()
+          finally cancelOnAbort()
         }(using ExecutionContext.parasitic)
         attached.set(true)
       finally if !attached.get() then cancelOnAbort()
@@ -237,8 +240,9 @@ final class SttpHttpPort(
     * primary throwable. Every status uses this decoded allocation bound, without premature String conversion or the
     * pinned wire guard's exact-bound/Long narrowing defects.
     *
-    * The `Left` comes from [[SttpHttpPort.withBody]], which refuses a body whose media type cannot be written as a
-    * header.
+    * The `Left` comes from [[SttpHttpPort.callerHeaders]], which refuses invalid request header names or values, or
+    * from [[SttpHttpPort.withBody]], which refuses a body whose media type or multipart field/file name cannot be
+    * written safely into headers.
     *
     * '''The order the headers go on is the security-relevant part.''' sttp's `header` defaults to
     * `DuplicateHeaderBehavior.Replace`, so a name written twice keeps the value written last. The order below is
@@ -390,6 +394,14 @@ object SttpHttpPort:
   private[transport] def owning(delegate: Backend[Future], client: HttpClient): Backend[Future] =
     OwnedClientBackend(delegate, client, None)
 
+  /** Internal lifecycle-test seam with an explicit delegate backend and owned body-I/O lane. */
+  private[transport] def owning(
+      delegate: Backend[Future],
+      client: HttpClient,
+      io: scala.concurrent.ExecutionContextExecutorService,
+  ): Backend[Future] =
+    OwnedClientBackend(delegate, client, Some(io))
+
   /** Points the builder at a proxy, and answers that proxy's authentication challenge when it has credentials. */
   private def proxied(builder: HttpClient.Builder, proxy: BackendOptions.Proxy): HttpClient.Builder =
     val routed = builder.proxy(proxy.asJavaProxySelector)
@@ -513,27 +525,30 @@ object SttpHttpPort:
     * be Turkish, where lowercasing `I` produces a dotless `ı` and the comparison silently stops matching.
     */
   private val PortOwnedHeaders: Set[String] =
-    Set(HeaderNames.Authorization, HeaderNames.ProxyAuthorization, HeaderNames.UserAgent)
+    Set(HeaderNames.Authorization, HeaderNames.ProxyAuthorization, HeaderNames.UserAgent, HeaderNames.Host)
       .map(_.toLowerCase(Locale.ROOT))
+
+  /** The detail reported when a caller-supplied request header name or value is invalid. Never echoes the header. */
+  private[transport] val UnsafeHeader: String =
+    "a request header name or value is invalid or contains a control character"
 
   /** The caller's headers with the ones this port owns removed, ready to hand to sttp.
     *
     * '''Why a credential header is dropped and not merely overwritten.'''
     * [[com.worxbend.codeberg4s.core.CodebergRequest]] documents that its `headers` never carry a credential, and every
-    * one of those maps is built inside this library, so today none of them does. Nothing structural stops one: a new
+    * one of those lists is built inside this library, so today none of them does. Nothing structural stops one: a new
     * endpoint is an ordinary `List[(String, String)]` away from putting `Authorization` there, and the result would be
     * a request authenticated as something other than what [[com.worxbend.codeberg4s.auth.Auth]] configured — or, with a
     * different spelling of the name, two credentials on one request. Removing the entry here makes that outcome
     * unreachable rather than unlikely, and costs nothing, because no endpoint has a reason to set these names.
     *
     * `User-Agent` is in the same set for a plainer reason: it is configuration too, and dropping it here is what lets
-    * [[SttpHttpPort.template]] apply the configured one first and still win.
+    * [[SttpHttpPort.template]] apply the configured one first and still win. `Host` is stripped so a caller cannot
+    * override the target authority derived from `config.baseUri` or trigger restricted-header rejection in the JDK HTTP
+    * client.
     *
     * Every other name passes through untouched.
     */
-  private[transport] val UnsafeHeader: String =
-    "a request header name or value is invalid or contains a control character"
-
   private def callerHeaders(headers: List[(String, String)]): Either[TransportFailure, List[Header]] =
     @scala.annotation.tailrec
     def loop(remaining: List[(String, String)], acc: List[Header]): Either[TransportFailure, List[Header]] =
@@ -631,7 +646,8 @@ object SttpHttpPort:
     CodebergResponse.groupHeaders(headers.iterator)(_.name, (header, existing) => header.value :: existing)
 
   /** Obtaining a Future can itself fail at a foreign API boundary. Direct fatal throws remain fatal; already boxed
-    * fatal failures are preserved by [[adapt]]. A caught interrupt restores the caller thread's interrupt status.
+    * fatal failures are preserved by [[adaptFailure]]. A caught interrupt restores the caller thread's interrupt
+    * status.
     */
   private def guarded[A](effect: => Future[A]): Future[A] =
     guardedEither(effect).fold(Future.failed, identity)
@@ -644,17 +660,30 @@ object SttpHttpPort:
         Left(error)
       case NonFatal(error)             => Left(error)
 
-  private def adapt[A](
-      result: Try[Either[TransportFailure, A]],
+  private def adaptResponse(
+      result: Try[Response[Either[TransportFailure, Array[Byte]]]],
       redaction: DiagnosticRedaction,
-  ): Try[Either[TransportFailure, A]] =
+  ): Try[Either[TransportFailure, CodebergResponse]] =
     result match
-      case failure @ Failure(error) =>
-        FailureCauses.inspect(error) match
-          case Some(graph) if !graph.all.exists(BoundedResponseBody.isFatal) && !suppressedInterrupt(graph) =>
-            Success(Left(TransportFailure(classify(graph.primary, error, redaction))))
-          case _ => failure // fatal/unsafe cleanup or an unseen tail is never a retryable library failure
-      case success                  => success
+      case Success(response) =>
+        try Success(succeed(response))
+        catch
+          case error: InterruptedException =>
+            Thread.currentThread().interrupt()
+            adaptFailure(error, redaction)
+          case NonFatal(error)             =>
+            adaptFailure(error, redaction)
+      case Failure(error)    =>
+        adaptFailure(error, redaction)
+
+  private def adaptFailure(
+      error: Throwable,
+      redaction: DiagnosticRedaction,
+  ): Try[Either[TransportFailure, CodebergResponse]] =
+    FailureCauses.inspect(error) match
+      case Some(graph) if !graph.all.exists(BoundedResponseBody.isFatal) && !suppressedInterrupt(graph) =>
+        Success(Left(TransportFailure(classify(graph.primary, error, redaction))))
+      case _ => Failure(error) // fatal/unsafe cleanup or an unseen tail is never a retryable library failure
 
   /** Binary-compatibility forwarder retained for 0.1.1 callers; delegates to [[FailureCauses.mustPropagate]]. */
   private[transport] def mustPropagateCleanupFailure(error: Throwable): Boolean =
@@ -687,10 +716,11 @@ object SttpHttpPort:
       case _: InterruptedException => Thread.currentThread().interrupt()
       case _: Throwable            => ()
 
-  private val SttpTimeoutFallback: String = "request timed out"
-  private val SttpConnectFallback: String = "connection failed"
-  private val SttpRequestFallback: String = "transport request failed"
-  private val InvalidUriFallback: String  = "invalid request URI"
+  private val SttpTimeoutFallback: String          = "request timed out"
+  private val SttpConnectFallback: String          = "connection failed"
+  private val SttpRequestFallback: String          = "transport request failed"
+  private val SttpResponseHandlingFallback: String = "response handling failed"
+  private val InvalidUriFallback: String           = "invalid request URI"
 
   /** Specific causes win over *all* generic I/O ancestors. Between specific categories the outermost wins, documenting
     * wrapper precedence explicitly. Fatal causes have already been checked across the entire bounded chain.
@@ -714,6 +744,9 @@ object SttpHttpPort:
           .orElse:
             causes.collectFirst:
               case error: IOException => TransportCause.ConnectionFailed(detail(error, redaction))
+          .orElse:
+            causes.collectFirst:
+              case error: ResponseException[?] => TransportCause.Unknown(detail(error, redaction))
           .getOrElse(TransportCause.Unknown(detail(causes.lastOption.getOrElse(original), redaction)))
 
   private def specific(error: Throwable, redaction: DiagnosticRedaction): Option[TransportCause] =
@@ -724,6 +757,7 @@ object SttpHttpPort:
       case _: HttpTimeoutException             => Some(TransportCause.Timeout(_))
       case _: javax.net.ssl.SSLException       => Some(TransportCause.Tls(_))
       case _: InterruptedException             => Some(TransportCause.Interrupted(_))
+      case _: ClosedByInterruptException       => Some(TransportCause.Interrupted(_))
       case _: StreamMaxLengthExceededException => Some(TransportCause.ResponseTooLarge(_))
       case _: TimeoutException                 => Some(TransportCause.Timeout(_))
       case _                                   => None
@@ -731,34 +765,39 @@ object SttpHttpPort:
 
   private def sttpFallback(error: SttpClientException): String =
     error match
-      case _: SttpClientException.TimeoutException => SttpTimeoutFallback
-      case _: SttpClientException.ConnectException => SttpConnectFallback
-      case _                                       => SttpRequestFallback
+      case _: SttpClientException.TimeoutException             => SttpTimeoutFallback
+      case _: SttpClientException.ConnectException             => SttpConnectFallback
+      case _: SttpClientException.ResponseHandlingException[?] => SttpResponseHandlingFallback
+      case _                                                   => SttpRequestFallback
 
   @scala.annotation.tailrec
-  private def unwrapSttpCause(
-      current: SttpClientException,
-      fallback: String,
-      seen: List[Throwable],
-  ): String =
+  private def safeMessage(current: Throwable, fallback: Option[String], seen: List[Throwable]): String =
     current match
       case redirects: SttpClientException.TooManyRedirectsException =>
         s"too many redirects (${redirects.redirects})"
+      case responseError: ResponseException[?]                      =>
+        Option(responseError.response).fold(SttpResponseHandlingFallback)(meta =>
+          s"response handling failed (HTTP ${meta.code.code})"
+        )
+      case sttp: SttpClientException                                =>
+        val resolvedFallback = fallback.getOrElse(sttpFallback(sttp))
+        val visited          = sttp :: seen
+        Option(sttp.cause).orElse(Option(sttp.getCause)) match
+          case Some(next) if !visited.exists(_.eq(next)) => safeMessage(next, Some(resolvedFallback), visited)
+          case _                                         => resolvedFallback
+      case uri: URISyntaxException                                  =>
+        Option(uri.getReason).map(_.trim).filter(_.nonEmpty).getOrElse(InvalidUriFallback)
       case other                                                    =>
-        Option(other.cause).orElse(Option(other.getCause)) match
-          case None                                  => fallback
-          case Some(next) if seen.exists(_.eq(next)) => fallback
-          case Some(next: SttpClientException)       => unwrapSttpCause(next, fallback, next :: seen)
-          case Some(next)                            => safeMessage(next)
-
-  private def safeMessage(error: Throwable): String =
-    error match
-      case sttp: SttpClientException => unwrapSttpCause(sttp, sttpFallback(sttp), List(sttp))
-      case uri: URISyntaxException   => Option(uri.getReason).filter(_.trim.nonEmpty).getOrElse(InvalidUriFallback)
-      case other                     => DiagnosticText.nonBlankMessage(other)
+        val visited = other :: seen
+        Option(other.getCause) match
+          case Some(cause) if Option(other.getMessage).contains(cause.toString) =>
+            if visited.exists(_.eq(cause)) then fallback.getOrElse(other.getClass.getName)
+            else safeMessage(cause, fallback, visited)
+          case _                                                                =>
+            DiagnosticText.nonBlankMessage(other)
 
   private def detail(error: Throwable, redaction: DiagnosticRedaction): String =
-    val message = safeMessage(error)
+    val message = safeMessage(error, None, Nil)
     // Redact the complete message before clipping; a secret straddling the
     // excerpt boundary must not leave its unmatched prefix in diagnostics.
     val safe    = redaction.text(message).trim

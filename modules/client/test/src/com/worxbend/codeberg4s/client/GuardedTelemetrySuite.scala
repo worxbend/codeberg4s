@@ -19,8 +19,9 @@ import sttp.model.StatusCode
 
 import munit.FunSuite
 
+import scala.annotation.tailrec
 import scala.concurrent.duration.DurationInt
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.util.{Failure, Success, Try}
 
 import java.io.IOException
@@ -235,6 +236,253 @@ final class GuardedTelemetrySuite extends FunSuite:
         assertEquals(fatalCalls.get(), 1)
 
     assertEquals(dispatches.get(), 0, "already-failed sink futures must queue zero tasks on the ExecutionContext")
+
+  Vector("request", "response", "error").foreach: kind =>
+    test(s"$kind pending Promise completing with Success(()) settles via GuardedTelemetry.Observed"):
+      val ec      = QueuedExecutionContext()
+      val calls   = AtomicInteger(0)
+      val promise = Promise[Unit]()
+      val guarded = GuardedTelemetry(sink(kind, promise.future, calls))(using ec)
+      val out     = callback(guarded, kind)
+
+      assertEquals(calls.get(), 1)
+      assertEquals(out.value, None, "pending sink future must not settle before Promise completes")
+      assertEquals(ec.queued, 0)
+
+      promise.success(())
+      assertEquals(out.value, None, "transform continuation must run on caller ExecutionContext")
+      assert(ec.queued > 0)
+      ec.runAll()
+      assertEquals(out.value, Some(Success(())))
+
+    Vector[(String, () => (Throwable, AtomicInteger, Int))](
+      ("ordinary IOException", ()       => (IOException("async ordinary telemetry error"), AtomicInteger(0), 1)),
+      ("ordinary CodebergException", () => (CodebergException(apiError), AtomicInteger(0), 1)),
+      (
+        "self-cycle cause graph",
+        ()                              =>
+          val reads = AtomicInteger(0)
+          val node  = CauseNode(reads, IOException("unused initial cause"))
+          node.pointsTo(node)
+          (node, reads, 1)
+      ),
+      (
+        "multi-node cycle cause graph",
+        ()                              =>
+          val reads  = AtomicInteger(0)
+          val first  = CauseNode(reads, IOException("unused initial cause"))
+          val second = CauseNode(reads, first)
+          first.pointsTo(second)
+          (first, reads, 2)
+      ),
+    ).foreach: (label, mkError) =>
+      test(s"$kind pending Promise completing with $label is swallowed via GuardedTelemetry.swallowed"):
+        val (error, reads, maxReads) = mkError()
+        val calls                    = AtomicInteger(0)
+        val delivered                = bounded: executionContext =>
+          val promise = Promise[Unit]()
+          val out     = callback(GuardedTelemetry(sink(kind, promise.future, calls))(using executionContext), kind)
+          assertEquals(out.value, None, "pending sink future must stay pending until Promise completes")
+          promise.failure(error).discard
+          out
+        assertEquals(calls.get(), 1)
+        assertEquals(delivered, Success(()))
+        assert(reads.get() <= maxReads, s"async cause traversal exceeded budget: ${reads.get()} > $maxReads")
+
+      Vector(false, true).foreach: typed =>
+        test(
+          s"public ${if typed then "typed" else "exception"} rail swallows pending $kind Promise failing with $label"
+        ):
+          val ec                 = QueuedExecutionContext()
+          given ExecutionContext = ec
+          val pending            = ConcurrentLinkedQueue[Promise[Unit]]()
+          val calls              = AtomicInteger(0)
+          val totalReads         = AtomicInteger(0)
+          val (_, _, maxReads)   = mkError()
+          val status             = if kind.equals("error") then 403 else 200
+          val body               = if kind.equals("error") then "{}" else """{"version":"12.0.0"}"""
+          val backend            = BackendStub.asynchronousFuture.whenAnyRequest
+            .thenRespond(ResponseStub.adjust(body, StatusCode(status)))
+          val client             = CodebergClient.usingBackend(
+            CodebergConfig(Auth.Anonymous).copy(baseUri = instance),
+            backend,
+            sink(
+              kind, {
+                val promise = Promise[Unit]()
+                pending.add(promise).discard
+                promise.future
+              },
+              calls,
+            ),
+          )
+          try
+            val result: Future[Either[CodebergError, String]] =
+              if typed then client.version.attempt.get().map(_.map(_.raw))
+              else client.version.get().map(value => Right(value.raw))
+
+            @tailrec
+            def drive(): Unit =
+              ec.runAll()
+              Option(pending.poll()) match
+                case Some(promise) =>
+                  assertEquals(result.value, None, "client call must remain pending while sink Promise is incomplete")
+                  val (err, reads, _) = mkError()
+                  promise.failure(err).discard
+                  ec.runAll()
+                  totalReads.addAndGet(reads.get()).discard
+                  drive()
+                case None          => ()
+
+            drive()
+            val expectedCalls = if kind.equals("error") then 2 else 1
+            assertEquals(calls.get(), expectedCalls)
+            assert(totalReads.get() <= maxReads * expectedCalls)
+            result.value match
+              case Some(delivered) =>
+                if kind.equals("error") then
+                  if typed then
+                    delivered match
+                      case Success(Left(CodebergError.Api(_, 403, _, _))) => ()
+                      case other => fail(s"async ordinary callback replaced typed API failure: $other")
+                  else
+                    delivered match
+                      case Failure(CodebergException(CodebergError.Api(_, 403, _, _))) => ()
+                      case other => fail(s"async ordinary callback replaced raised API failure: $other")
+                else assertEquals(delivered, Success(Right("12.0.0")))
+              case None            =>
+                fail("client call never completed after draining pending telemetry Promises")
+          finally client.close()
+
+    Vector[(String, () => (Throwable, Option[Throwable], AtomicInteger, Int))](
+      (
+        "LinkageError",
+        () =>
+          val raw = LinkageError("synthetic async LinkageError")
+          (raw, Some(raw), AtomicInteger(0), 1)
+      ),
+      (
+        "OutOfMemoryError",
+        () =>
+          val raw = OutOfMemoryError("synthetic async OutOfMemoryError")
+          (raw, Some(raw), AtomicInteger(0), 1)
+      ),
+      (
+        "InterruptedException",
+        () =>
+          val raw = InterruptedException("synthetic async InterruptedException")
+          (raw, Some(raw), AtomicInteger(0), 1)
+      ),
+      (
+        "wrapped fatal",
+        () =>
+          val reads = AtomicInteger(0)
+          val raw   = LinkageError("synthetic async nested fatal")
+          (PlainCauseNode(reads, raw), Some(raw), reads, 2)
+      ),
+      (
+        "wrapped interrupt",
+        () =>
+          val reads = AtomicInteger(0)
+          val raw   = InterruptedException("synthetic async nested interrupt")
+          (PlainCauseNode(reads, raw), Some(raw), reads, 2)
+      ),
+      (
+        "suppressed fatal",
+        () =>
+          val primary = IOException("async ordinary primary")
+          primary.addSuppressed(LinkageError("synthetic async suppressed fatal"))
+          (primary, None, AtomicInteger(0), 1)
+      ),
+      (
+        "suppressed interrupt",
+        () =>
+          val primary = IOException("async ordinary primary")
+          primary.addSuppressed(InterruptedException("synthetic async suppressed interrupt"))
+          (primary, None, AtomicInteger(0), 1)
+      ),
+      (
+        "over-budget cause chain",
+        () =>
+          val reads = AtomicInteger(0)
+          val root  = (0 until 16384).foldLeft[Throwable](IOException("ordinary terminal cause")): (cause, _) =>
+            CauseNode(reads, cause)
+          (root, None, reads, 1024)
+      ),
+    ).foreach: (label, mkFailure) =>
+      test(s"$kind pending Promise completing with $label preserves exact Throwable identity"):
+        val (raw, innerFatal, reads, maxReads) = mkFailure()
+        val expectedRef                        = AtomicReference[Option[Throwable]](None)
+        val calls                              = AtomicInteger(0)
+        val delivered                          = bounded: executionContext =>
+          val promise = Promise[Unit]()
+          val out     = callback(GuardedTelemetry(sink(kind, promise.future, calls))(using executionContext), kind)
+          assertEquals(out.value, None, "pending sink future must stay pending until Promise completes")
+          promise.failure(raw).discard
+          val stored  = promise.future.value match
+            case Some(Failure(capturedThrowable)) => capturedThrowable
+            case other                            => fail(s"failed Promise did not store Failure: $other")
+          expectedRef.set(Some(stored))
+          out
+        assertEquals(calls.get(), 1)
+        val expected = expectedRef.get().getOrElse(fail("missing expected Throwable reference"))
+        checkFailure(delivered, expected)
+        innerFatal.foreach: inner =>
+          delivered match
+            case Failure(thrown) =>
+              assert(
+                thrown.eq(inner) || Option(thrown.getCause).exists(_.eq(inner)),
+                s"async $label lost underlying fatal/interrupt cause identity",
+              )
+            case Success(_)      => fail(s"async $label was swallowed")
+        assert(reads.get() <= maxReads, s"async cause traversal exceeded budget: ${reads.get()} > $maxReads")
+
+    test(s"$kind callback direct synchronous raw InterruptedException is not swallowed"):
+      val interrupt = InterruptedException("synthetic raw synchronous interruption")
+      val calls     = AtomicInteger(0)
+      val guarded   = GuardedTelemetry(sink(kind, throw interrupt, calls))(using ExecutionContext.parasitic)
+      val delivered =
+        try
+          callback(guarded, kind).discard
+          None
+        catch case caught: InterruptedException => Some(caught)
+      assert(delivered.exists(_.eq(interrupt)), "guard swallowed or replaced the direct raw InterruptedException")
+      assertEquals(calls.get(), 1)
+
+    Vector(false, true).foreach: typed =>
+      test(
+        s"public ${if typed then "typed" else "exception"} rail propagates direct synchronous raw InterruptedException from $kind"
+      ):
+        val interrupt = InterruptedException("synthetic raw synchronous interruption through client")
+        val calls     = AtomicInteger(0)
+        val owned     = AtomicReference[Option[CodebergClient]](None)
+        val delivered = try bounded: executionContext =>
+            given ExecutionContext = executionContext
+            val status             = if kind.equals("error") then 403 else 200
+            val body               = if kind.equals("error") then "{}" else """{"version":"12.0.0"}"""
+            val backend            = BackendStub.asynchronousFuture.whenAnyRequest
+              .thenRespond(ResponseStub.adjust(body, StatusCode(status)))
+            val client             = CodebergClient.usingBackend(
+              CodebergConfig(Auth.Anonymous).copy(baseUri = instance),
+              backend,
+              sink(kind, throw interrupt, calls),
+            )
+            owned.set(Some(client))
+            val result: Future[Either[CodebergError, String]] =
+              if typed then client.version.attempt.get().map(_.map(_.raw))
+              else client.version.get().map(value => Right(value.raw))
+            result.transform: outcome =>
+              client.close()
+              outcome
+        finally owned.get().foreach(_.close())
+        assertEquals(calls.get(), 1)
+        delivered match
+          case Failure(thrown) =>
+            assert(
+              thrown.eq(interrupt) || Option(thrown.getCause).exists(_.eq(interrupt)),
+              s"raw synchronous InterruptedException was replaced or hidden: $thrown",
+            )
+          case Success(other)  =>
+            fail(s"raw synchronous InterruptedException was swallowed into $other")
 
   Vector[() => Throwable](
     () => LinkageError("synthetic suppressed observer cleanup"),

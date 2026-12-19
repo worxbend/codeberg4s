@@ -5,6 +5,8 @@ import com.worxbend.codeberg4s.codec.{JsonDecoder, JsonFields, Wire, WireModel}
 import com.worxbend.codeberg4s.core.DecodeFailure
 import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId, RunnerRegistrationToken}
 
+import scala.util.hashing.MurmurHash3
+
 /** Forgejo's `RegisterRunnerResponse` model — what a successful runner registration hands back.
   *
   * '''Derived from the spec, not from a capture'''; see [[ActionArtifactDto]].
@@ -26,6 +28,16 @@ final case class RegisteredRunnerDto(
   /** Renders the fields with a present token masked, so logging the DTO cannot leak the one-shot credential. */
   override def toString: String =
     s"RegisteredRunnerDto($id,$uuid,${token.map(_ => RunnerRegistrationToken.Redacted)})"
+
+  /** Hashes the fields while routing `token` through [[com.worxbend.codeberg4s.SecretHash.of]] instead of raw
+    * `String.hashCode`.
+    */
+  override def hashCode(): Int =
+    val h0 = MurmurHash3.mix(MurmurHash3.productSeed, "RegisteredRunnerDto".hashCode)
+    val h1 = MurmurHash3.mix(h0, id.##)
+    val h2 = MurmurHash3.mix(h1, uuid.##)
+    val h3 = MurmurHash3.mix(h2, token.map(com.worxbend.codeberg4s.SecretHash.of).##)
+    MurmurHash3.finalizeHash(h3, 3)
 
   /** Converts to the domain, reporting failure paths relative to `at`.
     *

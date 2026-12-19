@@ -13,11 +13,13 @@ package com.worxbend.codeberg4s.users.account
   * nothing. Clearing a text field is spelled by setting it to the empty string — `Some("")` — which is a different
   * request from `None` and the two must not collapse.
   *
-  * ==This is an assignment of whatever it names==
+  * ==Partial update, not retried==
   *
-  * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Setting a
-  * value twice is setting it once, which is what makes the call idempotent and therefore safe to retry — see
-  * `com.worxbend.codeberg4s.users.account.UserAccountApi.updateSettings`, which states the argument.
+  * Every key this command sends states a value to store; a key it does not send leaves what is stored alone. Because a
+  * `PATCH` only updates the fields it mentions and Forgejo offers no `ETag` or conditional-update check, repeating a
+  * lost success could overwrite a concurrent edit made in between.
+  * `com.worxbend.codeberg4s.users.account.UserAccountApi.updateSettings` therefore uses `RetryEligibility.Never`; see
+  * its Scaladoc for the full argument.
   *
   * @param fullName
   *   the display name to store

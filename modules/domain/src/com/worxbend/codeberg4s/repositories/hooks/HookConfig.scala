@@ -129,5 +129,5 @@ object HookConfig:
 
   /** The one credential-refusal rule both entry doors share: [[from]] and [[HookConfig.withEntry]]. */
   private def isRefused(key: String, value: String): Boolean =
-    val normalized = WireVocabulary.asciiLowerCase(key.trim)
+    val normalized = WireVocabulary.asciiLowerCase(BaseUri.stripPadding(key))
     RedactedKeys.contains(normalized) || (normalized.contentEquals(UrlKey) && BaseUri.carriesUserInfo(value))

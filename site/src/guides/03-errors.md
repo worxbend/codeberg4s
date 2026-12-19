@@ -75,8 +75,9 @@ def viaConvenience(client: CodebergClient, owner: Owner, name: RepoName): Future
 ```
 
 **The typed rail** is the same operation under `.attempt`. It returns
-`Future[Either[CodebergError, A]]`. Library failures become `Left`; defects,
-lifecycle failures and fatal effects remain failed Futures:
+`Future[Either[CodebergError, A]]`. Library `CodebergError` failures become
+`Left`; defects, closed-client lifecycle failures, and fatal effects remain
+failed `Future`s:
 
 ```scala mdoc:compile-only
 import com.worxbend.codeberg4s.CodebergClient
@@ -313,8 +314,9 @@ def lookUp(client: CodebergClient, owner: Owner, name: RepoName)(using
 
       case CodebergException(failure @ CodebergError.DecodingFailed(_, _, _, _)) =>
         // A 2xx the model could not read is a defect in this library, not in the
-        // instance. `describe` carries the JSON path and a bounded excerpt, which
-        // is exactly what a bug report needs, and it cannot contain a credential.
+        // instance. `describe` carries the JSON path and a bounded excerpt, with
+        // configured credentials scrubbed and sensitive-call payloads withheld
+        // (ordinary server text remains untrusted).
         LookupOutcome.Broken(failure.describe)
 ```
 

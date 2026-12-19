@@ -188,7 +188,7 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     *
     * '''The name keeps its `list` prefix''', against the rule in `SCALA_CODE_STYLE.md` that a sub-resource listing is
     * named after its plural noun: on this class `comments` is already the [[comments]] sub-API accessor, so the bare
-    * noun is not available. This is one of the three recorded exemptions.
+    * noun is not available. This is one of the three collision exemptions.
     *
     * @param query
     *   the time window to restrict to; [[CommentQuery.Empty]] asks for every comment
@@ -228,7 +228,7 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     *
     * '''The name keeps its `list` prefix''', against the rule in `SCALA_CODE_STYLE.md` that a sub-resource listing is
     * named after its plural noun: on this class `labels` is already the [[labels]] sub-API accessor, so the bare noun
-    * is not available. This is one of the three recorded exemptions.
+    * is not available. This is one of the three collision exemptions.
     */
   def listLabels(owner: Owner, name: RepoName, params: PageParams): Future[Page[Label]] =
     pipeline.callPage(IssueApi.listLabelsRequest(owner, name, params), params)(using IssueDecoders.labels)
@@ -253,13 +253,13 @@ final class IssueApi private[codeberg4s] (pipeline: ApiPipeline[Future])(using e
     *
     * '''Failures.''' The group contract above.
     *
+    * '''The name keeps its `list` prefix''', against the rule in `SCALA_CODE_STYLE.md` that a sub-resource listing is
+    * named after its plural noun: on this class `milestones` is already the [[milestones]] sub-API accessor, so the
+    * bare noun is not available. This is one of the three collision exemptions.
+    *
     * @param state
     *   which milestones to include. Explicit rather than optional here, unlike [[IssueQuery.state]], because the
     *   endpoint has no other filter worth naming and Forgejo's silent default of open-only surprises callers
-    *
-    * '''The name keeps its `list` prefix''', against the rule in `SCALA_CODE_STYLE.md` that a sub-resource listing is
-    * named after its plural noun: on this class `milestones` is already the [[milestones]] sub-API accessor, so the
-    * bare noun is not available. This is one of the three recorded exemptions.
     */
   def listMilestones(owner: Owner, name: RepoName, state: StateFilter, params: PageParams): Future[Page[Milestone]] =
     pipeline.callPage(IssueApi.listMilestonesRequest(owner, name, state, params), params)(using IssueDecoders.milestones)

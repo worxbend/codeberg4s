@@ -127,8 +127,8 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
     * `UTF-16BE`, `UTF-16LE`, `UTF-16`), the fast path takes a slice generous enough that `maxChars` characters are
     * inside it and trims the decoded result; any damage at the slice's tail sits beyond `maxChars` and is discarded.
     * For stateful or variable charsets (such as `ISO-2022-JP`, where repeated escape sequences can consume arbitrary
-    * bytes while producing zero characters), or if the fast-path slice ever yields fewer than `maxChars` code units
-    * before the end of the body, decoding falls back to a bounded incremental decode into `maxChars + 1` code units.
+    * bytes while producing zero characters), or if the fast-path slice ever yields at most `maxChars` code units before
+    * the end of the body, decoding falls back to a bounded incremental decode into `maxChars + 1` code units.
     *
     * The point of the bound is that a decoding failure on a 40 MB listing must not put 40 MB into an error value an
     * application is about to log. Slicing or decoding incrementally is what keeps that promise for the decode as well
@@ -147,7 +147,7 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
           if enough >= raw.length then text
           else
             val sliced = String(raw, 0, enough, charset)
-            if sliced.length < maxChars then decodeBounded(maxChars) else sliced
+            if sliced.length <= maxChars then decodeBounded(maxChars) else sliced
         else decodeBounded(maxChars)
       DiagnosticText.prefix(decoded, maxChars)
 
@@ -171,8 +171,9 @@ final class ResponseBody private (private val raw: Array[Byte], val charset: Cha
   private def fastPathWidestCharInBytes: Int =
     if charset.equals(StandardCharsets.UTF_8) then 3
     else if charset.equals(StandardCharsets.US_ASCII) || charset.equals(StandardCharsets.ISO_8859_1) then 1
-    else if charset.equals(StandardCharsets.UTF_16BE) || charset.equals(StandardCharsets.UTF_16LE) then 2
-    else if charset.equals(StandardCharsets.UTF_16) then 4
+    else if charset.equals(StandardCharsets.UTF_16BE) || charset.equals(StandardCharsets.UTF_16LE) ||
+      charset.equals(StandardCharsets.UTF_16)
+    then 4
     else 0
 
   /** Incrementally decodes at most `maxChars + 1` UTF-16 code units from `raw` without decoding the whole body. */

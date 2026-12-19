@@ -71,7 +71,9 @@ object PayloadCommitDto:
 
   /** Validates only consumed array members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.stringArrays(fields, at, "added", "removed", "modified")
+    NestedMembers.stringArrays(fields, at, "added", "removed") match
+      case Right(_) => NestedMembers.strings(fields, at, "modified")
+      case left     => left
 
   /** Reads a `PayloadCommit` object. */
   given JsonDecoder[PayloadCommitDto] =

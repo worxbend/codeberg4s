@@ -315,9 +315,11 @@ def every(client: CodebergClient, owner: Owner, name: RepoName)(using
     client.issues.attempt.list(owner, name, IssueQuery.Empty, params)
 ```
 
-The returned `Future` never fails: a page that came back `Left` stops the walk
-and becomes the walk's `Left`, and hitting the page cap becomes
-`Left(WalkTruncated(pagesVisited, resumeFrom))`. Both rails run the same loop —
+Library failures stay on the `Either` channel: a page that came back `Left`
+stops the walk and becomes the walk's `Left`, and hitting the page cap becomes
+`Left(WalkTruncated(pagesVisited, resumeFrom))`, while caller defects,
+closed-client lifecycle failures, and fatal effects remain failed `Future`s.
+Both rails run the same loop —
 the `.attempt` one is the implementation and the plain one is that loop with a
 `Left` turned back into a failed `Future` — so picking a rail is a choice of
 error style, never of behaviour.

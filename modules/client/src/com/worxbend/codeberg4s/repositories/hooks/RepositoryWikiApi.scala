@@ -41,8 +41,11 @@ import scala.concurrent.Future
   *
   * ==Failures==
   *
-  * The four remote failures are exactly those [[RepositoryHookApi]] lists, and are not repeated here. Three statuses
-  * are specific to the wiki writes and are worth naming, because all three arrive as an ordinary
+  * Every operation here can produce the same four remote failures [[RepositoryHookApi]] lists (`Api`, `Transport`,
+  * `DecodingFailed`, `RetriesExhausted`), and unlike [[RepositoryHookApi]]'s webhook routes, these routes are
+  * non-sensitive: decoding failures report the offending field `path` and a bounded body excerpt, and non-2xx API
+  * errors retain server error fields and [[com.worxbend.codeberg4s.CallContext.requestId]]. Three statuses are specific
+  * to the wiki writes and are worth naming, because all three arrive as an ordinary
   * [[com.worxbend.codeberg4s.CodebergError.Api]] and are easy to misread as bugs:
   *
   *   - `413` — the instance's storage quota for this repository is exhausted;
@@ -114,9 +117,9 @@ final class RepositoryWikiApi private[codeberg4s] (pipeline: ApiPipeline[Future]
 
   /** Edits a wiki page — `PATCH /repos/{owner}/{repo}/wiki/page/{pageName}`.
     *
-    * '''Never retried, and this one deserves its reasons stated in full''', because a `PATCH` that assigns a stated
-    * content to a stated page looks exactly like the idempotent write [[RepositoryHookApi.editGitHook]] does retry. Two
-    * things break the resemblance:
+    * '''Never retried, and this one deserves its reasons stated in full.''' Beyond the library rule that no
+    * content-editing `PATCH` is retried without conditional-update protection (`SECURITY.md`, shared with
+    * [[RepositoryHookApi.editGitHook]]), two wiki-specific properties break any idempotency assumption:
     *
     *   - '''it commits'''. Every edit writes a revision into the wiki's Git repository, and a revision is created
     *     rather than assigned. A retry after a lost success can therefore leave a second commit in a history a human

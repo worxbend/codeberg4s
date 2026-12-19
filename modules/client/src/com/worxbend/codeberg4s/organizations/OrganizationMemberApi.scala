@@ -320,7 +320,7 @@ final class OrganizationMemberApi private[codeberg4s] (pipeline: ApiPipeline[Fut
   def unblockUser(org: OrgName, username: Username): Future[Unit] =
     pipeline.callUnit(OrganizationMemberApi.unblockUserRequest(org, username), RetryEligibility.AlwaysRetry)
 
-  // --- teams ----------------------------------------------------------------
+  // --- user organisations and permissions -----------------------------------
 
   /** Lists the organisations an account belongs to — `GET /users/{username}/orgs`.
     *

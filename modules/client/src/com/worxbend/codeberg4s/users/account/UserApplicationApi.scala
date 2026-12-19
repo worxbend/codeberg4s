@@ -20,7 +20,7 @@ import scala.concurrent.Future
   *
   * [[create]] answers an [[OAuth2Application]] whose
   * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]] is present. The only other OAuth2 call that
-  * can populate it is [[update]], which may return a re-issued secret the caller must persist: Forgejo stores the
+  * populates it is [[update]], which regenerates and returns a new secret the caller must persist: Forgejo stores the
   * secret hashed, so [[get]] and [[list]] return the same application with no secret at all. '''A caller who does not
   * persist the value returned by [[create]] cannot recover it.''' The only ways forward are to register another
   * application, or to accept whatever [[update]] issues — which is precisely why [[update]] is never retried. (The
@@ -91,10 +91,9 @@ final class UserApplicationApi private[codeberg4s] (pipeline: ApiPipeline[Future
     * [[com.worxbend.codeberg4s.users.account.OAuth2Application.clientSecret]]; see the class note.
     *
     * '''Paging.''' Ends where the response's `Link` header says it ends, never where a short page suggests it does —
-    * Forgejo clamps `limit` to its own maximum while echoing the requested value (`docs/HAZARDS.md` §5). This is one of
-    * the operations whose spec response declares an `X-Total-Count` header, so
-    * [[com.worxbend.codeberg4s.paging.Page.totalCount]] is usually present; it is still an `Option`, because a header
-    * is a promise the instance makes and not one this library can keep on its behalf.
+    * Forgejo clamps `limit` to its own maximum while echoing the requested value (`docs/HAZARDS.md` §5). The pinned
+    * Forgejo 17 `OAuth2ApplicationList` response does not declare an `X-Total-Count` header, so
+    * [[com.worxbend.codeberg4s.paging.Page.totalCount]] is `None` unless the instance sends one anyway.
     *
     * '''Failures.''' The group contract above.
     */
@@ -139,12 +138,11 @@ final class UserApplicationApi private[codeberg4s] (pipeline: ApiPipeline[Future
     * why one command type serves both calls — see [[com.worxbend.codeberg4s.users.account.OAuth2ApplicationDefinition]]
     * — and why a caller who means to change one field must restate the others.
     *
-    * '''Never retried, and the reason is a credential rather than a duplicate.''' The response model carries a
-    * `client_secret`, and the spec does not say whether an update re-issues one. If it does, then a first attempt that
-    * succeeded and whose response was lost has already minted a secret that a retry would replace — invalidating a
-    * credential some deployment may already be authenticating with, and doing it silently. This library will not take
-    * that risk on a caller's behalf; a caller who has established what their instance does can re-issue the call
-    * themselves.
+    * '''Never retried, and the reason is a credential rather than a duplicate.''' The pinned Forgejo 17 spec explicitly
+    * states that updating an OAuth2 application regenerates its `client_secret`: a first attempt that succeeded and
+    * whose response was lost has already minted a new secret that a retry would replace — invalidating a credential
+    * some deployment may already be authenticating with, and doing it silently. This library will not take that risk on
+    * a caller's behalf.
     *
     * '''Answers `200`''' with the application as it now stands.
     *

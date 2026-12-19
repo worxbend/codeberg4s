@@ -7,7 +7,7 @@ import com.worxbend.codeberg4s.{CodebergConfig, JsonPath}
 
 import munit.FunSuite
 
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{TreeMap, VectorBuilder}
 
 import java.nio.charset.StandardCharsets
 
@@ -209,6 +209,36 @@ final class JsonSuite extends FunSuite:
         assert(failure.message.length <= Json.MaxReasonLength + 3, failure.message.length)
       case Right(value)  => fail(s"expected a failure, got $value")
 
+  test("a repeated field with control characters, newlines, quotes, or backslashes is escaped in the failure"):
+    val cases = Vector(
+      ("newline", """{"a\nb":1,"a\nb":2}""", """duplicated field "a\nb""""),
+      ("carriage return", """{"a\rb":1,"a\rb":2}""", """duplicated field "a\rb""""),
+      ("tab", """{"a\tb":1,"a\tb":2}""", """duplicated field "a\tb""""),
+      ("nul control char", """{"a\u0000b":1,"a\u0000b":2}""", """duplicated field "a\u0000b""""),
+      ("escape control char", """{"a\u001bb":1,"a\u001bb":2}""", """duplicated field "a\u001bb""""),
+      ("del control char", """{"a\u007fb":1,"a\u007fb":2}""", """duplicated field "a\u007fb""""),
+      ("quote and backslash", """{"a\"\\b":1,"a\"\\b":2}""", """duplicated field "a\"\\b""""),
+    )
+
+    cases.foreach: (label, body, expectedPrefix) =>
+      Json.parse(body) match
+        case Left(failure) =>
+          assertEquals(failure.path, JsonPath.Root, label)
+          assert(failure.message.startsWith(expectedPrefix), s"$label: ${failure.message}")
+          assert(!failure.message.contains('\n'), s"$label leaked newline: ${failure.message}")
+          assert(!failure.message.contains('\r'), s"$label leaked CR: ${failure.message}")
+          assert(!failure.message.contains('\u0000'), s"$label leaked NUL: ${failure.message}")
+          assert(!failure.message.contains('\u001B'), s"$label leaked ESC: ${failure.message}")
+        case Right(value)  => fail(s"expected failure for $label, got $value")
+
+    val manyEscapes = "\\u001b" * 100
+    Json.parse(s"""{"$manyEscapes":1,"$manyEscapes":2}""") match
+      case Left(failure) =>
+        assertEquals(failure.path, JsonPath.Root)
+        assert(failure.message.length <= Json.MaxReasonLength + 3, failure.message.length)
+        assert(!failure.message.contains('\u001B'), failure.message)
+      case Right(value)  => fail(s"expected failure for repeated control key, got $value")
+
   test("a repeated field is caught in a wide object, where the check hashes instead of comparing"):
     // Objects this wide are checked by a different branch than the narrow ones
     // above — a repository response has 64 keys, so both branches carry real
@@ -243,9 +273,60 @@ final class JsonSuite extends FunSuite:
     assertEquals(Json.parse("7"), Right(JsonValue.Int64(7L)))
     assertEquals(Json.parse("-7"), Right(JsonValue.Int64(-7L)))
     assertEquals(Json.parse("9223372036854775807"), Right(JsonValue.Int64(Long.MaxValue)))
+    assertEquals(Json.parse("-9223372036854775808"), Right(JsonValue.Int64(Long.MinValue)))
     assertEquals(Json.parse("2.5"), Right(JsonValue.Decimal(BigDecimal("2.5"))))
     assertEquals(Json.parse("7.0"), Right(JsonValue.Decimal(BigDecimal("7.0"))))
     assertEquals(Json.parse("7e2"), Right(JsonValue.Decimal(BigDecimal("7E+2"))))
+
+  test("small Int64 values in -128..127 reuse cached singletons across parse and Num.apply"):
+    (-128 to 127).foreach: n =>
+      val cached = JsonValue.int64(n.toLong)
+      assertEquals(cached.value, n.toLong)
+      assert(Json.parse(n.toString).exists(_ eq cached), s"parse($n) did not reuse singleton")
+      assert(JsonValue.Num(n) eq cached, s"Num($n: Int) did not reuse singleton")
+      assert(JsonValue.Num(n.toLong) eq cached, s"Num($n: Long) did not reuse singleton")
+      assert(JsonValue.Num(BigDecimal(n)) eq cached, s"Num(BigDecimal($n)) did not reuse singleton")
+
+    assert(Json.parse("1.2e1").exists(_ eq JsonValue.int64(12L)))
+    assert(Json.parse("-129").exists(_ ne JsonValue.int64(-129L)))
+    assert(Json.parse("128").exists(_ ne JsonValue.int64(128L)))
+
+  test("WireValues reuses EmptyStr for empty strings and cached Int64 for small identifiers"):
+    WireValues.strings(Vector("", "a")) match
+      case JsonValue.Arr(items) =>
+        assertEquals(items.size, 2)
+        assert(items(0) eq JsonValue.EmptyStr)
+        assertEquals(items(1), JsonValue.Str("a"))
+      case other                => fail(s"expected Arr, got $other")
+
+    val builder = VectorBuilder[(String, JsonValue)]()
+    WireValues.appendStr(builder, "empty", Some(""))
+    WireValues.appendStrOf(builder, "mapped", Some(0))(_ => "")
+    val built   = builder.result()
+    assert(built(0)._2 eq JsonValue.EmptyStr)
+    assert(built(1)._2 eq JsonValue.EmptyStr)
+
+    WireValues.identifiers(Vector(0L, 42L, 127L)) match
+      case JsonValue.Arr(items) =>
+        assert(items(0) eq JsonValue.int64(0L))
+        assert(items(1) eq JsonValue.int64(42L))
+        assert(items(2) eq JsonValue.int64(127L))
+      case other                => fail(s"expected Arr, got $other")
+
+  test("JsonDecoder.objectWithMembers validates single and multiple object-array fields"):
+    val singleDecoder = JsonDecoder.objectWithMembers(_.entries.map(_._1), "items")
+    assertEquals(Json.decode("""{"items":[{}]}""")(using singleDecoder), Right(Vector("items")))
+    assertEquals(
+      Json.decode("""{"items":[42]}""")(using singleDecoder).left.toOption.map(_.path.render),
+      Some("$.items[0]"),
+    )
+
+    val multiDecoder = JsonDecoder.objectWithMembers(_.entries.map(_._1), "first", "second")
+    assertEquals(Json.decode("""{"first":[{}],"second":[{}]}""")(using multiDecoder), Right(Vector("first", "second")))
+    assertEquals(
+      Json.decode("""{"first":[{}],"second":["bad"]}""")(using multiDecoder).left.toOption.map(_.path.render),
+      Some("$.second[0]"),
+    )
 
   test("scale-zero exponent numbers normalize to Int64 when in Long range and round-trip identically"):
     val inRange = Vector(
@@ -523,6 +604,14 @@ final class JsonSuite extends FunSuite:
       s"${prefix.toString}1${suffix.toString}"
 
     assertEquals(Json.render(nested), expected)
+
+    val deepArrays = (0 until 10_000).foldLeft[JsonValue](JsonValue.Int64(1L))((inner, _) => JsonValue.Arr(Vector(inner)))
+    assertEquals(Json.render(deepArrays), ("[" * 10_000) + "1" + ("]" * 10_000))
+
+    val deepObjects = (0 until 10_000).foldLeft[JsonValue](JsonValue.Int64(1L))((inner, _) =>
+      JsonValue.Obj(Vector("a" -> inner))
+    )
+    assertEquals(Json.render(deepObjects), ("""{"a":""" * 10_000) + "1" + ("}" * 10_000))
 
   test("isNum identifies both number cases and rejects every non-number"):
     assert(JsonValue.Int64(1L).isNum)

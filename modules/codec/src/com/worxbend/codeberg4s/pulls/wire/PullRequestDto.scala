@@ -155,7 +155,9 @@ object PullRequestDto:
 
   /** Validates only consumed array members, including embedded DTOs, before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    NestedMembers.objectArrays(fields, at, IssueDto.AssigneesKey, RequestedReviewersKey, IssueDto.LabelsKey)
+    NestedMembers.objectArrays(fields, at, IssueDto.AssigneesKey, RequestedReviewersKey) match
+      case Right(_) => NestedMembers.objectArray(fields, at, IssueDto.LabelsKey)
+      case left     => left
 
   /** Reads a `PullRequest` object. Absent and `null` are the same thing for every field; see
     * [[com.worxbend.codeberg4s.codec.JsonFields]].

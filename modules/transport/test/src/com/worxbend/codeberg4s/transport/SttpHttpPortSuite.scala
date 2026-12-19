@@ -22,19 +22,10 @@ import com.worxbend.codeberg4s.syntax.discard
 
 import sttp.capabilities.Effect
 import sttp.capabilities.StreamMaxLengthExceededException
-import sttp.client4.Backend
-import sttp.client4.GenericRequest
-import sttp.client4.Response
-import sttp.client4.SttpClientException
-import sttp.client4.basicRequest
-import sttp.client4.testing.BackendStub
-import sttp.client4.testing.RecordingBackend
-import sttp.client4.testing.ResponseStub
+import sttp.client4.testing.{BackendStub, RecordingBackend, ResponseStub}
 import sttp.client4.wrappers.DelegateBackend
-import sttp.model.Header
-import sttp.model.Method
-import sttp.model.StatusCode
-import sttp.model.Uri
+import sttp.client4.{Backend, GenericRequest, Response, ResponseException, SttpClientException, basicRequest}
+import sttp.model.{Header, Method, ResponseMetadata, StatusCode, Uri}
 
 import munit.FunSuite
 
@@ -45,23 +36,16 @@ import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.Promise
-import scala.concurrent.duration.DurationInt
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 
-import java.io.{ByteArrayInputStream, EOFException, IOException}
+import java.io.{ByteArrayInputStream, EOFException, IOException, UncheckedIOException}
 import java.lang.ref.WeakReference
-import java.net.ConnectException
-import java.net.SocketException
-import java.net.SocketTimeoutException
-import java.net.URISyntaxException
-import java.net.UnknownHostException
 import java.net.http.HttpTimeoutException
-import java.nio.channels.{ClosedChannelException, UnresolvedAddressException}
-import java.util.concurrent.CancellationException
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.net.{ConnectException, SocketException, SocketTimeoutException, URISyntaxException, UnknownHostException}
+import java.nio.channels.{ClosedByInterruptException, ClosedChannelException, UnresolvedAddressException}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
+import java.util.concurrent.{CancellationException, RejectedExecutionException, TimeoutException}
+import javax.net.ssl.SSLException
 
 /** Request-shape and failure-classification tests for [[SttpHttpPort]].
   *
@@ -208,6 +192,20 @@ final class SttpHttpPortSuite extends FunSuite:
 
     send(port, request).map: _ =>
       assertEquals(valuesOf(backend, "proxy-authorization"), Nil)
+
+  test("a caller's Host header is dropped whatever case it spells the name in"):
+    val backend = recording(respondingOk)
+    val port    = SttpHttpPort(backend, configFor(Auth.Anonymous), Idle)
+    val request = awkwardRequest.copy(headers =
+      List(
+        "Host" -> "spoofed-a.example",
+        "host" -> "spoofed-b.example",
+        "HoSt" -> "spoofed-c.example",
+      )
+    )
+
+    send(port, request).map: _ =>
+      assertEquals(valuesOf(backend, "host"), Nil)
 
   test("a caller's Content-Type still overrides the one the body implies"):
     val backend = recording(respondingOk)
@@ -422,6 +420,96 @@ final class SttpHttpPortSuite extends FunSuite:
       assertEquals(cause, TransportCause.ConnectionFailed("Malformed escape"))
       assertNoUriOrSecret(cause)
 
+  test("1-arg IOException/SSLException/UncheckedIOException wrapping URISyntaxException never leaks URI or secret"):
+    val uri       = URISyntaxException("https://forge.example/api/v1?token=query-secret-value", "  Illegal escape  ")
+    val wrappedIo = IOException(uri)
+    val cases     = List(
+      wrappedIo                                                -> TransportCause.ConnectionFailed("Illegal escape"),
+      SSLException(uri)                                        -> TransportCause.Tls("Illegal escape"),
+      UncheckedIOException(IOException(uri))                   -> TransportCause.ConnectionFailed("Illegal escape"),
+      RuntimeException(UncheckedIOException(IOException(uri))) -> TransportCause.ConnectionFailed("Illegal escape"),
+    )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
+
+  test("1-arg IOException/SSLException/UncheckedIOException wrapping SttpClientException never leaks URI or secret"):
+    val connect = SttpClientException.ConnectException(sttpSecretRequest, Option.empty[Exception].orNull)
+    val timeout = SttpClientException.TimeoutException(sttpSecretRequest, IOException("inner read timeout"))
+    val cases   = List(
+      IOException(connect)                       -> TransportCause.ConnectionFailed("connection failed"),
+      SSLException(connect)                      -> TransportCause.Tls("connection failed"),
+      SSLException(timeout)                      -> TransportCause.Tls("inner read timeout"),
+      UncheckedIOException(IOException(connect)) -> TransportCause.ConnectionFailed("connection failed"),
+    )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
+
+  test("SttpClientException.ResponseHandlingException sanitizes response body text and URI"):
+    val meta500    = ResponseMetadata(StatusCode.InternalServerError, "Internal Server Error", Nil)
+    val meta502    = ResponseMetadata(StatusCode.BadGateway, "Bad Gateway", Nil)
+    val unexpected = ResponseException.UnexpectedStatusCode("secret-response-body-leak", meta500)
+    val deser      = ResponseException.DeserializationException(
+      "secret-response-body-leak",
+      RuntimeException("secret-response-body-leak"),
+      meta502,
+    )
+    val nullMeta   = ResponseException.DeserializationException(
+      "secret-response-body-leak",
+      RuntimeException("secret-response-body-leak"),
+      Option.empty[ResponseMetadata].orNull,
+    )
+    val cases      = List(
+      SttpClientException.ResponseHandlingException(sttpSecretRequest, unexpected)              ->
+        TransportCause.Unknown("response handling failed (HTTP 500)"),
+      SttpClientException.ResponseHandlingException(sttpSecretRequest, deser)                   ->
+        TransportCause.Unknown("response handling failed (HTTP 502)"),
+      SttpClientException.ResponseHandlingException(sttpSecretRequest, nullMeta)                ->
+        TransportCause.Unknown("response handling failed"),
+      SttpClientException.ResponseHandlingException(
+        sttpSecretRequest,
+        Option.empty[ResponseException[String]].orNull
+      )                                                                                         ->
+        TransportCause.Unknown("response handling failed"),
+      IOException(SttpClientException.ResponseHandlingException(sttpSecretRequest, unexpected)) ->
+        TransportCause.ConnectionFailed("response handling failed (HTTP 500)"),
+    )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
+        assert(!cause.toString.contains("secret-response-body-leak"), cause.toString)
+
+  test("self-cyclic and 2-node cyclic SttpClientException chains terminate cleanly without leaking URI or secret"):
+    val selfCyclic = new SttpClientException.ReadException(sttpSecretRequest, Option.empty[Exception].orNull):
+      override def getCause: Throwable = this
+
+    val cycleHolder = AtomicReference[Throwable]()
+    val first       = new SttpClientException.ConnectException(sttpSecretRequest, Option.empty[Exception].orNull):
+      override def getCause: Throwable = cycleHolder.get()
+    val second      = SttpClientException.ReadException(sttpSecretRequest, first)
+    cycleHolder.set(second)
+
+    val ioHolder    = AtomicReference[Throwable]()
+    val ioCycleSttp = new SttpClientException.ConnectException(sttpSecretRequest, Option.empty[Exception].orNull):
+      override def getCause: Throwable = ioHolder.get()
+    val ioCycle     = IOException(ioCycleSttp)
+    ioHolder.set(ioCycle)
+
+    val cases = List(
+      selfCyclic  -> TransportCause.Unknown("transport request failed"),
+      first       -> TransportCause.ConnectionFailed("connection failed"),
+      ioCycleSttp -> TransportCause.ConnectionFailed("connection failed"),
+      ioCycle     -> TransportCause.ConnectionFailed("connection failed"),
+    )
+    Future.traverse(cases): (error, expected) =>
+      causeOfRaw(error).map: cause =>
+        assertEquals(cause, expected)
+        assertNoUriOrSecret(cause)
+
   test("a refused connection is a connection failure"):
     causeOf(new ConnectException("connection refused")).map: cause =>
       assertEquals(cause, TransportCause.ConnectionFailed("connection refused"))
@@ -470,6 +558,15 @@ final class SttpHttpPortSuite extends FunSuite:
   test("a closed channel is an I/O failure, and so a connection failure"):
     causeOf(new ClosedChannelException()).map: cause =>
       assertEquals(cause, TransportCause.ConnectionFailed("java.nio.channels.ClosedChannelException"))
+
+  test("a ClosedByInterruptException is classified as non-retryable Interrupted, directly and wrapped in IOException"):
+    val wrapped = IOException("outer io", ClosedByInterruptException())
+    for
+      direct   <- causeOfRaw(ClosedByInterruptException())
+      indirect <- causeOfRaw(wrapped)
+    yield
+      assertEquals(direct, TransportCause.Interrupted("java.nio.channels.ClosedByInterruptException"))
+      assertEquals(indirect, TransportCause.Interrupted("java.nio.channels.ClosedByInterruptException"))
 
   test("a java.util.concurrent timeout is a timeout"):
     causeOf(new TimeoutException("waited too long")).map: cause =>
@@ -629,6 +726,126 @@ final class SttpHttpPortSuite extends FunSuite:
       assert(error.isInstanceOf[RejectedExecutionException])
       assertEquals(error.getMessage, "timer closed")
 
+  for timeout <- List(Duration.Zero, (-1).second) do
+    test(s"immediate non-positive readTimeout ($timeout) settles as timeout without admitting backend send"):
+      val backend     = recording(respondingOk)
+      val cancelCalls = AtomicInteger(0)
+      val timer       = new CancelableTimer[Future]:
+        override def nowMillis: Future[Long]                       = Future.successful(0L)
+        override def sleep(duration: FiniteDuration): Future[Unit] =
+          if duration <= Duration.Zero then Future.unit else Future.never
+        override private[codeberg4s] def sleepCancelable(duration: FiniteDuration): CancelableTimer.Armed[Future] =
+          CancelableTimer.Armed(sleep(duration), () => cancelCalls.incrementAndGet().discard)
+      val config      = configFor(Auth.Anonymous).copy(readTimeout = timeout)
+      val port        = SttpHttpPort(backend, config, timer)
+
+      send(port, awkwardRequest).map: result =>
+        assertEquals(result, Left(TransportFailure(SttpHttpPort.exchangeTimedOut(config))))
+        assertEquals(backend.allInteractions.size, 0)
+        assertEquals(cancelCalls.get(), 1)
+
+  test("late physical response after logical timeout skips response adaptation"):
+    val timer    = ManualTimer()
+    val adapted  = AtomicInteger(0)
+    val physical = Promise[Response[Either[TransportFailure, Array[Byte]]]]()
+    val backend  = new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        physical.future.asInstanceOf[Future[Response[T]]]
+    val config   = configFor(Auth.Anonymous).copy(readTimeout = 5.seconds)
+    val port     = SttpHttpPort(backend, config, timer)
+
+    val pending = send(port, awkwardRequest)
+    timer.fire()
+    val result  = Await.result(pending, 5.seconds)
+    assertEquals(result, Left(TransportFailure(SttpHttpPort.exchangeTimedOut(config))))
+
+    val spyHeaders = new IndexedSeq[Header]:
+      override def length: Int                = 0
+      override def apply(i: Int): Header      = throw IndexOutOfBoundsException(i.toString)
+      override def iterator: Iterator[Header] =
+        adapted.incrementAndGet().discard
+        Iterator.empty
+    physical
+      .success(Response.ok[Either[TransportFailure, Array[Byte]]](
+        Right(Array.emptyByteArray),
+        sttpRequest
+      ).copy(headers = spyHeaders))
+      .discard
+    assertEquals(adapted.get(), 0)
+
+  test("response adaptation failure routes NonFatal and InterruptedException through adaptFailure"):
+    def throwingHeaders(error: => Throwable): Seq[Header] = new IndexedSeq[Header]:
+      override def length: Int                = 0
+      override def apply(i: Int): Header      = throw error
+      override def iterator: Iterator[Header] = throw error
+
+    def backendWith(error: => Throwable): Backend[Future] =
+      new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+        override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+          val response = Response
+            .ok[Either[TransportFailure, Array[Byte]]](Right(Array.emptyByteArray), sttpRequest)
+            .copy(headers = throwingHeaders(error))
+          Future.successful(response.asInstanceOf[Response[T]])
+
+    val nonFatalResult = Await.result(
+      send(
+        SttpHttpPort(backendWith(IllegalStateException("bad headers")), configFor(Auth.Anonymous), Idle),
+        awkwardRequest
+      ),
+      5.seconds,
+    )
+    assertEquals(nonFatalResult, Left(TransportFailure(TransportCause.Unknown("bad headers"))))
+
+    val interruptResult = Await.result(
+      send(
+        SttpHttpPort(backendWith(InterruptedException("header interrupt")), configFor(Auth.Anonymous), Idle),
+        awkwardRequest
+      ),
+      5.seconds,
+    )
+    assert(Thread.interrupted(), "InterruptedException during response adaptation did not restore interrupt status")
+    assertEquals(interruptResult, Left(TransportFailure(TransportCause.Interrupted("header interrupt"))))
+
+  test("raw fatal throw during async response adaptation completes outcome Future and cancels timer"):
+    val primary  = LinkageError("fatal response adaptation")
+    val timer    = ManualCancelableTimer()
+    val physical = Promise[Response[Either[TransportFailure, Array[Byte]]]]()
+    val backend  = new DelegateBackend[Future, Any](BackendStub.asynchronousFuture) with Backend[Future]:
+      override def send[T](request: GenericRequest[T, Any & Effect[Future]]): Future[Response[T]] =
+        physical.future.asInstanceOf[Future[Response[T]]]
+    val port     = SttpHttpPort(backend, configFor(Auth.Anonymous), timer)
+    val pending  = send(port, awkwardRequest)
+
+    val badHeaders = new IndexedSeq[Header]:
+      override def length: Int                = 0
+      override def apply(i: Int): Header      = throw primary
+      override def iterator: Iterator[Header] = throw primary
+
+    val caught =
+      try
+        physical
+          .success(Response.ok[Either[TransportFailure, Array[Byte]]](
+            Right(Array.emptyByteArray),
+            sttpRequest
+          ).copy(headers = badHeaders))
+          .discard
+        None
+      catch case error: LinkageError => Some(error)
+
+    assert(caught.exists(_.eq(primary)), s"expected primary LinkageError, got $caught")
+    assert(pending.isCompleted, "outcome Future hung after raw fatal throw during response adaptation")
+    val completed = Await.ready(pending, 5.seconds).value
+    completed match
+      case Some(scala.util.Failure(error)) =>
+        // Scala's Promise boxes a fatal Throwable in an ExecutionException.
+        assert(
+          error.eq(primary) || Option(error.getCause).exists(_.eq(primary)),
+          s"expected primary LinkageError, got $error"
+        )
+      case other                           => fail(s"expected failed outcome Future, got $other")
+    assertEquals(timer.pendingCount, 0)
+    assertEquals(timer.cancelCount, 1)
+
   test("a completed response cancels an armed CancelableTimer sleep and removes its pending entry"):
     val timer = ManualCancelableTimer()
     val port  = SttpHttpPort(respondingOk, configFor(Auth.Anonymous), timer)
@@ -717,15 +934,16 @@ final class SttpHttpPortSuite extends FunSuite:
                          "PortOwned lowercase auth with NUL"      -> ("authorization"       -> "token x\u0000"),
                          "PortOwned Proxy-Authorization with LF"  -> ("Proxy-Authorization" -> "Basic x\ny"),
                          "PortOwned User-Agent with control char" -> ("User-Agent"          -> "ua\u001f"),
-                         "PortOwned Authorization with colon"     -> ("Authorization:"      -> "token x"),
-                         "slash in header name"                   -> ("X/Bad"               -> "value"),
-                         "equals in header name"                  -> ("X=Bad"               -> "value"),
-                         "paren in header name"                   -> ("X(Bad)"              -> "value"),
-                         "at-sign in header name"                 -> ("X@Bad"               -> "value"),
-                         "non-ASCII in header name"               -> ("X-CafÉ"              -> "value"),
-                         "char > 0xFF in header value"            -> ("X-Custom"            -> "a\u0100b"),
-                         "Cookie header with > 0xFF value"        -> ("Cookie"              -> "session=secret-\u0100"),
-                         "Sudo header with > 0xFF value"          -> ("Sudo"                -> "admin-\u2603"),
+                         "PortOwned Host with CRLF"           -> ("Host"           -> "evil.example\r\nX-Injected: 1"),
+                         "PortOwned Authorization with colon" -> ("Authorization:" -> "token x"),
+                         "slash in header name"               -> ("X/Bad"          -> "value"),
+                         "equals in header name"              -> ("X=Bad"          -> "value"),
+                         "paren in header name"               -> ("X(Bad)"         -> "value"),
+                         "at-sign in header name"             -> ("X@Bad"          -> "value"),
+                         "non-ASCII in header name"           -> ("X-CafÉ"         -> "value"),
+                         "char > 0xFF in header value"        -> ("X-Custom"       -> "a\u0100b"),
+                         "Cookie header with > 0xFF value"    -> ("Cookie"         -> "session=secret-\u0100"),
+                         "Sudo header with > 0xFF value"      -> ("Sudo"           -> "admin-\u2603"),
                        )
   do
     test(s"unsafe request header ($label) is refused before reaching backend or arming timers"):

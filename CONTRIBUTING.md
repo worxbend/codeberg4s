@@ -84,12 +84,13 @@ them:
 
 - **`--with-slow` gates duplication against a recorded baseline, not against
   zero.** PMD CPD finds duplication in this codebase — recorded at a baseline of
-  97 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
+  96 groups at the 40-token threshold in `verify.sh` (`CPD_BASELINE_GROUPS`,
   down from earlier baselines after promoting `ArrayElements`, `PagingQuery`, and
   `PathSegment` recorded in [`docs/LEDGER.md`](docs/LEDGER.md), qualifying
   `CodebergRequest.*` builders across `modules/client/src`, unifying
-  `ApiPipeline` response settlement, and centralizing scoped Actions, Webhook,
-  and Quota request builders). The step
+  `ApiPipeline` response settlement, centralizing scoped Actions, Webhook,
+  and Quota request builders, and removing redundant 3-arity `NestedMembers`
+  overloads). The step
   **fails only when duplication rises**, tells you to bank the win when it
   falls, and prints the count either way. The threshold itself (`CPD_MIN_TOKENS`,
   40) is untouched — raising that would hide the finding rather than record it,
@@ -165,9 +166,9 @@ Two of those need a note:
 | --- | --- |
 | `domain` imports nothing but the standard library | no sttp, no jsoniter-scala, no `Future`, `ExecutionContext`, `Await`, `Promise` or `blocking` |
 | `core` knows nothing of the transport or of `Future` | same list; `core` is written against the abstract `Exec[F]` |
-| `codec` knows nothing of the transport | no `import sttp` |
+| `codec` knows nothing of the transport or jsoniter-scala macros | no `sttp` import/reference or `jsoniter_scala.macros` |
 | no `Await` anywhere in production code | all five modules |
-| no bare exceptions in production code | no `new Exception`, `RuntimeException` or `IllegalStateException` — every failure carries a `CallContext` |
+| no bare exceptions in production code | no `Exception`, `RuntimeException` or `IllegalStateException` construction (with or without `new`) — every failure carries a `CallContext` |
 
 `scala.concurrent.duration` is fine everywhere; `FiniteDuration` is how
 timeouts and backoff are typed.

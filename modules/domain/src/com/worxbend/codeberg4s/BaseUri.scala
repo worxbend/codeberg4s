@@ -67,6 +67,29 @@ object BaseUri:
     else if value.startsWith(HttpPrefix) then Some(HttpPrefix)
     else None
 
+  /** Strips leading and trailing ASCII control/space (`<= ' '`) and Unicode whitespace (`Char.isWhitespace`), so
+    * credential detection handles both `\u0000`-prefixed values and Unicode padding such as `\u2003` or `\u3000`.
+    */
+  private[codeberg4s] def stripPadding(value: String): String =
+    val length = value.length
+
+    @tailrec def findStart(index: Int): Int =
+      if index >= length then length
+      else if isTrimmedPadding(value.charAt(index)) then findStart(index + 1)
+      else index
+
+    val start = findStart(0)
+    if start >= length then ""
+    else
+      @tailrec def findEnd(index: Int): Int =
+        if index < start then start - 1
+        else if isTrimmedPadding(value.charAt(index)) then findEnd(index - 1)
+        else index
+
+      val end = findEnd(length - 1)
+      if start <= 0 && end >= length - 1 then value
+      else value.substring(start, end + 1)
+
   /** Whether a URI value with a `<scheme>://...` or scheme-relative (`//...`) authority carries user information before
     * the host.
     *
@@ -74,7 +97,7 @@ object BaseUri:
     * rendered value can reach a log, and user information is a credential.
     */
   private[codeberg4s] def carriesUserInfo(value: String): Boolean =
-    val trimmed = value.trim
+    val trimmed = stripPadding(value)
     val start   = authorityStart(trimmed)
     if start < 0 then false
     else
@@ -122,6 +145,9 @@ object BaseUri:
     (char match
       case '+' | '-' | '.' => true
       case _ => false)
+
+  private def isTrimmedPadding(char: Char): Boolean =
+    char <= ' ' || char.isWhitespace
 
   private def endsAuthority(char: Char): Boolean =
     char match

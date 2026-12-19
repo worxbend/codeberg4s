@@ -10,6 +10,8 @@ import com.worxbend.codeberg4s.repositories.actions.RunnerStatus
 
 import munit.FunSuite
 
+import scala.util.hashing.MurmurHash3
+
 /** Decoding the two runner-shaped payloads: a runner and a registration result.
   *
   * '''Payloads written by hand from `spec/swagger.v1.json`, not captured'''; see [[ActionArtifactDto]].
@@ -78,6 +80,16 @@ final class ActionRunnerDtoSuite extends FunSuite:
     assert(dto.toString.contains(RunnerRegistrationToken.Redacted), dto.toString)
     assertEquals(dto.token, Some("s3cr3t"))
     assertEquals(dto.toDomain.map(_.token.reveal), Right("s3cr3t"))
+
+  test("RegisteredRunnerDto hashCode matches for equal DTOs and avoids raw String.hashCode on token"):
+    val first   = decodeRegistered("""{"id":1,"uuid":"u","token":"s3cr3t"}""")
+    val second  = decodeRegistered("""{"id":1,"uuid":"u","token":"s3cr3t"}""")
+    val noToken = decodeRegistered("""{"id":1,"uuid":"u"}""")
+
+    assertEquals(first, second)
+    assertEquals(first.hashCode(), second.hashCode())
+    assertNotEquals(first.hashCode(), MurmurHash3.caseClassHash(first))
+    assertEquals(noToken.hashCode(), decodeRegistered("""{"id":1,"uuid":"u"}""").hashCode())
 
   test("a registration result without a token is a failure, not a runner nobody can start"):
     assertEquals(registeredFailure("""{"id":37,"uuid":"abc"}"""), Some("$.token"))

@@ -35,8 +35,10 @@ import com.worxbend.codeberg4s.users.{PublicKey, User, UserDecoders}
   * response into a decoding failure.
   *
   * [[createdAccessToken]] does parse JSON, and is listed here only to say where it is: it is the one decoder in this
-  * group that yields a usable credential — the others are the Actions runner registration decoders — and it is
-  * deliberately not reachable from any listing; see [[com.worxbend.codeberg4s.users.social.wire.AccessTokenDto]].
+  * group that yields a usable credential — alongside the library's other
+  * [[com.worxbend.codeberg4s.core.Decode.sensitive]] decoders for Actions runner registration, OAuth2 applications,
+  * webhooks, team invitations, and [[accessTokens]] defensively — and it is deliberately not reachable from any
+  * listing; see [[com.worxbend.codeberg4s.users.social.wire.AccessTokenDto]].
   */
 private[codeberg4s] object SocialDecoders:
 

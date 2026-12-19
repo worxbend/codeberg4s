@@ -468,7 +468,8 @@ val repository: Future[Repository] =
 
 Any case you do not handle stays a failed `Future`, carrying the same value.
 
-The typed rail never fails the `Future`:
+The typed rail returns library `CodebergError` failures as `Left` (defects,
+closed-client lifecycle failures, and fatal effects remain failed `Future`s):
 
 ```scala
 import com.worxbend.codeberg4s.CodebergError
@@ -501,7 +502,9 @@ which arrives as `RetriesExhausted` wrapping that `Api`.
 
 Every remote case carries a `CallContext` — operation id, method, redacted URI,
 optional request id, elapsed milliseconds — so you can tell *which* call failed
-without correlating logs. `error.describe` renders it, bounded and secret-free.
+without correlating logs. `error.describe` renders it bounded, with configured
+credentials scrubbed before clipping and sensitive-call payloads withheld
+(ordinary server text remains untrusted).
 `Validation` and `WalkTruncated` carry none, because neither of them is a
 request that reached a server.
 
@@ -809,8 +812,9 @@ val observed: CodebergClient =
 
 Three guarantees worth knowing:
 
-- **A telemetry failure never fails the call it was observing.**
-  Instrumentation that breaks must not break the application it instruments.
+- **A non-fatal telemetry failure never fails the call it was observing.**
+  Non-fatal sink errors are isolated so broken instrumentation does not break
+  the application it instruments; fatal and interrupt causes still propagate.
 - **Callbacks receive the same sanitized diagnostics as callers.** Configured
   credentials are scrubbed, and sensitive-operation failure details are
   withheld. This is not detection of arbitrary unrelated server secrets.
@@ -826,7 +830,7 @@ unconfigured client is completely silent.
 
 ```bash
 ./mill modules.__.compile      # warnings are errors
-./mill modules.__.test         # unit tests (6018 today)
+./mill modules.__.test         # unit tests (6247 today)
 ./mill modules.__.reformat     # scalafmt
 ./mill modules.__.fix          # scalafix
 ./verify.sh                    # the pre-handoff gate

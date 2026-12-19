@@ -87,7 +87,7 @@ private[codeberg4s] object DiagnosticRedaction:
       case Auth.Basic(username, password) =>
         val raw  = password.reveal
         val wire = Base64.getEncoder.encodeToString(s"$username:$raw".getBytes(StandardCharsets.UTF_8))
-        (Vector(raw, wire), Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim))
+        (Vector(raw, wire), Vector(raw.stripLeading(), raw.stripTrailing(), raw.trim, raw.strip()).distinct)
     val secrets                   = rawSecrets.filter(_.nonEmpty).flatMap(withPercentEncoded).distinct
     new DiagnosticRedaction(
       secrets,

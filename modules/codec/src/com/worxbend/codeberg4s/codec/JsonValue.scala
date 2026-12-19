@@ -1,6 +1,7 @@
 package com.worxbend.codeberg4s.codec
 
 import com.worxbend.codeberg4s.DiagnosticText
+import com.worxbend.codeberg4s.syntax.discard
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
 
@@ -170,6 +171,17 @@ object JsonValue:
   private[codec] val SomeTrue: Option[Boolean]  = Some(true)
   private[codec] val SomeFalse: Option[Boolean] = Some(false)
 
+  private val Int64CacheMin: Long = -128L
+  private val Int64CacheMax: Long = 127L
+
+  private val Int64Cache: Array[Int64] =
+    Array.tabulate(256)(offset => Int64(Int64CacheMin + offset.toLong))
+
+  /** Returns a cached [[Int64]] singleton for values in `-128L..127L`, or a fresh instance otherwise. */
+  private[codec] def int64(value: Long): Int64 =
+    if value >= Int64CacheMin && value <= Int64CacheMax then Int64Cache((value - Int64CacheMin).toInt)
+    else Int64(value)
+
   /** An object, keeping its fields in document order.
     *
     * Order is preserved because a request body is rendered from one of these, and a stable field order makes a recorded
@@ -212,10 +224,10 @@ object JsonValue:
   object Num:
 
     /** A whole number. */
-    def apply(value: Long): JsonValue = Int64(value)
+    def apply(value: Long): JsonValue = int64(value)
 
     /** A whole number. */
-    def apply(value: Int): JsonValue = Int64(value.toLong)
+    def apply(value: Int): JsonValue = int64(value.toLong)
 
     /** A number from an exact decimal, put into whichever case renders the same text back.
       *
@@ -228,7 +240,7 @@ object JsonValue:
       value.scale match
         case 0 =>
           val unscaled = value.bigDecimal.unscaledValue
-          if unscaled.bitLength <= 63 then Int64(unscaled.longValue)
+          if unscaled.bitLength <= 63 then int64(unscaled.longValue)
           else Decimal(value)
         case _ => Decimal(value)
 
@@ -410,12 +422,12 @@ object JsonValue:
       JsonReader.bigDecimalScaleLimit,
       JsonReader.bigDecimalDigitsLimit,
     ) match
-      case whole: java.lang.Long       => Int64(whole.longValue)
+      case whole: java.lang.Long       => int64(whole.longValue)
       case exact: java.math.BigDecimal =>
         exact.scale match
           case 0 =>
             val unscaled = exact.unscaledValue
-            if unscaled.bitLength <= 63 then Int64(unscaled.longValue)
+            if unscaled.bitLength <= 63 then int64(unscaled.longValue)
             else Decimal(BigDecimal(exact))
           case _ => Decimal(BigDecimal(exact))
       case big: java.math.BigInteger   => Decimal(BigDecimal(new java.math.BigDecimal(big)))
@@ -460,16 +472,63 @@ object JsonValue:
         if duplicate >= 0 then repeatedKeyError(in, entries(duplicate)._1)
         obj
 
+  private val HexDigits: String = "0123456789abcdef"
+
+  private def needsKeyEscaping(c: Char): Boolean =
+    c match
+      case '"' | '\\' | '\u007F' => true
+      case other => other < 0x20
+
+  @tailrec
+  private def firstEscapedKeyChar(text: String, index: Int): Int =
+    if index >= text.length then -1
+    else if needsKeyEscaping(text.charAt(index)) then index
+    else firstEscapedKeyChar(text, index + 1)
+
+  /** Bounds `name` to `Json.MaxReasonLength` and escapes control characters, quotes, and backslashes so repeated-key
+    * diagnostics stay single-line and log-safe. Returns the bounded prefix unchanged (zero allocation) when all
+    * characters are printable non-control characters other than `"` and `\`.
+    */
+  private def sanitizeKeyForError(name: String): String =
+    val bounded = DiagnosticText.prefix(name, Json.MaxReasonLength)
+    val first   = firstEscapedKeyChar(bounded, 0)
+    if first < 0 then bounded
+    else
+      val escaped = new java.lang.StringBuilder(bounded.length + 8)
+      escaped.append(bounded, 0, first).discard
+
+      @tailrec def appendRest(index: Int): String =
+        if index >= bounded.length || escaped.length >= Json.MaxReasonLength then escaped.toString
+        else
+          (bounded.charAt(index) match
+            case '\n'                     => escaped.append("\\n")
+            case '\r'                     => escaped.append("\\r")
+            case '\t'                     => escaped.append("\\t")
+            case '"'                      => escaped.append("\\\"")
+            case '\\'                     => escaped.append("\\\\")
+            case c if needsKeyEscaping(c) =>
+              val code = c.toInt
+              escaped
+                .append("\\u00")
+                .append(HexDigits.charAt((code >>> 4) & 0xF))
+                .append(HexDigits.charAt(code & 0xF))
+            case c                        =>
+              escaped.append(c)
+          ).discard
+          appendRest(index + 1)
+
+      DiagnosticText.prefix(appendRest(first), Json.MaxReasonLength)
+
   /** The failure a repeated field produces, worded as jsoniter's own `duplicatedKeyError` words it.
     *
     * That method is not called here because it formats the name out of the reader's character buffer, which by the time
     * an object is complete holds the last string the reader saw rather than the offending key. `name` is pre-bounded at
-    * `Json.MaxReasonLength` before building the message so an oversized repeated key never allocates an unbounded
-    * exception string before `Json.parse` bounds the failure reason.
+    * `Json.MaxReasonLength` and control-character escaped before building the message so an oversized or
+    * control-bearing repeated key never allocates an unbounded exception string or breaks single-line diagnostics.
     */
   private def repeatedKeyError(in: JsonReader, name: String): Nothing =
-    val bounded = DiagnosticText.prefix(name, Json.MaxReasonLength)
-    in.decodeError(s"""duplicated field "$bounded"""")
+    val sanitized = sanitizeKeyForError(name)
+    in.decodeError(s"""duplicated field "$sanitized"""")
 
   /** `text` with every unpaired UTF-16 surrogate replaced by U+FFFD, which is what Go's `encoding/json` writes for
     * invalid text; jsoniter instead throws. Returns `text` itself, unallocated, when it is already well formed.
@@ -524,7 +583,7 @@ object JsonValue:
         values(index) match
           case Arr(nested) if nested.nonEmpty =>
             out.writeArrayStart()
-            WriteFrame.ArrayRest(nested, 0) :: WriteFrame.ArrayRest(values, index + 1) :: tail
+            writeArray(nested, 0, WriteFrame.ArrayRest(values, index + 1) :: tail)
           case Obj(nested) if nested.nonEmpty =>
             out.writeObjectStart()
             WriteFrame.ObjectRest(nested, 0) :: WriteFrame.ArrayRest(values, index + 1) :: tail
@@ -549,7 +608,7 @@ object JsonValue:
             WriteFrame.ArrayRest(nested, 0) :: WriteFrame.ObjectRest(fields, index + 1) :: tail
           case Obj(nested) if nested.nonEmpty =>
             out.writeObjectStart()
-            WriteFrame.ObjectRest(nested, 0) :: WriteFrame.ObjectRest(fields, index + 1) :: tail
+            writeObject(nested, 0, WriteFrame.ObjectRest(fields, index + 1) :: tail)
           case atom                           =>
             writeAtom(atom, out)
             writeObject(fields, index + 1, tail)

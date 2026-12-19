@@ -106,6 +106,10 @@ final class Forgejo17DomainSuite extends FunSuite:
           assert(!error.message.contains(raw), s"error echoed token: ${error.message}")
         case Right(_)    => fail("expected TeamInviteToken.from to reject invalid token")
 
+  test("TeamInviteToken rejects Unicode-only whitespace without echoing input"):
+    Vector("\u2003", "\u3000", " \u2003\u3000\n ").foreach: blank =>
+      assertEquals(TeamInviteToken.from(blank), Left(ValidationError("teamInviteToken", "must not be blank")))
+
   test("AcceptTeamInvite builders toggle hideMembership"):
     assertEquals(AcceptTeamInvite.Empty.hideMembership, None)
     assertEquals(AcceptTeamInvite.Empty.hidingMembership.hideMembership, Some(true))

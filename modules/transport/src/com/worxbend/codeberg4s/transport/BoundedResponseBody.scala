@@ -36,36 +36,44 @@ private[transport] object BoundedResponseBody:
       try Right(readOpen(stream, limit))
       catch case primary: Throwable => Left(primary)
     outcome match
-      case Left(primary) =>
-        if isFatal(primary) then
-          try stream.close()
-          catch
-            case _: InterruptedException => Thread.currentThread().interrupt()
-            case _: Throwable            => ()
-            // Foreign throwable identity, including fatal identity, is the contract.
-          throw primary // scalafix:ok DisableSyntax
-        else
-          try stream.close()
-          catch
-            case secondary: Throwable if secondary.eq(primary)                  => ()
-            case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => primary.addSuppressed(secondary)
-            case secondary: Throwable if shouldKeepPrimary(primary, secondary)  =>
-              secondary match
-                case _: InterruptedException => Thread.currentThread().interrupt()
-                case _                       => ()
-            case secondary: Throwable                                           =>
-              throw secondary // scalafix:ok DisableSyntax
-          // Foreign throwable identity, including fatal identity, is the contract.
-          throw primary // scalafix:ok DisableSyntax
-      case Right(result) =>
-        result match
-          case Left(_)  =>
-            // A structured refusal has no throwable to suppress onto. Discard
-            // only nonfatal cleanup failures; raw fatal cleanup always escapes.
-            try stream.close()
-            catch case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => ()
-          case Right(_) => stream.close()
-        result
+      case Left(primary) if isFatal(primary) => closeAfterFatal(stream, primary)
+      case Left(primary)                     => closeAfterNonFatal(stream, primary)
+      case Right(result)                     => closeAfterOutcome(stream, result)
+
+  private def closeAfterFatal(stream: InputStream, primary: Throwable): Nothing =
+    try stream.close()
+    catch
+      case _: InterruptedException => Thread.currentThread().interrupt()
+      case _: Throwable            => ()
+    // Foreign throwable identity, including fatal identity, is the contract.
+    throw primary // scalafix:ok DisableSyntax
+
+  private def closeAfterNonFatal(stream: InputStream, primary: Throwable): Nothing =
+    try stream.close()
+    catch
+      case secondary: Throwable if secondary.eq(primary)                  => ()
+      case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => primary.addSuppressed(secondary)
+      case secondary: Throwable if shouldKeepPrimary(primary, secondary)  =>
+        secondary match
+          case _: InterruptedException => Thread.currentThread().interrupt()
+          case _                       => ()
+      case secondary: Throwable                                           =>
+        throw secondary // scalafix:ok DisableSyntax
+    // Foreign throwable identity, including fatal identity, is the contract.
+    throw primary // scalafix:ok DisableSyntax
+
+  private def closeAfterOutcome(
+      stream: InputStream,
+      result: Either[TransportFailure, Array[Byte]],
+  ): Either[TransportFailure, Array[Byte]] =
+    result match
+      case Left(_)  =>
+        // A structured refusal has no throwable to suppress onto. Discard
+        // only nonfatal cleanup failures; raw fatal cleanup always escapes.
+        try stream.close()
+        catch case NonFatal(secondary) if !FailureCauses.mustPropagate(secondary) => ()
+      case Right(_) => stream.close()
+    result
 
   /** Whether `error` is a fatal VM throwable rather than a transport or interrupt failure. */
   private[transport] def isFatal(error: Throwable): Boolean =

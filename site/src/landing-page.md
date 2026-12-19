@@ -19,7 +19,9 @@ that is the whole list. If your application uses cats-effect or ZIO, you wrap a
 `client.repos.get(owner, name)` returns `Future[Repository]` and fails that
 `Future` with a `CodebergException`.
 `client.repos.attempt.get(owner, name)` returns
-`Future[Either[CodebergError, Repository]]` and never fails. The second is the
+`Future[Either[CodebergError, Repository]]`, surfacing library `CodebergError`
+failures as `Left` while leaving defects, closed-client lifecycle failures, and
+fatal effects as failed `Future`s. The second is the
 first with its failure channel materialised, so the two cannot drift apart.
 Pick one per call site, not per project.
 

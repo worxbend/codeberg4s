@@ -3,14 +3,15 @@ package com.worxbend.codeberg4s.repositories.admin
 import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.repositories.BranchName
 
-/** Everything `POST /user/repos` may be told, as one value.
+/** Everything `POST /user/repos` and `POST /orgs/{org}/repos` may be told, as one value.
   *
   * Derived from `CreateRepoOption` in `spec/swagger.v1.json`, which declares `name` required and eleven optional
   * properties. No golden capture of this request exists.
   *
-  * '''The new repository belongs to the authenticated account.''' There is no owner field: the token decides. Creating
-  * a repository under an organisation is a different endpoint, and creating one from a template is
-  * `RepositoryPublishingApi.generate`.
+  * '''Shared by personal and organisation repository creation.''' There is no owner field on the payload:
+  * `POST /user/repos` (`RepositoryAdminApi.create`) creates the repository under the authenticated account, while
+  * `POST /orgs/{org}/repos` (`OrganizationApi.createRepository`) creates it under the named organisation. Creating a
+  * repository from a template remains `RepositoryPublishingApi.generate`.
   *
   * ==An empty repository is the default, and it is usually not what a caller wants==
   *

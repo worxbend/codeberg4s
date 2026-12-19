@@ -165,10 +165,7 @@ object NodeInfoServicesDto:
 
   /** Validates only consumed array members before lenient projection. */
   private[codeberg4s] def validateMembers(fields: JsonFields, at: JsonPath): Either[DecodeFailure, Unit] =
-    for
-      _ <- NestedMembers.strings(fields, at, "inbound")
-      _ <- NestedMembers.strings(fields, at, "outbound")
-    yield ()
+    NestedMembers.stringArrays(fields, at, "inbound", "outbound")
 
   /** Reads a `NodeInfoServices` object standing alone; nested use goes through [[fromFields]] and [[validateMembers]]. */
   given JsonDecoder[NodeInfoServicesDto] =

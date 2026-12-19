@@ -120,6 +120,27 @@ final class BaseUriSuite extends FunSuite:
     ).foreach: candidate =>
       assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
 
+  test("carriesUserInfo strips both Unicode whitespace and ASCII control prefixes before detecting userinfo"):
+    Vector(
+      "\u2003https://user:secret@forge.example/hook",
+      "\u3000https://token@forge.example/hook\u3000",
+      "\u2003//user:secret@forge.example/hook",
+      "\u3000//token@forge.example/hook",
+      "\u2003ssh://git:secret@codeberg.org/owner/repo.git",
+      "\u3000ssh://git@codeberg.org/owner/repo.git",
+      "\u0000https://user:secret@forge.example/hook",
+      "\u0000//user:secret@forge.example/hook",
+      "\u0000\u2003https://user:secret@forge.example/hook\u0000",
+    ).foreach: candidate =>
+      assert(BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to detect '$candidate'")
+
+    Vector(
+      "\u2003https://forge.example/@me",
+      "\u3000//forge.example/@me\u3000",
+      "\u0000https://forge.example/@me",
+    ).foreach: candidate =>
+      assert(!BaseUri.carriesUserInfo(candidate), s"expected carriesUserInfo to accept '$candidate'")
+
   test("SaturatingSum saturates negative underflow at Long.MinValue"):
     assertEquals(SaturatingSum.of(Seq(Long.MinValue, -1L)), Long.MinValue)
     assertEquals(SaturatingSum.of(Seq(Long.MaxValue, 1L)), Long.MaxValue)

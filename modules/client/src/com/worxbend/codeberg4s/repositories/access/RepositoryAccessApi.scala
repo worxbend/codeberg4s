@@ -52,9 +52,9 @@ import scala.concurrent.Future
   *     is token-only in practice even where `spec/swagger.v1.json` marks security as optional: reading a repository's
   *     collaborators or deploy keys is administrative, not public. `422` '''and''' `400` both mean the request was
   *     rejected as invalid; `docs/HAZARDS.md` §4 records Forgejo using `400` where a reader would expect `422`. Two
-  *     statuses are specific to this group and appear nowhere else in the library: `423` on every protection-rule
-  *     write, which is what an archived repository answers, and `405` on every team endpoint, which is what a
-  *     repository owned by a user rather than by an organisation answers.
+  *     statuses are notable on this group: `423` on every protection-rule write, which is what an archived repository
+  *     answers, and `405` on every team endpoint, which is what a repository owned by a user rather than by an
+  *     organisation answers.
   *   - [[com.worxbend.codeberg4s.CodebergError.Transport]] when nothing reached the instance.
   *   - [[com.worxbend.codeberg4s.CodebergError.DecodingFailed]] when a `2xx` payload did not match the model; `path`
   *     names the offending field.
@@ -101,7 +101,7 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
   /** The rules that stop a push: branch protections and tag protections. */
   val protections: RepositoryProtectionApi = RepositoryProtectionApi(pipeline)
 
-  // --- branch protections ---------------------------------------------------
+  // --- collaborators --------------------------------------------------------
 
   /** Lists a repository's collaborators — `GET /repos/{owner}/{repo}/collaborators`.
     *
@@ -281,7 +281,7 @@ final class RepositoryAccessApi private[codeberg4s] (pipeline: ApiPipeline[Futur
     * `TeamListWithoutPagination` and the operation declares no `page` or `limit`.
     *
     * '''Only meaningful for a repository an organisation owns.''' A repository owned by a user has no teams, and
-    * Forgejo answers `405` rather than an empty list — a distinct status this group is the only one to see.
+    * Forgejo answers `405` rather than an empty list.
     *
     * '''The model is borrowed.''' [[com.worxbend.codeberg4s.organizations.Team]] is owned by the organisations group
     * per `docs/LEDGER.md` and reused here rather than forked.

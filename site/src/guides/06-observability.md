@@ -185,11 +185,14 @@ aggregation, or count successes and derive failures from the request count.
 
 ## Three guarantees
 
-**A telemetry failure never fails the call it was observing.** Every callback's
-result is discarded, exception and all. Instrumentation that breaks must not
-break the application it instruments.
+**A non-fatal telemetry failure never fails the call it was observing.**
+Non-fatal sink errors are isolated and discarded so broken instrumentation does
+not break the application it instruments; fatal and interrupt causes still
+propagate.
 
-**Everything a callback receives is already redacted**, as above.
+**Callbacks receive sanitized diagnostics**, as above: configured credentials
+are scrubbed before clipping or telemetry and sensitive operations withhold
+payload-derived failure material, while ordinary server text remains untrusted.
 
 **`onRequest` and `onResponse` fire once per attempt**, so retries are visible
 rather than hidden.

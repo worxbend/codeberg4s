@@ -6,16 +6,46 @@ import com.worxbend.codeberg4s.CodebergConfig
 import com.worxbend.codeberg4s.CodebergError
 import com.worxbend.codeberg4s.HttpMethod
 import com.worxbend.codeberg4s.JsonPath
+import com.worxbend.codeberg4s.Owner
 import com.worxbend.codeberg4s.PropertyBase
+import com.worxbend.codeberg4s.RepoName
 import com.worxbend.codeberg4s.TransportCause
 import com.worxbend.codeberg4s.TrimmedText
 import com.worxbend.codeberg4s.ValidationError
 import com.worxbend.codeberg4s.organizations.{TeamInvite, TeamInviteId, TeamInviteToken}
 import com.worxbend.codeberg4s.paging.PageParams
 import com.worxbend.codeberg4s.repositories.actions.{RegisteredRunner, RunnerId, RunnerRegistrationToken, SecretValue}
-import com.worxbend.codeberg4s.repositories.admin.{RemoteAuth, RemoteCredential}
-import com.worxbend.codeberg4s.repositories.hooks.HookSecret
+import com.worxbend.codeberg4s.repositories.admin.{
+  CreatePushMirror,
+  MigrateRepository,
+  MirrorName,
+  PushMirror,
+  RemoteAuth,
+  RemoteCredential
+}
+import com.worxbend.codeberg4s.repositories.hooks.{
+  CreateHook,
+  EditHook,
+  HookConfig,
+  HookContentType,
+  HookEvent,
+  HookId,
+  HookSecret,
+  HookType,
+  Webhook
+}
+import com.worxbend.codeberg4s.repositories.{
+  CommitSha,
+  ContentEntry,
+  ContentMeta,
+  ContentPath,
+  RepoSlug,
+  Repository,
+  RepositoryId
+}
+import com.worxbend.codeberg4s.users.User
 import com.worxbend.codeberg4s.users.account.{ClientSecret, OAuth2Application, OAuth2ApplicationId}
+import com.worxbend.codeberg4s.users.social.{AccessToken, AccessTokenId, AccessTokenName, CreatedAccessToken}
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop
@@ -147,6 +177,128 @@ final class SecretProps extends PropertyBase:
       "WalkTruncated"    -> CodebergError.WalkTruncated(3, PageParams.First),
     )
 
+  private def mustRight[A](label: String, result: Either[ValidationError, A]): A =
+    result match
+      case Right(value) => value
+      case Left(error)  => fail(s"unexpected $label error: ${error.message}")
+
+  private val sampleOwner: Owner                     = mustRight("Owner", Owner.from("worxbend"))
+  private val sampleRepoName: RepoName               = mustRight("RepoName", RepoName.from("codeberg4s"))
+  private val sampleRepoId: RepositoryId             = mustRight("RepositoryId", RepositoryId.from(1L))
+  private val sampleMirrorName: MirrorName           = mustRight("MirrorName", MirrorName.from("remote_1"))
+  private val sampleHookId: HookId                   = mustRight("HookId", HookId.from(1L))
+  private val sampleAccessTokenId: AccessTokenId     = mustRight("AccessTokenId", AccessTokenId.from(1L))
+  private val sampleAccessTokenName: AccessTokenName = mustRight("AccessTokenName", AccessTokenName.from("ci"))
+  private val sampleSubmoduleMeta: ContentMeta       = ContentMeta(
+    name           = "vendor",
+    path           = mustRight("ContentPath", ContentPath.from("vendor")),
+    sha            = mustRight("CommitSha", CommitSha.from("1bdb1938c1a2b1e9f0d3")),
+    size           = 0L,
+    lastCommitSha  = None,
+    lastCommitWhen = None,
+    url            = None,
+    htmlUrl        = None,
+    gitUrl         = None,
+  )
+
+  private def repositoryWithUrls(
+      cloneUrl: Option[String],
+      sshUrl: Option[String],
+      originalUrl: Option[String],
+  ): Repository =
+    val user                   = User(
+      id                       = 1L,
+      login                    = sampleOwner,
+      fullName                 = None,
+      email                    = None,
+      avatarUrl                = None,
+      htmlUrl                  = None,
+      language                 = None,
+      location                 = None,
+      pronouns                 = None,
+      website                  = None,
+      description              = None,
+      visibility               = None,
+      isAdmin                  = false,
+      isActive                 = true,
+      isRestricted             = false,
+      isProhibitedFromLogin    = false,
+      followersCount           = 0L,
+      followingCount           = 0L,
+      starredRepositoriesCount = 0L,
+      createdAt                = None,
+      lastLoginAt              = None,
+    )
+    Repository(
+      id                   = sampleRepoId,
+      slug                 = RepoSlug(sampleOwner, sampleRepoName),
+      fullName             = s"${sampleOwner.value}/${sampleRepoName.value}",
+      owner                = user,
+      description          = None,
+      htmlUrl              = None,
+      cloneUrl             = cloneUrl,
+      sshUrl               = sshUrl,
+      originalUrl          = originalUrl,
+      website              = None,
+      defaultBranch        = None,
+      language             = None,
+      avatarUrl            = None,
+      topics               = Vector.empty,
+      sizeKb               = 0L,
+      starsCount           = 0L,
+      forksCount           = 0L,
+      watchersCount        = 0L,
+      openIssuesCount      = 0L,
+      openPullRequestCount = 0L,
+      releaseCount         = 0L,
+      isPrivate            = false,
+      isInternal           = false,
+      isFork               = false,
+      isTemplate           = false,
+      isMirror             = false,
+      isArchived           = false,
+      isEmpty              = false,
+      hasIssues            = false,
+      hasWiki              = false,
+      hasPullRequests      = false,
+      hasProjects          = false,
+      hasReleases          = false,
+      hasPackages          = false,
+      hasActions           = false,
+      permissions          = None,
+      parent               = None,
+      createdAt            = None,
+      updatedAt            = None,
+      archivedAt           = None,
+    )
+
+  private def pushMirrorWithUrl(remote: String): PushMirror =
+    PushMirror(
+      remoteName    = sampleMirrorName,
+      remoteAddress = Some(remote),
+      repoName      = Some("codeberg4s"),
+      branchFilter  = None,
+      interval      = None,
+      syncsOnCommit = false,
+      lastError     = None,
+      publicKey     = None,
+      createdAt     = None,
+      lastUpdateAt  = None,
+    )
+
+  private def webhookWithUrl(url: String, config: HookConfig): Webhook =
+    Webhook(
+      id            = sampleHookId,
+      hookType      = Some(HookType.Forgejo),
+      configuration = config,
+      events        = Vector(HookEvent.Push),
+      url           = Some(url),
+      branchFilter  = None,
+      isActive      = Some(true),
+      createdAt     = None,
+      updatedAt     = None,
+    )
+
   /** Every way this library can turn a credential into text, named so a failure says which path leaked. */
   private def renderings(secret: String): Vector[(String, String)] =
     val token            = tokenOf(secret)
@@ -158,9 +310,7 @@ final class SecretProps extends PropertyBase:
     val clientSecret     = clientSecretOf(secret)
     val teamInviteToken  = teamInviteTokenOf(secret)
     val runner           = RegisteredRunner(Some(RunnerId("1")), Some("uuid-1"), runnerToken)
-    val oauthAppId       = OAuth2ApplicationId.from(1L) match
-      case Right(value) => value
-      case Left(error)  => fail(s"unexpected OAuth2ApplicationId error: ${error.message}")
+    val oauthAppId       = mustRight("OAuth2ApplicationId", OAuth2ApplicationId.from(1L))
     val oauthApp         = OAuth2Application(
       id                   = oauthAppId,
       name                 = Some("app"),
@@ -170,9 +320,7 @@ final class SecretProps extends PropertyBase:
       isConfidentialClient = true,
       createdAt            = None,
     )
-    val teamInviteId     = TeamInviteId.from(1L) match
-      case Right(value) => value
-      case Left(error)  => fail(s"unexpected TeamInviteId error: ${error.message}")
+    val teamInviteId     = mustRight("TeamInviteId", TeamInviteId.from(1L))
     val teamInvite       = TeamInvite(
       id        = teamInviteId,
       orgId     = Some(2L),
@@ -185,6 +333,71 @@ final class SecretProps extends PropertyBase:
       createdAt = None,
       expiresAt = None,
     )
+    val createdToken     = CreatedAccessToken(
+      token   = token,
+      details = AccessToken(
+        id           = sampleAccessTokenId,
+        name         = Some(sampleAccessTokenName),
+        scopes       = Vector.empty,
+        lastEight    = None,
+        repositories = Vector.empty,
+        createdAt    = None,
+      ),
+    )
+    val hookUrls         = Vector(
+      "https-userinfo"    -> s"https://bot:$secret@hooks.example/deliver",
+      "relative-userinfo" -> s"//bot:$secret@hooks.example/deliver",
+      "padded-https"      -> s"\u2003https://bot:$secret@hooks.example/deliver",
+      "ssh-userinfo"      -> s"ssh://git:$secret@hooks.example/deliver",
+    )
+    val remoteUrls       = Vector(
+      "https-userinfo"     -> s"https://bot:$secret@codeberg.org/owner/repo.git",
+      "relative-userinfo"  -> s"//bot:$secret@codeberg.org/owner/repo.git",
+      "git-https-token"    -> s"git+https://$secret@codeberg.org/owner/repo.git",
+      "padded-https"       -> s"\u2003https://bot:$secret@codeberg.org/owner/repo.git",
+      "ssh-password"       -> s"ssh://git:$secret@codeberg.org/owner/repo.git",
+      "ssh-query-password" -> s"ssh://git:p?$secret@codeberg.org/owner/repo.git",
+      "ssh-hash-password"  -> s"git+ssh://git:p#$secret@codeberg.org/owner/repo.git",
+      "scp-password"       -> s"git:$secret@codeberg.org:owner/repo.git",
+      "scp-hash-password"  -> s"git:p#$secret@codeberg.org:owner/repo.git",
+      "scp-email-password" -> s"alice@corp:$secret@codeberg.org:owner/repo.git",
+    )
+    val hookRenderings   = hookUrls.flatMap: (kind, url) =>
+      val cfg = HookConfig.from(Map("url" -> url, "secret" -> secret, "authorization_header" -> secret))
+      Vector(
+        s"CreateHook($kind)" ->
+          CreateHook
+            .to(HookType.Forgejo, url, HookContentType.Json)
+            .signedWith(hookSecret)
+            .authorization(hookSecret)
+            .toString,
+        s"EditHook($kind)"   ->
+          EditHook.Empty
+            .configuredAs(cfg)
+            .signedWith(hookSecret)
+            .authorization(hookSecret)
+            .toString,
+        s"Webhook($kind)"    -> webhookWithUrl(url, cfg).toString,
+      )
+    val remoteRenderings = remoteUrls.flatMap: (kind, url) =>
+      Vector(
+        s"CreatePushMirror($kind)"       ->
+          CreatePushMirror
+            .to(url)
+            .authenticatedAs("bot", remoteCredential)
+            .toString,
+        s"MigrateRepository($kind)"      ->
+          MigrateRepository
+            .from(url, sampleRepoName)
+            .withLfsFrom(url)
+            .authenticatedWith(remoteCredential)
+            .toString,
+        s"PushMirror($kind)"             -> pushMirrorWithUrl(url).toString,
+        s"Repository.cloneUrl($kind)"    -> repositoryWithUrls(Some(url), None, None).toString,
+        s"Repository.sshUrl($kind)"      -> repositoryWithUrls(None, Some(url), None).toString,
+        s"Repository.originalUrl($kind)" -> repositoryWithUrls(None, None, Some(url)).toString,
+        s"ContentEntry.Submodule($kind)" -> ContentEntry.Submodule(sampleSubmoduleMeta, Some(url)).toString,
+      )
     Vector(
       "ApiToken.toString"                -> token.toString,
       "ApiToken interpolated"            -> s"$token",
@@ -193,6 +406,7 @@ final class SecretProps extends PropertyBase:
       "List[ApiToken]"                   -> List(token).toString,
       "Auth.Token"                       -> Auth.Token(token).toString,
       "CodebergConfig(token)"            -> CodebergConfig(Auth.Token(token)).toString,
+      "CreatedAccessToken"               -> createdToken.toString,
       "Password.toString"                -> password.toString,
       "Password interpolated"            -> s"$password",
       "Password.redacted"                -> password.redacted,
@@ -231,7 +445,8 @@ final class SecretProps extends PropertyBase:
       "TeamInviteToken.redacted"         -> teamInviteToken.redacted,
       "Option[TeamInviteToken]"          -> Option(teamInviteToken).toString,
       "TeamInvite"                       -> teamInvite.toString,
-    ) ++ errorsAround(token).map((name, error) => s"CodebergError.$name.describe" -> error.describe)
+    ) ++ hookRenderings ++ remoteRenderings ++
+      errorsAround(token).map((name, error) => s"CodebergError.$name.describe" -> error.describe)
 
   property("no rendering path this library has can emit the secret it was given".tag(Property)):
     forAll(secrets) { secret =>
@@ -239,6 +454,36 @@ final class SecretProps extends PropertyBase:
       Prop
         .propBoolean(leaked.isEmpty)
         .label(s"the secret escaped through: ${leaked.map((name, _) => name).mkString(", ")}")
+    }
+
+  property("credential-free SSH and path-@ URLs remain visible across URL-redacting models".tag(Property)):
+    val slugPart = Gen.nonEmptyListOf(Gen.oneOf(('a' to 'z') ++ ('0' to '9'))).map(_.mkString)
+    forAll(slugPart, slugPart) { (org, repo) =>
+      val pathAtUrl      = s"https://codeberg.org/@$org/$repo.git"
+      val safeRemote     = Vector(
+        pathAtUrl,
+        s"ssh://git@codeberg.org/$org/$repo.git",
+        s"git+ssh://git@codeberg.org/$org/$repo.git",
+        s"git@codeberg.org:$org/$repo.git",
+        s"git@codeberg.org:@$org/$repo.git",
+        s"git@codeberg.org:$repo@v2.git",
+        s"git@[::1]:@$org/$repo.git",
+      )
+      val hookVisible    = Vector(
+        "CreateHook" -> CreateHook.to(HookType.Forgejo, pathAtUrl, HookContentType.Json).toString,
+        "EditHook"   -> EditHook.Empty.configuredAs(HookConfig.of(pathAtUrl, HookContentType.Json)).toString,
+        "Webhook"    -> webhookWithUrl(pathAtUrl, HookConfig.of(pathAtUrl, HookContentType.Json)).toString,
+      ).forall((_, rendered) => rendered.contains(pathAtUrl))
+      val remotesVisible = safeRemote.forall: safeUrl =>
+        Vector(
+          CreatePushMirror.to(safeUrl).toString,
+          MigrateRepository.from(safeUrl, sampleRepoName).withLfsFrom(safeUrl).toString,
+          pushMirrorWithUrl(safeUrl).toString,
+          repositoryWithUrls(Some(safeUrl), Some(safeUrl), Some(safeUrl)).toString,
+          ContentEntry.Submodule(sampleSubmoduleMeta, Some(safeUrl)).toString,
+        ).forall(_.contains(safeUrl))
+      Prop.propBoolean(hookVisible).label(s"path-@ url masked in hook model: $pathAtUrl") &&
+      Prop.propBoolean(remotesVisible).label(s"safe remote masked for $org/$repo")
     }
 
   property("a credential renders as the mask and nothing else".tag(Property)):
@@ -335,36 +580,49 @@ final class SecretProps extends PropertyBase:
     }
 
   property(
-    "runner registration token is accepted exactly when trimming leaves something free of control characters".tag(
+    "runner registration token is accepted exactly when trimming leaves non-blank text free of control characters".tag(
       Property
     )
   ):
-    forAll(PropertyBase.hostileText) { raw =>
+    forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
+      val accepted = !TrimmedText.hasHardControl(raw) && !trimmed.isBlank && !trimmed.exists(_.isControl)
       val parsed   = RunnerRegistrationToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
     }
 
   property("client secret accepts trimmed non-blank input without edge hard controls".tag(Property)):
-    forAll(PropertyBase.hostileText) { raw =>
+    forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !hasEdgeHardControl(raw) && trimmed.nonEmpty
+      val accepted = !hasEdgeHardControl(raw) && !trimmed.isBlank
       val parsed   = ClientSecret.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
     }
 
   property(
-    "team invite token is accepted exactly when trimming leaves something free of control characters".tag(Property)
+    "team invite token is accepted exactly when trimming leaves non-blank text free of control characters".tag(Property)
   ):
-    forAll(PropertyBase.hostileText) { raw =>
+    forAll(headerHostileText) { raw =>
       val trimmed  = raw.trim
-      val accepted = !TrimmedText.hasHardControl(raw) && trimmed.nonEmpty && !trimmed.exists(_.isControl)
+      val accepted = !TrimmedText.hasHardControl(raw) && !trimmed.isBlank && !trimmed.exists(_.isControl)
       val parsed   = TeamInviteToken.from(raw)
       (parsed.isRight ?= accepted).label(s"from '$raw'") &&
       parsed.fold(_ => Prop.passed, _.reveal ?= trimmed)
+    }
+
+  property("trimmed credential tokens reject Unicode-only whitespace without echoing input".tag(Property)):
+    val unicodeBlank =
+      for
+        before <- PropertyBase.padding
+        mid    <- Gen.nonEmptyListOf(Gen.oneOf(' ', '\u2003', '\u3000')).map(_.mkString)
+        after  <- PropertyBase.padding
+      yield s"$before$mid$after"
+    Prop.forAllNoShrink(unicodeBlank) { raw =>
+      (RunnerRegistrationToken.from(raw) ?= Left(ValidationError("runnerRegistrationToken", "must not be blank"))) &&
+      (ClientSecret.from(raw) ?= Left(ValidationError("clientSecret", "must not be blank"))) &&
+      (TeamInviteToken.from(raw) ?= Left(ValidationError("teamInviteToken", "must not be blank")))
     }
 
   property("a rejected secret is never echoed in the message that rejected it".tag(Property)):

@@ -62,6 +62,21 @@ final class DiagnosticRedactionSuite extends FunSuite:
     assertEquals(redaction.prefixHeader(" \t ", 200), None)
     assertEquals(redaction.prefixHeader(password, 0), None)
 
+  test("header diagnostics scrub passwords padded with Unicode whitespace on both ends"):
+    val password  = "\u2003diagnostic-only-unicode-password\u2003"
+    val stripped  = "diagnostic-only-unicode-password"
+    val redaction = basic("u", password)
+
+    assertEquals(password.strip(), stripped)
+    assertEquals(password.trim, password)
+    Vector(password, password.stripLeading(), password.stripTrailing(), stripped).foreach: representation =>
+      assertEquals(redaction.prefixHeader(representation, 200), Some(Redaction.Mask))
+      assertEquals(
+        redaction.prefixHeader(s"ordinary:$representation:end", 200),
+        Some(s"ordinary:${Redaction.Mask}:end")
+      )
+    assertEquals(redaction.text(s"ordinary:$stripped:end"), s"ordinary:$stripped:end")
+
   test("header diagnostics match the complete value before clipping credential-edge representations"):
     val password = " diagnostic-only-header-password "
     val prefix   = "x".repeat(195)

@@ -189,6 +189,8 @@ final class TimestampsSuite extends FunSuite:
     */
   test("the fast-path guards agree with the JDK on malformed offsets and fractions"):
     Seq(
+      "0000-00-00T00:00:00Z",
+      "9999-12-31T23:59:59.999999999-18:00",
       "202a-01-01T00:00:00Z",
       "2024-0a-01T00:00:00Z",
       "2024-01-0aT00:00:00Z",

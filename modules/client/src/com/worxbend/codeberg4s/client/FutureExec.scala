@@ -54,7 +54,8 @@ final class FutureExec(using executionContext: ExecutionContext) extends Exec[Fu
       case Some(Success(value))                                                   => Future.successful(Right(value))
       case Some(Failure(raised: CodebergException)) if safeLibraryFailure(raised) =>
         Future.successful(Left(raised.error))
-      case _                                                                      =>
+      case Some(Failure(other))                                                   => Future.failed(other)
+      case None                                                                   =>
         fa.transform:
           case Success(value)                                                   => Success(Right(value))
           case Failure(raised: CodebergException) if safeLibraryFailure(raised) => Success(Left(raised.error))

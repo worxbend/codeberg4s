@@ -11,12 +11,12 @@ A duplicated model is a review-blocking defect — and it is what PMD CPD catche
 The duplication gate is now real: `scripts/cpd.sh` runs PMD 7.30.0's Scala
 tokenizer over the production sources at the 40-token threshold. `./verify.sh
 --with-slow` compares the live count against `CPD_BASELINE_GROUPS` in
-`verify.sh` (recorded at **97 duplication groups** on 2026-12-19, down from
-99, 100, and 116 earlier on 2026-12-19, 118 on 2026-12-12, 151 on 2026-09-30
+`verify.sh` (recorded at **96 duplication groups** on 2026-12-19, down from
+97, 99, 100, and 116 earlier on 2026-12-19, 118 on 2026-12-12, 151 on 2026-09-30
 and an earlier 378 before `groupedImports = Merge`, helper promotion,
 qualifying `CodebergRequest.*` builders, unifying `ApiPipeline` response
-settlement, and centralizing scoped Actions, Webhook, and Quota request
-builders) and fails on
+settlement, centralizing scoped Actions, Webhook, and Quota request
+builders, and removing redundant 3-arity `NestedMembers` overloads) and fails on
 any increase. Bringing the count down is what closes these entries; the baseline
 is then lowered in the same commit so the ground gained is held.
 
