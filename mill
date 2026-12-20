@@ -251,7 +251,8 @@ if [ ! -s "${MILL}" ] || [ "$MILL_TEST_DRY_RUN_LAUNCHER_SCRIPT" = "1" ] ; then
   mill_require_sha256
 
   echo "Downloading mill ${MILL_VERSION} from ${MILL_DOWNLOAD_URL} ..." 1>&2
-  curl -f -L -o "${MILL_TEMP_DOWNLOAD_FILE}" "${MILL_DOWNLOAD_URL}"
+  # LOCAL CHANGE: retry transient HTTP 429/5xx responses (e.g. concurrent CI jobs hitting Maven Central).
+  curl -f -L --retry 5 --retry-delay 2 --retry-all-errors -o "${MILL_TEMP_DOWNLOAD_FILE}" "${MILL_DOWNLOAD_URL}"
 
   # LOCAL CHANGE: check it while it is still an inert file in out/, before it
   # is made executable and before it is moved into the shared cache. A download

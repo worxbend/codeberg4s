@@ -53,6 +53,7 @@ runs:
       shell: bash
       run: |
         echo "COURSIER_CACHE=$GITHUB_WORKSPACE/.cache/coursier" >> "$GITHUB_ENV"
+        echo "MILL_FINAL_DOWNLOAD_FOLDER=$GITHUB_WORKSPACE/.cache/mill" >> "$GITHUB_ENV"
         echo "MILL_JVM_OPTS=-Xmx3g" >> "$GITHUB_ENV"
 
     - name: Set up JDK ${{ inputs.java-version }} (Temurin)
@@ -61,10 +62,12 @@ runs:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
 
-    - name: Cache Coursier
+    - name: Cache Coursier and Mill
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cache/coursier
+        path: |
+          .cache/coursier
+          .cache/mill
         # build.mill names every dependency; .mill-version names Mill's own;
         # .mill-jvm-version names the JDK Coursier provisions and unpacks into
         # this same cache. Nothing else changes what Coursier downloads, so

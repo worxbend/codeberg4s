@@ -60,6 +60,7 @@ env:
   # build write nothing outside the project, and it also makes the cache key
   # below actually cover what gets restored.
   COURSIER_CACHE: ${{ github.workspace }}/.cache/coursier
+  MILL_FINAL_DOWNLOAD_FOLDER: ${{ github.workspace }}/.cache/mill
   MILL_JVM_OPTS: -Xmx3g
 
 jobs:
@@ -78,10 +79,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Cache Coursier
+      - name: Cache Coursier and Mill
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/coursier
+          path: |
+            .cache/coursier
+            .cache/mill
           key: coursier-${{ hashFiles('build.mill', '.mill-version', '.mill-jvm-version') }}
           restore-keys: coursier-
 
@@ -116,10 +119,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Cache Coursier
+      - name: Cache Coursier and Mill
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/coursier
+          path: |
+            .cache/coursier
+            .cache/mill
           # Its own key prefix, as on GitHub: the property run never produces a
           # coverage report, so its footprint differs from the verify job's.
           key: coursier-properties-${{ hashFiles('build.mill', '.mill-version', '.mill-jvm-version') }}
